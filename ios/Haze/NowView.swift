@@ -11,6 +11,7 @@ struct NowView: View {
                 VStack(spacing: 14) {
                     if let error = model.error { Card { Label(error, systemImage: "exclamationmark.triangle").font(.footnote) } }
                     value
+                    effort
                     pump
                     history
                 }
@@ -52,6 +53,61 @@ struct NowView: View {
                 Text("Haze liest Glukose aus Apple Health (Dexcom G7 schreibt dort mit etwa 3 Stunden Verzug). Für den aktuellen Wert trägst du unter Einstellungen Dexcom Share ein.")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
+        }
+    }
+
+    private var effort: some View {
+        Card(title: "Belastung") {
+            switch model.heart.state {
+            case .off:
+                Button("Puls der Uhr verbinden", systemImage: "heart") { model.heart.start() }
+                Text("Am Forerunner „Herzfrequenz übertragen“ einschalten. Haze zeigt dann, was dein Zucker bei so einem Puls und so einem Startwert bisher meist getan hat.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            case .searching:
+                HStack { ProgressView(); Text("Suche Pulssender …").foregroundStyle(.secondary); Spacer(); Button("Stopp") { model.heart.stop() } }
+            case .unavailable(let message):
+                Text(message).font(.subheadline).foregroundStyle(Ink.high)
+                Button("Erneut versuchen") { model.heart.start() }
+            case .connected(let name):
+                HStack(alignment: .firstTextBaseline) {
+                    Text(model.heart.bpm.map { "\($0)" } ?? "–").font(.system(size: 40, weight: .semibold, design: .rounded))
+                    Text("bpm").foregroundStyle(.secondary)
+                    Spacer()
+                    if let o = model.outlook { Text(o.zone).font(.headline) }
+                }
+                if let o = model.outlook { horizons(o) } else {
+                    Text(model.current == nil ? "Kein aktueller Zuckerwert." : "Sammle 3 Minuten Puls …").font(.subheadline).foregroundStyle(.secondary)
+                }
+                HStack {
+                    Text(name).font(.footnote).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Trennen") { model.heart.stop() }.font(.footnote)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func horizons(_ o: Outlook) -> some View {
+        let start = "\(o.band.from.whole)" + (o.band.to.map { "–\($0.whole)" } ?? "+")
+        Text("Früher bei diesem Puls und Start \(start) mg/dL, ohne Bolus oder Essen davor:").font(.footnote).foregroundStyle(.secondary)
+        ForEach(o.horizons) { h in
+            HStack(alignment: .firstTextBaseline) {
+                Text("in \(h.minutes) min").frame(width: 72, alignment: .leading)
+                if let v = h.value, let c = h.change {
+                    Text(v.whole).font(.headline).foregroundStyle(Ink.glucose(v))
+                    Text("\(c.signedWhole) (\((h.low ?? c).signedWhole) bis \((h.high ?? c).signedWhole))").font(.subheadline).foregroundStyle(.secondary)
+                } else {
+                    Text("zu wenige Fälle (\(h.n))").font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if let r = h.rest { Text("Ruhe \(r.signedWhole)").font(.caption).foregroundStyle(.secondary) }
+            }
+        }
+        if let c = o.horizons.first(where: { $0.minutes == 30 })?.check, c.n > 0, let m = c.model, let same = c.same, let trend = c.trend {
+            Text(c.better
+                 ? "Rückwärts geprüft (\(c.n) Fälle, 30 min): trifft im Mittel auf \(m.whole) mg/dL, „bleibt gleich“ auf \(same.whole), „Trend läuft weiter“ auf \(trend.whole)."
+                 : "Rückwärts geprüft: nicht besser als einfaches Fortschreiben (\(m.whole) gegen \(min(same, trend).whole) mg/dL). Nur als Einordnung lesen.")
+                .font(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -106,6 +162,7 @@ struct NowView: View {
 }
 
 private extension Double {
+    var signedWhole: String { (self > 0 ? "+" : self < 0 ? "−" : "±") + abs(self).whole }
     var units: String { formatted(.number.precision(.fractionLength(2))) }
     // Zeit in ms seit 1970 als Uhrzeit.
     var clock: String { Date(timeIntervalSince1970: self / 1000).formatted(date: .omitted, time: .shortened) }

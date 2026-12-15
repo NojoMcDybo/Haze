@@ -18,12 +18,15 @@ final class Model {
     var tandemCredentials: TandemCredentials? = Keychain.tandem.load(TandemCredentials.self)
     var tandemError: String?
     var pump: LoadResult.Pump?
+    let heart = HeartRate()
+    var outlook: Outlook?
 
     @ObservationIgnored private let engine = Engine()
     @ObservationIgnored private let share = ShareClient()
     @ObservationIgnored private var health: [String: Any] = [:]
     @ObservationIgnored private var healthRead: Date?
     @ObservationIgnored private var shareData: Any = []
+    @ObservationIgnored private var outlookAt: Date?
     @ObservationIgnored private let tandem = TandemClient()
     // Pumpenereignisse nach (sequenceGroup, sequenceNumber): einmal alles, danach nur die letzten 2 Tage nachladen.
     @ObservationIgnored private var tandemEvents: [String: [String: Any]] = [:]
@@ -32,6 +35,7 @@ final class Model {
     private let healthDays = 98
 
     func start() async {
+        heart.onSample = { [weak self] in Task { await self?.updateOutlook() } }
         if Health.available { try? await Health.authorize() }
         await refresh(health: true)
         while !Task.isCancelled {
@@ -62,6 +66,8 @@ final class Model {
             let result = try await engine.load(health: health, share: shareData, tandem: Array(tandemEvents.values))
             current = result.current
             pump = result.pump
+            outlookAt = nil
+            await updateOutlook()
             counts = result.counts
             recent = result.recent.compactMap { $0.count == 2 ? Point(date: Date(timeIntervalSince1970: $0[0] / 1000), value: $0[1]) : nil }
             if readHealth { analyses = [:] }
@@ -69,6 +75,14 @@ final class Model {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+
+    // Höchstens alle 30 s neu nachschlagen; der Puls kommt jede Sekunde.
+    func updateOutlook() async {
+        guard let hr = heart.mean10, let g = current?.value else { outlook = nil; return }
+        if let outlookAt, Date.now.timeIntervalSince(outlookAt) < 30 { return }
+        outlookAt = .now
+        outlook = try? await engine.outlook(hr: hr, glucose: g)
     }
 
     func analysis(days: Int) async {

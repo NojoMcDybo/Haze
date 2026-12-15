@@ -25,6 +25,12 @@ final class Engine: @unchecked Sendable {
         return try JSONDecoder().decode(LoadResult.self, from: data)
     }
 
+    func outlook(hr: Double, glucose: Double) async throws -> Outlook? {
+        let data = try await run { try self.call("outlook", ["hr": hr, "glucose": glucose]) }
+        if data == Data("null".utf8) { return nil }
+        return try JSONDecoder().decode(Outlook.self, from: data)
+    }
+
     // Weniger Permutationen bei 90 Tagen: ohne JIT rechnet JavaScriptCore etwa viermal langsamer als Node.
     func analyze(days: Int) async throws -> Analysis? {
         let data = try await run { try self.call("analyze", ["days": days, "permutations": days > 14 ? 199 : 999]) }
