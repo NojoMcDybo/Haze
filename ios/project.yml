@@ -36,6 +36,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         # nur HTTPS des Systems: keine Exportkontroll-Frage bei jedem TestFlight-Build
         ITSAppUsesNonExemptEncryption: false
+        NSBluetoothAlwaysUsageDescription: Haze liest den Puls, den deine Uhr per Bluetooth überträgt, für die Belastungs-Vorschau.
         NSHealthShareUsageDescription: Haze liest Glukose, Puls, Ruhepuls, Schritte, Schlaf und Trainings für Verlauf und Auswertung. Die Daten bleiben auf diesem iPhone.
         # Pflicht wegen der HealthKit-Berechtigung, auch wenn nie geschrieben wird (sonst lehnt der Upload ab)
         NSHealthUpdateUsageDescription: Haze schreibt nichts in Health.

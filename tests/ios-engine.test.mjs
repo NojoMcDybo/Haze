@@ -43,3 +43,11 @@ test('Bündel: Tandem-Ereignisse werden Behandlungen und Pumpenstatus',async()=>
  const r=JSON.parse(E.load(JSON.stringify({health:{glucose:[[Date.UTC(2026,11,16,8),120]]},share:[],tandem,zone:tz,now:Date.UTC(2026,11,16,9)})));
  assert.equal(r.counts.treatments,2);assert.equal(r.pump.basal.source,'Control-IQ');assert.equal(r.pump.iob.value,2.5);
 });
+test('Bündel: Belastungs-Vorschau antwortet, auch ohne genug Daten',async()=>{
+ const ctx=vm.createContext({});vm.runInContext(await bundle(),ctx);
+ const E=vm.runInContext('HazeEngine',ctx);
+ assert.equal(E.outlook(JSON.stringify({hr:120,glucose:140})),'null');
+ E.load(JSON.stringify({health:{glucose:[[Date.UTC(2026,11,16,8),120]],hr:[[Date.UTC(2026,11,16,8),120]]},share:[],zone:tz,now:Date.UTC(2026,11,16,9)}));
+ const o=JSON.parse(E.outlook(JSON.stringify({hr:120,glucose:140})));
+ assert.equal(o.zone,'zügig');assert.equal(o.horizons[1].change,null);
+});

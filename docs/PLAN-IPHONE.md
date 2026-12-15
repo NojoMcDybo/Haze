@@ -1,6 +1,6 @@
 # Plan: Haze auf dem iPhone
 
-Stand: 16. Dezember 2026. Status: v0.1 als PR #34, Stufe 2 (Tandem) gebaut, am echten Konto ungeprüft.
+Stand: 16. Dezember 2026. Status: v0.1 als PR #34, Stufe 2 (Tandem, PR #36) und 3 (Live-Puls mit Belastungs-Vorschau) gebaut, am echten Gerät ungeprüft.
 
 ## Ziel
 
@@ -34,9 +34,11 @@ Live über Bluetooth direkt von der Pumpe: nein. Das Protokoll ist geschlossen, 
    - Der Server liefert die Ereignisse schon entschlüsselt als JSON (`api/reports/bff/pump-logs`), ein Binär-Leser entfällt. `shared/sync/tandem-source.mjs` macht daraus Basal, Bolus, Modus und Katheter, getestet mit nachgebauten Ereignissen.
    - Erst am echten Konto prüfbar: Anmeldung EU, Upload-Takt, ob der Server den Filter `eventCodes` annimmt.
 3. **Live-Puls und Belastungs-Vorschau:**
-   - CoreBluetooth liest den Herzfrequenz-Dienst der Uhr. Dafür muss „Herzfrequenz übertragen“ an der Uhr eingeschaltet sein.
-   - Die Engine lernt aus 90 Tagen Health (Puls und CGM, mit Pumpendaten ohne frische Boli) den mittleren Glukoseverlauf nach 15, 30 und 45 min, getrennt nach Pulsstufe und Startwert. Das ist eine Erweiterung von `movementContext`.
-   - Bei steigendem Puls zeigt die App: „Bei dieser Belastung und diesem Startwert fiel dein Zucker meist um X–Y in 30 min (n = …)“.
+   - CoreBluetooth liest den Herzfrequenz-Dienst der Uhr (`HeartRate.swift`). Dafür muss „Herzfrequenz übertragen“ an der Uhr eingeschaltet sein. Die App muss dabei offen sein.
+   - `shared/analysis/effort.mjs` lernt aus allen Health-Daten. Pro Pulsstufe (Ruhe < 90, leicht, zügig ab 110, hart ab 130) und Startbereich (< 120, 120–180, ≥ 180) bildet es Median und mittlere Hälfte der Änderung nach 15/30/45 min.
+   - Ein Fall pro 15 min zählt. Fälle mit Bolus in den 2 h davor oder mit Essen bis zum Ende fallen heraus.
+   - Rückwärts geprüft wird so: Gelernt wird auf den älteren zwei Dritteln, das jüngste Drittel ist der Prüfstein. Verglichen wird mit „bleibt gleich“ und „Trend läuft weiter“. Die Karte sagt offen, wenn die Vorschau nicht besser trifft.
+   - Puls am Handgelenk (Health, etwa alle 2 min) und Live-Puls (jede Sekunde) werden beide zu einem 10-min-Mittel zusammengefasst. Ob das am echten Gerät gleich gut passt, ist offen.
 4. **Prognose und Widget:**
    - `forecast.mjs` lernt auf den Health-Werten und rechnet live auf den Share-Werten.
    - Das Widget (Home- und Sperrbildschirm) zeigt Wert, Pfeil, die 30-min-Tendenz und die Belastungs-Einordnung. Es holt Share selbst und liest das Modell aus der App Group `group.de.nojo.haze`.

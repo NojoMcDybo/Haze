@@ -42,3 +42,14 @@ struct Analysis: Decodable {
     let insights: Insights
     let caveats: [String]
 }
+
+// Belastungs-Vorschau (shared/analysis/effort.mjs): Änderungen in mg/dL, Rückwärtsprüfung als mittlerer Fehler.
+struct Outlook: Decodable {
+    struct Band: Decodable { let from: Double, to: Double? }
+    struct Check: Decodable { let minutes: Int, n: Int, model: Double?, same: Double?, trend: Double?, better: Bool }
+    struct Horizon: Decodable, Identifiable {
+        let minutes: Int, n: Int, change: Double?, low: Double?, high: Double?, value: Double?, rest: Double?, check: Check?
+        var id: Int { minutes }
+    }
+    let zone: String, band: Band, horizons: [Horizon]
+}

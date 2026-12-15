@@ -5,11 +5,12 @@ import {DAY,MIN} from '../shared/analysis/time.mjs';
 import {fromHealth} from '../shared/sync/health.mjs';
 import {shareEntries} from '../shared/sync/dexcom-share.mjs';
 import {pumpData} from '../shared/sync/tandem-source.mjs';
+import {buildEffort,effortOutlook} from '../shared/analysis/effort.mjs';
 import {arrows,freshness,delta,statusText,category} from '../shared/model.mjs';
-let data=null,tz;
+let data=null,tz,effort=null;
 export function load(input){
  const {health,share,tandem,zone,now=Date.now()}=JSON.parse(input);tz=zone||undefined;
- data=fromHealth(health,{tz});
+ data=fromHealth(health,{tz});effort=null;
  const pump=pumpData(tandem,{tz});data.treatments=pump.treatments;data.deviceEvents=pump.deviceEvents;
  const glucose=merge([...data.glucose,...shareEntries(share,now)]);data.glucose=glucose;
  const last=glucose.at(-1),f=freshness(glucose,now);
@@ -25,4 +26,10 @@ export function analyze(input){
  if(!data?.glucose.length)return JSON.stringify(null);
  const {days=14,permutations=999}=JSON.parse(input),to=data.glucose.at(-1).time+5*MIN;
  return JSON.stringify(run(data,{from:to-days*DAY,to,tz,permutations}));
+}
+// Belastungs-Vorschau für den Live-Puls: Modell einmal je load() aus allen Health-Daten, danach nur noch nachschlagen.
+export function outlook(input){
+ const {hr,glucose}=JSON.parse(input);if(!data||!(hr>0)||!(glucose>0))return JSON.stringify(null);
+ effort??=buildEffort(data.glucose,[...data.hr].sort((a,b)=>a.time-b.time),{treatments:data.treatments});
+ return JSON.stringify(effortOutlook(effort,{hr,glucose}));
 }
