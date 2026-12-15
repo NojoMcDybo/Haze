@@ -3,7 +3,7 @@ import {MIN,HOUR,DAY,dayKey,dayStart,minuteOfDay,addDays,days} from '../shared/a
 import {quantile,ranks,spearman,spearmanTest,fdr,medianDifference,rng} from '../shared/analysis/stats.mjs';
 import {merge,weights,summary,episodes,agp,gaps} from '../shared/analysis/glucose.mjs';
 import {compressionLows,exclude} from '../shared/analysis/artifacts.mjs';
-import {activityContext,activityModes,nightWindows,nightContext,dayContext,siteAges} from '../shared/analysis/context.mjs';
+import {activityContext,activityModes,nightWindows,nightContext,dayContext,siteAges,hrBouts,movementContext} from '../shared/analysis/context.mjs';
 import {insights,HYPOTHESES,VARIABLES} from '../shared/analysis/insights.mjs';
 import {analyze} from '../shared/analysis/index.mjs';
 import {synthetic} from '../shared/analysis/synthetic.mjs';
@@ -107,4 +107,20 @@ test('Hinweise ohne Trennung der Drittel werden unterdrückt',()=>{
  const rows=Array.from({length:40},(_,i)=>({steps:i<30?10000:5000+i*10,tir:i<30?100-(i%3):80+i%5,mean:120,tbr:0,stressAvg:30,cv:20}));
  const res=insights({days:rows,nights:[],activities:[]},{permutations:199});
  assert.ok(res.found.every(f=>f.groups.high.min>f.groups.low.max));
+});
+
+test('Bewegung aus dem Dauerpuls: Phasen ab 90 bpm, Steigung dabei gegen Ruhe zur gleichen Uhrzeit',()=>{
+ const t0=Date.UTC(2026,9,10),hr=[],glucose=[];
+ // 10 Tage, Puls alle 2 min bei 60; an Tag 5 von 14:00 bis 14:30 Puls 100 (mit einer Lücke von 4 min), Glukose fällt dabei 5 mg/dL je 5 min.
+ const move=t0+5*DAY+14*HOUR;
+ for(let t=t0;t<t0+10*DAY;t+=2*MIN)if(t!==move+10*MIN)hr.push({time:t,bpm:t>=move&&t<=move+30*MIN?100:60});
+ for(let t=t0;t<t0+10*DAY;t+=5*MIN)glucose.push({time:t,value:t>=move+10*MIN&&t<=move+50*MIN?160-(t-move-10*MIN)/MIN:160});
+ assert.deepEqual(hrBouts(hr).map(b=>[b.start,b.end,b.hr]),[[move,move+30*MIN,100]]);
+ assert.deepEqual(hrBouts(hr,{minMinutes:31}),[]);
+ const m=movementContext(glucose,hr);
+ assert.equal(m.n,1);const z=m.zones[0];
+ assert.equal(z.n,1);assert.equal(z.change,-10);assert.equal(z.rest,0);assert.equal(m.zones[1].n,0);
+ assert.deepEqual(z.bands.map(b=>b.n),[0,1,0]);
+ // Phasen während aufgezeichneter Trainings zählen dort, nicht doppelt.
+ assert.equal(movementContext(glucose,hr,{activities:[{start:move-MIN,end:move+5*MIN}]}).n,0);
 });

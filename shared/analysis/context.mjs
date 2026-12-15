@@ -98,3 +98,29 @@ export function hourlyProfile(entries,tz){
  const h=Array.from({length:24},()=>[]);for(const e of entries)h[Math.floor(minuteOfDay(e.time,tz)/60)].push(e.value);
  return h.map((v,i)=>({hour:i,mean:round(mean(v)),n:v.length}));
 }
+// Bewegung im Alltag aus dem Dauerpuls (Garmin, etwa alle 2 min), auch ohne aufgezeichnetes Training:
+// Phasen ab 90 bpm über mindestens 15 min; Glukose-Steigung darin (CGM 10 min versetzt) gegen Ruhe zur gleichen Uhrzeit an anderen Tagen.
+export const MOVE={min:90,minMinutes:15,gap:5*MIN,lag:10*MIN,restMax:95,restDays:[-7,-3,-2,-1,1,2,3,7],
+ zones:[[90,110,'leicht (Gehen)'],[110,Infinity,'zügig bis hart']],bands:[[0,120],[120,180],[180,Infinity]]};
+export function hrBouts(hr,{min=MOVE.min,minMinutes=MOVE.minMinutes,gap=MOVE.gap}={}){
+ const out=[];let run=[];
+ const close=()=>{if(run.length&&run.at(-1).time-run[0].time>=minMinutes*MIN)out.push({start:run[0].time,end:run.at(-1).time,hr:median(run.map(h=>h.bpm))});run=[];};
+ for(const h of hr){if(h.bpm>=min&&(!run.length||h.time-run.at(-1).time<=gap))run.push(h);else{close();if(h.bpm>=min)run=[h];}}
+ close();return out;
+}
+// Lineare Steigung in mg/dL je 10 min; nur bei mindestens 70 % Sensorabdeckung.
+function slope10(entries,from,to){
+ const w=slice(entries,from,to);if(w.length<3||w.length<(to-from)/(5*MIN)*.7)return null;
+ const t=w.map(e=>(e.time-from)/MIN),mt=mean(t),mv=mean(w.map(e=>e.value));let n=0,d=0;
+ w.forEach((e,i)=>{n+=(t[i]-mt)*(e.value-mv);d+=(t[i]-mt)**2;});return d?n/d*10:null;
+}
+export function movementContext(entries,hr=[],{activities=[]}={}){
+ const bouts=hrBouts(hr).filter(b=>!activities.some(a=>a.start<b.end&&a.end>b.start)).map(b=>{
+  const rest=[];for(const k of MOVE.restDays){const a=b.start+k*DAY,e=b.end+k*DAY,h=slice(hr,a,e);if(!h.length||h.some(x=>x.bpm>=MOVE.restMax))continue;const s=slope10(entries,a+MOVE.lag,e+MOVE.lag);if(s!=null)rest.push(s);}
+  return {...b,minutes:(b.end-b.start)/MIN,startValue:valueNear(entries,b.start),change:slope10(entries,b.start+MOVE.lag,b.end+MOVE.lag),rest};
+ }).filter(b=>b.change!=null);
+ const zones=MOVE.zones.map(([lo,hi,label])=>{const list=bouts.filter(b=>b.hr>=lo&&b.hr<hi);
+  return {label,n:list.length,minutes:round(median(list.map(b=>b.minutes))),hr:round(median(list.map(b=>b.hr))),change:round(median(list.map(b=>b.change)),1),rest:round(median(list.flatMap(b=>b.rest)),1),
+   bands:MOVE.bands.map(([a,c])=>{const x=list.filter(b=>b.startValue!=null&&b.startValue>=a&&b.startValue<c);return {from:a,to:Number.isFinite(c)?c:null,n:x.length,change:round(median(x.map(b=>b.change)),1)};})};});
+ return {n:bouts.length,zones};
+}

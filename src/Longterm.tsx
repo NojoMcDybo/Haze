@@ -21,7 +21,7 @@ export function Longterm({load,unit,active,lastRun,source}:any){
  const p=res?.period;
  return <>{res?.patterns&&<Patterns p={res.patterns} unit={unit}/>}<section className="longterm" aria-label="Langzeit">
   <div className="analysis-head"><div><span className="eyebrow">LANGZEIT</span><h2>Wochen und Monate</h2></div>
-   {p?.firstDay&&<span className="chart-label">{p.validDays} Tage mit Glukosedaten seit {dateKey(p.firstDay)}</span>}</div>
+   {p?.firstGlucoseDay&&<span className="chart-label">{p.validDays} Tage mit Glukosedaten seit {dateKey(p.firstGlucoseDay)}</span>}</div>
   {error&&<div className="notice n-liquid panel" role="status">{error}</div>}
   {!res&&busy&&<Skeleton rows={3} label="Langzeit wird berechnet"/>}
   {res&&<div className={busy?'analysis-body busy':'analysis-body'} aria-busy={busy}>
