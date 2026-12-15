@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-// Zustand der App: Health wird selten neu gelesen (teuer), Dexcom Share alle 5 Minuten.
+// Zustand der App: Health wird selten neu gelesen (teuer), Dexcom Share und Tandem alle 5 Minuten.
 @MainActor @Observable
 final class Model {
     struct Point: Identifiable { let date: Date, value: Double; var id: Date { date } }
@@ -14,13 +14,19 @@ final class Model {
     var loading = false
     var error: String?
     var shareError: String?
-    var credentials: ShareCredentials? = Keychain.load()
+    var credentials: ShareCredentials? = Keychain.share.load(ShareCredentials.self)
+    var tandemCredentials: TandemCredentials? = Keychain.tandem.load(TandemCredentials.self)
+    var tandemError: String?
+    var pump: LoadResult.Pump?
 
     @ObservationIgnored private let engine = Engine()
     @ObservationIgnored private let share = ShareClient()
     @ObservationIgnored private var health: [String: Any] = [:]
     @ObservationIgnored private var healthRead: Date?
     @ObservationIgnored private var shareData: Any = []
+    @ObservationIgnored private let tandem = TandemClient()
+    // Pumpenereignisse nach (sequenceGroup, sequenceNumber): einmal alles, danach nur die letzten 2 Tage nachladen.
+    @ObservationIgnored private var tandemEvents: [String: [String: Any]] = [:]
 
     // 90 Tage Auswertung plus eine Woche davor (Ruhevergleich der Bewegung, Katheter-Alter).
     private let healthDays = 98
@@ -45,8 +51,17 @@ final class Model {
             if let c = credentials {
                 do { shareData = try await share.readings(c); shareError = nil } catch { shareError = error.localizedDescription }
             } else { shareData = [] }
-            let result = try await engine.load(health: health, share: shareData)
+            if let t = tandemCredentials {
+                do {
+                    for e in try await tandem.events(t, days: tandemEvents.isEmpty ? healthDays : 2) {
+                        tandemEvents["\(e["sequenceGroup"] ?? ""):\(e["sequenceNumber"] ?? "")"] = e
+                    }
+                    tandemError = nil
+                } catch { tandemError = error.localizedDescription }
+            } else { tandemEvents = [:] }
+            let result = try await engine.load(health: health, share: shareData, tandem: Array(tandemEvents.values))
             current = result.current
+            pump = result.pump
             counts = result.counts
             recent = result.recent.compactMap { $0.count == 2 ? Point(date: Date(timeIntervalSince1970: $0[0] / 1000), value: $0[1]) : nil }
             if readHealth { analyses = [:] }
@@ -65,7 +80,7 @@ final class Model {
 
     func saveShare(_ c: ShareCredentials) async {
         do {
-            try Keychain.save(c)
+            try Keychain.share.save(c)
             credentials = c
             await share.reset()
             await refresh(health: false)
@@ -73,10 +88,30 @@ final class Model {
     }
 
     func removeShare() async {
-        Keychain.delete()
+        Keychain.share.delete()
         credentials = nil
         shareError = nil
         await share.reset()
         await refresh(health: false)
+    }
+
+    func saveTandem(_ c: TandemCredentials) async {
+        do {
+            try Keychain.tandem.save(c)
+            tandemCredentials = c
+            tandemEvents = [:]
+            await tandem.reset()
+            await refresh(health: false)
+            analyses = [:]
+        } catch { tandemError = error.localizedDescription }
+    }
+
+    func removeTandem() async {
+        Keychain.tandem.delete()
+        tandemCredentials = nil
+        tandemError = nil
+        await tandem.reset()
+        await refresh(health: false)
+        analyses = [:]
     }
 }

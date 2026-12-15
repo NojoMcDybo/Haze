@@ -7,8 +7,16 @@ struct LoadResult: Decodable {
         let arrow: String?, status: String, category: String, age: String, stale: Bool, delta: String?
         var date: Date { Date(timeIntervalSince1970: time / 1000) }
     }
-    struct Counts: Decodable { let glucose: Int, hr: Int, sleeps: Int, activities: Int, days: Int }
+    struct Counts: Decodable { let treatments: Int, glucose: Int, hr: Int, sleeps: Int, activities: Int, days: Int }
+    // Letzter Stand der Pumpe aus Tandem Source (shared/sync/tandem-source.mjs); Zeiten in ms.
+    struct Pump: Decodable {
+        struct IOB: Decodable { let value: Double?, time: Double }
+        struct Basal: Decodable { let rate: Double?, profile: Double?, source: String?, time: Double }
+        struct Mode: Decodable { let text: String?, since: Double }
+        let time: Double, iob: IOB?, basal: Basal?, mode: Mode?, closedLoop: Bool?
+    }
     let current: Current?
+    let pump: Pump?
     let recent: [[Double]]
     let counts: Counts
 }

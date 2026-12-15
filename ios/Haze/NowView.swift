@@ -11,6 +11,7 @@ struct NowView: View {
                 VStack(spacing: 14) {
                     if let error = model.error { Card { Label(error, systemImage: "exclamationmark.triangle").font(.footnote) } }
                     value
+                    pump
                     history
                 }
                 .padding(.horizontal)
@@ -54,6 +55,24 @@ struct NowView: View {
         }
     }
 
+    @ViewBuilder private var pump: some View {
+        if let p = model.pump {
+            Card(title: "Pumpe") {
+                if let b = p.basal, let rate = b.rate {
+                    LabeledContent("Basal", value: "\(rate.units) E/h" + (b.source.map { " · \($0)" } ?? ""))
+                    if let profile = b.profile, abs(profile - rate) >= 0.01 { LabeledContent("Laut Profil", value: "\(profile.units) E/h") }
+                }
+                if let m = p.mode, let text = m.text, text != "Normal" { LabeledContent("Modus", value: "\(text) seit \(m.since.clock)") }
+                if let i = p.iob, let v = i.value { LabeledContent("Aktives Insulin", value: "\(v.units) E (\(i.time.clock))") }
+                if p.closedLoop == false { Text("Control-IQ ist aus.").font(.subheadline).foregroundStyle(Ink.high) }
+                Text("Stand der Pumpe: \(p.time.clock) · Tandem lädt etwa stündlich hoch").font(.footnote).foregroundStyle(.secondary)
+                if let e = model.tandemError { Text("Tandem: \(e)").font(.footnote).foregroundStyle(Ink.high) }
+            }
+        } else if let e = model.tandemError {
+            Card { Label("Tandem: \(e)", systemImage: "exclamationmark.triangle").font(.footnote) }
+        }
+    }
+
     private var history: some View {
         let to = Date.now, from = to.addingTimeInterval(-Double(hours) * 3600)
         let points = model.recent.filter { $0.date >= from }
@@ -84,4 +103,10 @@ struct NowView: View {
             }
         }
     }
+}
+
+private extension Double {
+    var units: String { formatted(.number.precision(.fractionLength(2))) }
+    // Zeit in ms seit 1970 als Uhrzeit.
+    var clock: String { Date(timeIntervalSince1970: self / 1000).formatted(date: .omitted, time: .shortened) }
 }
