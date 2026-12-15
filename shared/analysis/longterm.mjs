@@ -116,7 +116,7 @@ export function longterm(data,{from,to,tz=defaultZone(),seed=7,permutations=999}
  // Führende Tage ohne Daten abschneiden (Rückblick ist länger als die vorhandene Historie).
  const firstData=all.findIndex(r=>r.valid||r.steps!=null||r.sleepScore!=null),rows=firstData<0?[]:all.slice(firstData);
  const validDays=rows.filter(r=>r.valid).length,caveats=['Beobachtungen in deinen eigenen Daten, kein Nachweis von Ursachen und keine Therapieempfehlung.'];
- const base={period:{from:P.from,to:P.to,firstDay:rows[0]?.date??null,lastDay:P.lastDay,days:rows.length,validDays},caveats};
+ const base={period:{from:P.from,to:P.to,firstDay:rows[0]?.date??null,firstGlucoseDay:rows.find(r=>r.valid)?.date??null,lastDay:P.lastDay,days:rows.length,validDays},caveats};
  if(!rows.length)return {...base,weeks:[],months:[],comparisons:[],trends:[],changes:[],correlations:{found:[],tested:[]},patterns:null};
  // Wochen (Montag bis Sonntag) und Kalendermonate.
  const group=(keyOf,validMin)=>{const map=new Map();for(const r of rows){const k=keyOf(r.date);if(!map.has(k))map.set(k,[]);map.get(k).push(r);}

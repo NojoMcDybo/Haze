@@ -2,7 +2,7 @@ import {test} from 'node:test';import assert from 'node:assert/strict';
 import {rng,theilSen,mannKendall,meanDifference,tQuantile975,changePoints,normalCdf} from '../shared/analysis/stats.mjs';
 import {longterm,changeEvents,comparePeriods,weekOf,monthName} from '../shared/analysis/longterm.mjs';
 import {synthetic} from '../shared/analysis/synthetic.mjs';
-import {addDays} from '../shared/analysis/time.mjs';
+import {addDays,dayKey} from '../shared/analysis/time.mjs';
 const tz='Europe/Berlin',END=Date.UTC(2026,9,11,12),DAY=86400000;
 const noise=(n,seed=3,s=5)=>{const r=rng(seed);return Array.from({length:n},()=>{let x=0;for(let i=0;i<6;i++)x+=r();return (x-3)*1.41*s;});};
 
@@ -63,4 +63,12 @@ test('Gleichzeitige Veränderungen und zu kleine Zeiträume',()=>{
  assert.deepEqual(ev[0].shifts.map(s=>s.key).sort(),['mean','tir']);
  assert.deepEqual(ev[0].context.map(c=>c.key),['steps']);assert.ok(ev[0].context[0].diff>2000);
  const small=comparePeriods(rows.slice(0,5),rows.slice(5,30),['tir']);assert.equal(small[0].status,'zu wenige Daten');
+});
+
+test('Langzeit: Garmin-Tage vor dem ersten Glukosewert verschieben die Angabe „Glukosedaten seit“ nicht',()=>{
+ const data=synthetic({days:60,end:END,tz}),firstG=Math.min(...data.glucose.map(g=>g.time));
+ for(let k=1;k<=10;k++)data.daily.push({date:addDays(dayKey(firstG,tz),-k),steps:5000});data.daily.sort((a,b)=>a.date<b.date?-1:1);
+ const r=longterm(data,{from:firstG-20*DAY,to:END,tz,permutations:99});
+ assert.ok(r.period.firstDay<r.period.firstGlucoseDay,`${r.period.firstDay} / ${r.period.firstGlucoseDay}`);
+ assert.ok(r.period.firstGlucoseDay>=dayKey(firstG,tz));
 });

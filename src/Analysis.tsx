@@ -51,6 +51,7 @@ export function Analysis({state,load,loadLong,loadForecast,loadBody,unit,act,ope
    <Insights insights={res.insights}/>
    <div className="analysis-grid">
     <Activities res={res}/>
+    <Movement m={res.movement} unit={unit}/>
     <Nights res={res}/>
     <Sites res={res} unit={unit}/>
    </div>
@@ -121,6 +122,20 @@ function Activities({res}:any){
    <tbody>{t.map((a:any)=><tr key={a.type}><td>{SPORT[a.type]||a.type}</td><td>{a.n}</td><td>{a.startValue??'—'}</td><td>{a.drop!=null?`−${a.drop}`:'—'}</td><td>{a.hypoDuring}</td><td>{a.withLateHypo}</td></tr>)}</tbody></table>
   :<p className="fine">Trainings kommen nach der Garmin-Anmeldung (Einstellungen › Daten).</p>}
   <Modes m={res.activityModes}/>
+ </article>;
+}
+// Bewegung im Alltag aus dem Dauerpuls: Phasen ab 90 bpm (mind. 15 min), auch ohne aufgezeichnetes Training. Beschreibend.
+const slope=(v:any,unit:string)=>{if(v==null)return '—';const s=format(Math.abs(v),unit);return /^0(,0)?$/.test(s)?s:(v>0?'+':'−')+s;};
+function Movement({m,unit}:any){
+ if(!m)return null;
+ const z=m.zones.filter((x:any)=>x.n);
+ return <article className="analysis-card"><div className="card-top"><div><span className="eyebrow">BEWEGUNG IM ALLTAG</span><h3>Glukose bei erhöhtem Puls</h3></div><span className="chart-label">{unit} je 10 min</span></div>
+  {z.length?<><table className="analysis-table"><thead><tr><th>Puls</th><th>n</th><th title="Median der Dauer">Dauer</th><th title="Median der Glukose-Steigung während der Phase (Sensor 10 min versetzt)">dabei</th><th title="Gleiche Uhrzeit an anderen Tagen mit Puls unter 95">in Ruhe</th></tr></thead>
+   <tbody>{z.map((x:any)=><tr key={x.label}><td>{x.label}</td><td>{x.n}</td><td>{x.minutes} min</td><td>{slope(x.change,unit)}</td><td>{slope(x.rest,unit)}</td></tr>)}</tbody></table>
+   <More label="Nach Startwert"><table className="analysis-table"><thead><tr><th>Puls</th>{z[0].bands.map((b:any)=><th key={b.from}>{b.to==null?`ab ${format(b.from,unit)}`:`${b.from?format(b.from,unit):'unter'}${b.from?'–':' '}${format(b.to,unit)}`}</th>)}</tr></thead>
+    <tbody>{z.map((x:any)=><tr key={x.label}><td>{x.label}</td>{x.bands.map((b:any)=><td key={b.from}>{b.n>=3?slope(b.change,unit):'—'}<small> ({b.n})</small></td>)}</tr>)}</tbody></table>
+    <p className="fine tight">Ohne Insulin- und Mahlzeitdaten lässt sich der Effekt der Bewegung nicht von einem Bolus trennen. Hohe Startwerte folgen oft auf Essen mit Bolus.</p></More></>
+  :<p className="fine">Keine Phasen mit Puls ab 90 über 15 Minuten. Der Dauerpuls kommt über die Garmin-Anmeldung (Einstellungen › Daten).</p>}
  </article>;
 }
 // Mit und ohne Sportmodus (Control-IQ) – nur, wenn es beide Gruppen gibt. Beschreibend, keine Empfehlung.

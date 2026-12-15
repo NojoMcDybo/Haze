@@ -347,3 +347,23 @@ Plan: `docs/PLAN-TANDEM-SICHER.md`.
 
 ### Offen
 - In der installierten App mit echten Daten ansehen.
+
+## Branch claude/bewegung-puls – 15. Dezember 2026: Bewegung im Alltag aus dem Dauerpuls (1.16.0)
+
+### Bestanden
+- **App-Test mit Kopie der echten DB** (43.972 Glukosewerte ab 15.07., 127.703 Pulswerte, 202 Nächte): Zeitraum 7/14/30/90 Tage, Langzeit, Prognose (ohne TTM), Schlaf und Tag (Tag und Ø 14) laufen ohne Fehler und ohne NaN. 90 Tage dauern 1,2 s wie vorher. Der Dauerpuls kostet also keine spürbare Zeit.
+- **Dev-App** (Playwright `_electron`, `NEBEL_DATA_DIR` = Kopie, Einstellungen ohne Zugangsdaten): Auswertung 14 und 90 Tage, Schlaf und Tag, Muster, Langzeit und Prognose werden angezeigt. Keine Konsolen- oder Seitenfehler.
+- **Neu: Karte „Bewegung im Alltag“.** Phasen ab 90 bpm über mindestens 15 min (Lücken bis 5 min). Phasen während aufgezeichneter Trainings zählen nicht doppelt. Gezeigt wird die Glukose-Steigung dabei (CGM 10 min versetzt) gegen Ruhe zur gleichen Uhrzeit an ±1/2/3/7 Tagen mit Puls unter 95, aufgeklappt zusätzlich nach Startwert.
+  - Echte Daten über 160 Tage: Gehen (n = 67, Puls ~100) −6 mg/dL je 10 min, in Ruhe +0,2. Nach Startwert: unter 120 −1, 120–180 −8, ab 180 −12.
+  - Test mit Lücke im Puls, Mindestdauer, Ruhevergleich, Startwert-Band und Ausschluss bei Trainings.
+- **Gefunden und behoben:** In der Langzeitansicht stand „151 Tage mit Glukosedaten seit 22.05.26“, also dem ersten Garmin-Tag. Die Glukose beginnt aber erst am 15.07. Jetzt steht dort `firstGlucoseDay`, abgesichert mit einem Test.
+- **Gefunden und behoben:** Ein gerundeter Nullwert erschien als „+0“.
+- `npm test` 115 grün, `tsc` sauber, `npm run build` sauber.
+
+### Befunde in den Daten (ohne Code)
+- Seit 12.07. wurden in Garmin keine Trainings aufgezeichnet. Die Synchronisierung läuft aber (zuletzt 15.12.). Die Trainingskarte bleibt deshalb leer.
+- Tandem ist auf diesem PC nicht eingerichtet, es gibt keine Insulin- und Mahlzeitdaten. Die Bewegungswerte lassen sich deshalb nicht vom Bolus trennen. Die Karte sagt das.
+- Infekt-Frühzeichen (Ruhepuls ≥ +4 bpm und HRV ≤ −10 % gegen den 28-Tage-Median): kein einziger Tag in 192 Tagen. Ruhepuls und Glukose hängen kaum zusammen (Spearman −0,13). Ohne echte Fälle wurde nichts gebaut.
+
+### Offen
+- In der installierten App nach dem Merge ansehen. Die Browser-Vorschau zeigt nur den leeren Zustand, weil die Demodaten keinen Dauerpuls haben.
