@@ -6,6 +6,10 @@ struct SettingsView: View {
     @State private var password = ""
     @State private var region = ShareRegion.eu
     @State private var saving = false
+    @State private var email = ""
+    @State private var tandemPassword = ""
+    @State private var tandemRegion = TandemRegion.eu
+    @State private var savingTandem = false
 
     var body: some View {
         NavigationStack {
@@ -35,6 +39,34 @@ struct SettingsView: View {
                     Text("Dexcom Share")
                 } footer: {
                     Text("Für den aktuellen Wert ohne Verzug. In der Dexcom-App muss Teilen eingeschaltet sein. Zugangsdaten liegen nur im Schlüsselbund dieses iPhones und gehen nur an Dexcom.")
+                }
+
+                Section {
+                    if let c = model.tandemCredentials {
+                        LabeledContent("Angemeldet", value: c.email)
+                        LabeledContent("Region", value: c.region.label)
+                        if let n = model.counts?.treatments { LabeledContent("Pumpeneinträge", value: "\(n)") }
+                        if let e = model.tandemError { Text(e).foregroundStyle(Ink.high) }
+                        Button("Abmelden", role: .destructive) { Task { await model.removeTandem() } }
+                    } else {
+                        TextField("E-Mail", text: $email)
+                            .textContentType(.username).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        SecureField("Passwort", text: $tandemPassword).textContentType(.password)
+                        Picker("Region", selection: $tandemRegion) { ForEach(TandemRegion.allCases) { Text($0.label).tag($0) } }
+                        Button(savingTandem ? "Prüfe …" : "Speichern") {
+                            savingTandem = true
+                            Task {
+                                await model.saveTandem(TandemCredentials(email: email.trimmingCharacters(in: .whitespaces), password: tandemPassword, region: tandemRegion))
+                                tandemPassword = ""
+                                savingTandem = false
+                            }
+                        }
+                        .disabled(email.isEmpty || tandemPassword.isEmpty || savingTandem)
+                    }
+                } header: {
+                    Text("Tandem Source")
+                } footer: {
+                    Text("Für Bolus, Basal und Control-IQ-Modus deiner t:slim X2, ohne PC. Die Tandem-App lädt etwa stündlich hoch, so aktuell sind auch die Pumpendaten hier. Inoffizielle Schnittstelle wie bei tconnectsync. Zugangsdaten liegen nur im Schlüsselbund und gehen nur an Tandem.")
                 }
 
                 Section {

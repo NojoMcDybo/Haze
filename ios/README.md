@@ -23,7 +23,7 @@ SwiftUI-Oberfläche (iOS 26, Liquid Glass). Gerechnet wird mit der Engine aus `s
 | Apple Health (Dexcom G7) | Glukose | etwa 3 h Verzug |
 | Dexcom Share | aktueller Wert, letzte 24 h | Teilen muss in der Dexcom-App an sein |
 | Apple Health (Garmin Connect) | Puls, Ruhepuls, Schritte, Schlafphasen, Trainings | keine HRV |
-| – | Insulin, Mahlzeiten | Tandem schreibt nicht in Health |
+| Tandem Source (direkt, `Tandem.swift`) | Bolus, Kohlenhydrate, Basal mit Quelle (Profil/Control-IQ), Modus, Pause, Katheter, Kartusche | etwa stündlicher Upload der Tandem-App; inoffizielle Schnittstelle wie tconnectsync 3.0.3, übersetzt in `shared/sync/tandem-source.mjs` |
 
 ## Build und TestFlight
 

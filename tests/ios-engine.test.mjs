@@ -35,3 +35,11 @@ test('Bündel: eigenständig, Share vor Health, gleiche Auswertung',async()=>{
  const to=last.time+M+5*M,direct=JSON.parse(JSON.stringify(analyze({hr:data.hr,glucose:[...data.glucose.map(g=>({...g,source:'dexcom'})),{time:last.time+M,value:111,source:'share'}]},{from:to-14*864e5,to,tz,permutations:49})));
  assert.deepEqual(a.summary,direct.summary);assert.deepEqual(a.movement,direct.movement);assert.equal(a.agp.length,96);
 });
+test('Bündel: Tandem-Ereignisse werden Behandlungen und Pumpenstatus',async()=>{
+ const ctx=vm.createContext({});vm.runInContext(await bundle(),ctx);
+ const E=vm.runInContext('HazeEngine',ctx);
+ const tandem=[{eventCode:279,sequenceGroup:1,sequenceNumber:1,pumpDateTime:'2026-12-16T08:00:00',eventProperties:{commandedRateSource:3,commandedRate:900,profileBasalRate:800}},
+  {eventCode:20,sequenceGroup:1,sequenceNumber:2,pumpDateTime:'2026-12-16T09:00:00',eventProperties:{bolusId:1,insulinDelivered:2,iob:2.5}}];
+ const r=JSON.parse(E.load(JSON.stringify({health:{glucose:[[Date.UTC(2026,11,16,8),120]]},share:[],tandem,zone:tz,now:Date.UTC(2026,11,16,9)})));
+ assert.equal(r.counts.treatments,2);assert.equal(r.pump.basal.source,'Control-IQ');assert.equal(r.pump.iob.value,2.5);
+});

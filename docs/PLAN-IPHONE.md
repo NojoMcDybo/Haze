@@ -1,6 +1,6 @@
 # Plan: Haze auf dem iPhone
 
-Stand: 16. Dezember 2026. Status: v0.1 als PR #34, alle weiteren Stufen offen.
+Stand: 16. Dezember 2026. Status: v0.1 als PR #34, Stufe 2 (Tandem) gebaut, am echten Konto ungeprüft.
 
 ## Ziel
 
@@ -30,9 +30,9 @@ Live über Bluetooth direkt von der Pumpe: nein. Das Protokoll ist geschlossen, 
 ## Stufen (je ein PR)
 
 1. **v0.1:** aktueller Wert, Verlauf, Auswertung 14/90 Tage und „Bewegung im Alltag“ aus Health und Share. Bis TestFlight.
-2. **Tandem direkt:** Anmeldung bei Tandem Source wie tconnectsync, Zugangsdaten im Schlüsselbund.
-   - Ein Leser für die Pumpenereignisse in `shared/sync/` übersetzt das Binärformat (Basal, Bolus, Sport- und Schlafmodus, Katheter, Profil). Getestet wird er mit synthetischen Bytes.
-   - Erst am echten Konto ermitteln: Upload-Takt, Login-Ablauf (OIDC) und Region EU.
+2. **Tandem direkt:** Anmeldung bei Tandem Source wie tconnectsync 3.0.3 (OIDC mit PKCE), Zugangsdaten im Schlüsselbund.
+   - Der Server liefert die Ereignisse schon entschlüsselt als JSON (`api/reports/bff/pump-logs`), ein Binär-Leser entfällt. `shared/sync/tandem-source.mjs` macht daraus Basal, Bolus, Modus und Katheter, getestet mit nachgebauten Ereignissen.
+   - Erst am echten Konto prüfbar: Anmeldung EU, Upload-Takt, ob der Server den Filter `eventCodes` annimmt.
 3. **Live-Puls und Belastungs-Vorschau:**
    - CoreBluetooth liest den Herzfrequenz-Dienst der Uhr. Dafür muss „Herzfrequenz übertragen“ an der Uhr eingeschaltet sein.
    - Die Engine lernt aus 90 Tagen Health (Puls und CGM, mit Pumpendaten ohne frische Boli) den mittleren Glukoseverlauf nach 15, 30 und 45 min, getrennt nach Pulsstufe und Startwert. Das ist eine Erweiterung von `movementContext`.

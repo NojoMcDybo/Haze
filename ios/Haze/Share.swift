@@ -17,30 +17,40 @@ struct ShareCredentials: Codable, Equatable {
     var region: ShareRegion
 }
 
-enum Keychain {
-    private static let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
-                                              kSecAttrService as String: "de.nojo.haze.dexcom-share",
-                                              kSecAttrAccount as String: "share"]
+// Zugangsdaten als JSON im Schlüsselbund, nur auf diesem Gerät und erst nach dem ersten Entsperren lesbar.
+struct Keychain {
+    let service: String, account: String
+    static let share = Keychain(service: "de.nojo.haze.dexcom-share", account: "share")
+    static let tandem = Keychain(service: "de.nojo.haze.tandem", account: "tandem")
 
-    static func load() -> ShareCredentials? {
+    private var base: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
+    }
+
+    func load<T: Decodable>(_ type: T.Type) -> T? {
         var query = base
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
-        return try? JSONDecoder().decode(ShareCredentials.self, from: data)
+        return try? JSONDecoder().decode(type, from: data)
     }
 
-    static func save(_ c: ShareCredentials) throws {
+    func save<T: Encodable>(_ value: T) throws {
         delete()
         var query = base
-        query[kSecValueData as String] = try JSONEncoder().encode(c)
+        query[kSecValueData as String] = try JSONEncoder().encode(value)
         query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         let status = SecItemAdd(query as CFDictionary, nil)
-        guard status == errSecSuccess else { throw ShareError.dexcom("Schlüsselbund: Fehler \(status)") }
+        guard status == errSecSuccess else { throw Problem("Schlüsselbund: Fehler \(status)") }
     }
 
-    static func delete() { SecItemDelete(base as CFDictionary) }
+    func delete() { SecItemDelete(base as CFDictionary) }
+}
+
+struct Problem: LocalizedError {
+    let errorDescription: String?
+    init(_ message: String) { errorDescription = message }
 }
 
 enum ShareError: LocalizedError {
