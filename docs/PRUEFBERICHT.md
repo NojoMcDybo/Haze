@@ -367,3 +367,12 @@ Plan: `docs/PLAN-TANDEM-SICHER.md`.
 
 ### Offen
 - In der installierten App nach dem Merge ansehen. Die Browser-Vorschau zeigt nur den leeren Zustand, weil die Demodaten keinen Dauerpuls haben.
+## Branch claude/icon-dunst – 16. Dezember 2026: neues App-Icon „Dunst mit h“ (1.16.1)
+
+### Bestanden
+- Neue Vorlage `desktop/icon.svg` (1024 px, Vektor): Tagesprofil als zwei Dunstbänder in Zielband-Blau, die Medianlinie bildet das h, der Punkt ist der aktuelle Wert. Der Grund ist neutral (#2a2a2f → #121214), der alte grüne Unterton ist weg. Ausgewählt aus acht Richtungen und sechs Verzerrungsgraden (gewählt: 0 %).
+- `tools/render-icon.cjs` erzeugt daraus mit Electron offscreen `desktop/icon.png` (256, Tray/Fenster), `desktop/icon-1024.png` (iOS, Store) und `desktop/nebel.ico`. Das ICO enthält 256 als PNG, 16–128 als 32-Bit-Bitmap, weil GDI+ kleine PNG-Einträge nicht zeichnen kann (geprüft: `System.Drawing.Icon` zeichnet alle sechs Größen).
+- `npm test` grün.
+
+### Offen
+- Installer-Icon, Taskleiste und Tray auf dem echten Desktop ansehen (nach Release).
