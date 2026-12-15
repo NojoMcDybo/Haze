@@ -1,0 +1,64 @@
+import Foundation
+import JavaScriptCore
+
+// Die Analyse-Engine aus shared/ (gebündelt als engine.js) in JavaScriptCore. Ein Kontext, eine Warteschlange:
+// load() behält die Daten im Kontext, analyze() rechnet darauf. Ein- und Ausgabe als JSON-Text.
+final class Engine: @unchecked Sendable {
+    enum Failure: LocalizedError {
+        case missing, script(String)
+        var errorDescription: String? {
+            switch self {
+            case .missing: "Die Analyse-Engine fehlt im App-Paket."
+            case .script(let m): "Analyse-Engine: \(m)"
+            }
+        }
+    }
+
+    private let queue = DispatchQueue(label: "de.nojo.haze.engine", qos: .userInitiated)
+    private var context: JSContext?
+    private var lastError: String?
+
+    func load(health: [String: Any], share: Any, now: Date = .now) async throws -> LoadResult {
+        let data = try await run {
+            try self.call("load", ["health": health, "share": share, "zone": TimeZone.current.identifier, "now": now.timeIntervalSince1970 * 1000])
+        }
+        return try JSONDecoder().decode(LoadResult.self, from: data)
+    }
+
+    // Weniger Permutationen bei 90 Tagen: ohne JIT rechnet JavaScriptCore etwa viermal langsamer als Node.
+    func analyze(days: Int) async throws -> Analysis? {
+        let data = try await run { try self.call("analyze", ["days": days, "permutations": days > 14 ? 199 : 999]) }
+        if data == Data("null".utf8) { return nil }
+        return try JSONDecoder().decode(Analysis.self, from: data)
+    }
+
+    private func run(_ work: @escaping () throws -> Data) async throws -> Data {
+        try await withCheckedThrowingContinuation { cont in
+            queue.async {
+                do { cont.resume(returning: try work()) } catch { cont.resume(throwing: error) }
+            }
+        }
+    }
+
+    private func call(_ name: String, _ input: [String: Any]) throws -> Data {
+        let ctx = try prepared()
+        let json = String(decoding: try JSONSerialization.data(withJSONObject: input), as: UTF8.self)
+        lastError = nil
+        let result = ctx.objectForKeyedSubscript("HazeEngine")?.objectForKeyedSubscript(name)?.call(withArguments: [json])
+        if let message = lastError { throw Failure.script(message) }
+        guard let result, result.isString, let text = result.toString() else { throw Failure.script("keine Antwort von \(name)") }
+        return Data(text.utf8)
+    }
+
+    private func prepared() throws -> JSContext {
+        if let context { return context }
+        guard let url = Bundle.main.url(forResource: "engine", withExtension: "js"),
+              let code = try? String(contentsOf: url, encoding: .utf8),
+              let ctx = JSContext() else { throw Failure.missing }
+        ctx.exceptionHandler = { [weak self] _, exception in self?.lastError = exception?.toString() ?? "unbekannter Fehler" }
+        ctx.evaluateScript(code, withSourceURL: url)
+        if let message = lastError { throw Failure.script(message) }
+        context = ctx
+        return ctx
+    }
+}

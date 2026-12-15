@@ -15,3 +15,9 @@ settings.json
 *.db-wal
 *.db-shm
 *.db-journal
+
+# iPhone: erzeugt im CI (xcodegen, node ios/engine.mjs)
+ios/Haze.xcodeproj/
+ios/Haze/Info.plist
+ios/Haze/Haze.entitlements
+ios/Haze/engine.js

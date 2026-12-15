@@ -1,0 +1,37 @@
+// iPhone: Health-Umwandlung, Dexcom-Share-Antwort und das Bündel für JavaScriptCore (ohne Node-Globale).
+import test from 'node:test';import assert from 'node:assert/strict';import vm from 'node:vm';
+import {bundle} from '../ios/engine.mjs';
+import {fromHealth,sleepNights} from '../shared/sync/health.mjs';
+import {shareEntries} from '../shared/sync/dexcom-share.mjs';
+import {analyze} from '../shared/analysis/index.mjs';
+import {synthetic} from '../shared/analysis/synthetic.mjs';
+const H=3600e3,M=60e3,tz='Europe/Berlin',t0=Date.UTC(2026,11,10,22);
+
+test('Schlaf: eine Quelle, Abschnitte zusammen, Nickerchen raus',()=>{
+ const s=(a,b,stage,source='garmin')=>({start:t0+a*H,end:t0+b*H,stage,source});
+ const n=sleepNights([s(0,2,'core'),s(2,3,'deep'),s(3,3.25,'awake'),s(3.25,4,'rem'),s(5.5,7,'core'),s(0,8,'asleep','iphone'),s(-9,-8,'core'),s(-1,9,'inBed')],tz);
+ assert.equal(n.length,1);
+ assert.deepEqual({...n[0]},{night:'2026-12-11',start:t0,end:t0+7*H,score:null,deep:60,light:210,rem:45,awake:15,hrv:null,rhr:null});
+});
+test('Health: Tage aus Schritten und Ruhepuls, Werte als Dexcom-Quelle',()=>{
+ const d=fromHealth({glucose:[[t0,120],[t0+5*M,'x']],hr:[[t0+M,80],[t0,70]],steps:[[Date.UTC(2026,11,10,23),8000.4]],rhr:[[t0+9*H,52]],workouts:[{id:'a',start:t0,end:t0+H,type:'running'},{id:'b',start:t0,end:t0}]},{tz});
+ assert.deepEqual(d.glucose,[{time:t0,value:120,source:'dexcom'}]);
+ assert.deepEqual(d.hr.map(h=>h.bpm),[70,80]);
+ assert.deepEqual(d.daily,[{date:'2026-12-11',steps:8000,rhr:52}]);
+ assert.equal(d.activities.length,1);assert.equal(d.activities[0].id,'health:a');
+});
+test('Dexcom Share: Zeit aus WT, Trend als Text oder Zahl, Unsinn raus',()=>{
+ const e=shareEntries([{WT:'Date(1765800000000)',Value:140,Trend:'FortyFiveUp'},{WT:'/Date(1765800300000)/',Value:150,Trend:3},{WT:'Date(1765800600000)',Value:900},{WT:'kaputt',Value:100}],1765900000000);
+ assert.deepEqual(e,[{time:1765800000000,value:140,trend:'FortyFiveUp',source:'share'},{time:1765800300000,value:150,trend:'FortyFiveUp',source:'share'}]);
+});
+test('Bündel: eigenständig, Share vor Health, gleiche Auswertung',async()=>{
+ const ctx=vm.createContext({});vm.runInContext(await bundle(),ctx);
+ const E=vm.runInContext('HazeEngine',ctx),data=synthetic({days:30}),last=data.glucose.at(-1);
+ const health={glucose:data.glucose.map(g=>[g.time,g.value]),hr:(data.hr||[]).map(h=>[h.time,h.bpm])};
+ const share=[{WT:`Date(${last.time+60e3})`,Value:111,Trend:'Flat'}];
+ const r=JSON.parse(E.load(JSON.stringify({health,share,zone:tz,now:last.time+2*M})));
+ assert.equal(r.current.value,111);assert.equal(r.current.source,'share');assert.equal(r.current.arrow,'→');
+ const a=JSON.parse(E.analyze(JSON.stringify({days:14,permutations:49})));
+ const to=last.time+M+5*M,direct=JSON.parse(JSON.stringify(analyze({hr:data.hr,glucose:[...data.glucose.map(g=>({...g,source:'dexcom'})),{time:last.time+M,value:111,source:'share'}]},{from:to-14*864e5,to,tz,permutations:49})));
+ assert.deepEqual(a.summary,direct.summary);assert.deepEqual(a.movement,direct.movement);assert.equal(a.agp.length,96);
+});
