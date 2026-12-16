@@ -41,8 +41,8 @@ struct NowView: View {
                 Text(c.status).font(.headline)
                 Text([c.delta, c.age].compactMap { $0 }.joined(separator: " · "))
                     .font(.subheadline).foregroundStyle(c.stale ? Ink.high : .secondary)
-                Label(c.source == "share" ? "Live über Dexcom Share" : "Aus Apple Health (bis 3 Stunden verzögert)",
-                      systemImage: c.source == "share" ? "dot.radiowaves.left.and.right" : "heart.text.square")
+                Label(c.source == "simulation" ? "Simulierte Daten (Entwicklermodus)" : c.source == "share" ? "Live über Dexcom Share" : "Aus Apple Health (bis 3 Stunden verzögert)",
+                      systemImage: c.source == "simulation" ? "wand.and.stars" : c.source == "share" ? "dot.radiowaves.left.and.right" : "heart.text.square")
                     .font(.footnote).foregroundStyle(.secondary)
                 if let e = model.shareError { Text("Dexcom Share: \(e)").font(.footnote).foregroundStyle(Ink.high) }
             }

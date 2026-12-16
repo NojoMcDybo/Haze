@@ -8,21 +8,31 @@ import {pumpData} from '../shared/sync/tandem-source.mjs';
 import {buildEffort,effortOutlook} from '../shared/analysis/effort.mjs';
 import {evaluate,predict} from '../shared/analysis/forecast.mjs';
 import {ciqCheck,ciqNow} from '../shared/analysis/controliq.mjs';
+import {demoData} from '../shared/analysis/demo.mjs';
 import {arrows,freshness,delta,statusText,category} from '../shared/model.mjs';
 let data=null,tz,effort=null,fc=null,ciq=null,pumpStatus=null;
 export function load(input){
  const {health,share,tandem,zone,now=Date.now()}=JSON.parse(input);tz=zone||undefined;
- data=fromHealth(health,{tz});effort=null;ciq=null;
- const pump=pumpData(tandem,{tz});pumpStatus=pump.status;data.treatments=pump.treatments;data.deviceEvents=pump.deviceEvents;
- const glucose=merge([...data.glucose,...shareEntries(share,now)]);data.glucose=glucose;
+ const d=fromHealth(health,{tz}),pump=pumpData(tandem,{tz});
+ d.treatments=pump.treatments;d.deviceEvents=pump.deviceEvents;d.glucose=merge([...d.glucose,...shareEntries(share,now)]);
+ return publish(d,pump.status,now);
+}
+// Entwicklermodus: dieselben Ausgaben aus simulierten Daten (shared/analysis/demo.mjs), ohne Konten.
+export function demo(input){
+ const {zone,now=Date.now()}=JSON.parse(input||'{}');tz=zone||undefined;
+ const d=demoData({now,tz});return publish(d.data,d.status,now);
+}
+function publish(d,status,now){
+ data=d;pumpStatus=status;effort=null;ciq=null;fc=null;
+ const glucose=data.glucose;
  // Prognose rückwärts prüfen (ohne JIT etwa 50 ms); das Ergebnis liegt nach diesem Aufruf bereit (Microtask).
  evaluate(glucose).then(m=>{fc=m;},()=>{fc=null;});
  const last=glucose.at(-1),f=freshness(glucose,now);
  return JSON.stringify({
   current:last?{time:last.time,value:last.value,source:last.source,arrow:arrows[last.trend]??null,status:statusText(last.value),category:category(last.value),age:f.text,stale:f.stale,delta:delta(glucose,'mg/dL')}:null,
   recent:glucose.filter(e=>e.time>=now-24*60*MIN).map(e=>[e.time,Math.round(e.value)]),
-  pump:pump.status,
-  counts:{treatments:pump.treatments.length,glucose:glucose.length,hr:data.hr.length,sleeps:data.sleeps.length,activities:data.activities.length,days:data.daily.length},
+  pump:status,
+  counts:{treatments:data.treatments.length,glucose:glucose.length,hr:data.hr.length,sleeps:data.sleeps.length,activities:data.activities.length,days:data.daily.length},
  });
 }
 // Bis zum letzten Messwert rechnen: Health liefert Glukose etwa 3 h verzögert.

@@ -31,6 +31,11 @@ final class Engine: @unchecked Sendable {
         return try JSONDecoder().decode(Forecast.self, from: data)
     }
 
+    func demo(now: Date = .now) async throws -> LoadResult {
+        let data = try await run { try self.call("demo", ["zone": TimeZone.current.identifier, "now": now.timeIntervalSince1970 * 1000]) }
+        return try JSONDecoder().decode(LoadResult.self, from: data)
+    }
+
     func controlIQ(now: Date = .now) async throws -> ControlIQ? {
         let data = try await run { try self.call("controlIq", ["now": now.timeIntervalSince1970 * 1000]) }
         if data == Data("null".utf8) { return nil }

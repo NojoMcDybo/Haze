@@ -86,6 +86,14 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Toggle("Simulierte Daten", isOn: Binding(get: { model.simulate }, set: { on in Task { await model.setSimulation(on) } }))
+                } header: {
+                    Text("Entwicklermodus")
+                } footer: {
+                    Text("Zeigt 98 erfundene Tage mit Glukose, Pumpe, Schlaf, Trainings und einer simulierten Uhr (Puls um 140), ganz ohne Konten. Gespeicherte Zugangsdaten bleiben unberührt. Keine echten Messwerte.")
+                }
+
+                Section {
                     LabeledContent("Version", value: "\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))")
                 } footer: {
                     Text("Beobachtungen in deinen eigenen Daten, kein Medizinprodukt und keine Therapieempfehlung.")
