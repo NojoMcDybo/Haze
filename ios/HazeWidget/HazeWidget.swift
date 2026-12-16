@@ -128,6 +128,7 @@ struct HazeWidgets: WidgetBundle {
         HazeWidget()
         HazeRecovery()
         HazeSleep()
+        HazeStandBy()
         HazeLiveWidget()
     }
 }

@@ -183,3 +183,86 @@ struct HazeSleep: Widget {
             .supportedFamilies([.systemMedium])
     }
 }
+
+// MARK: StandBy – Wert, Pfeil und Punkte; nachts gedämpftes Rot
+
+enum StandByRange: String, AppEnum {
+    case h3, h6, h12, h24
+    var hours: Int { Int(rawValue.dropFirst()) ?? 6 }
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Zeitraum"
+    static var caseDisplayRepresentations: [StandByRange: DisplayRepresentation] = [.h3: "3 Stunden", .h6: "6 Stunden", .h12: "12 Stunden", .h24: "24 Stunden"]
+}
+
+struct StandByIntent: WidgetConfigurationIntent {
+    static var title: LocalizedStringResource = "StandBy"
+    static var description = IntentDescription("Zeitraum der Punkte.")
+    @Parameter(title: "Zeitraum", default: .h6) var range: StandByRange
+}
+
+struct StandByProvider: AppIntentTimelineProvider {
+    func placeholder(in context: Context) -> SnapEntry { SnapEntry(date: .now, snapshot: nil) }
+    func snapshot(for c: StandByIntent, in context: Context) async -> SnapEntry { SnapEntry(date: .now, snapshot: Snapshot.load(), hours: c.range.hours) }
+    func timeline(for c: StandByIntent, in context: Context) async -> Timeline<SnapEntry> {
+        var s = Snapshot.load()
+        // Neuester Share-Wert wie im Haupt-Widget, damit StandBy nicht auf die App wartet.
+        if let cred = Keychain.share.load(ShareCredentials.self), let raw = try? await ShareClient().readings(cred),
+           let latest = ShareLatest.parse(raw), latest.time > (s?.time ?? .distantPast), var snap = s {
+            snap.day = (snap.day ?? []) + [Snapshot.Point(time: latest.time, value: latest.value)]
+            snap.time = latest.time; snap.value = latest.value; snap.arrow = latest.arrow
+            s = snap
+        }
+        return Timeline(entries: [SnapEntry(date: .now, snapshot: s, hours: c.range.hours)], policy: .after(.now.addingTimeInterval(15 * 60)))
+    }
+}
+
+struct StandByView: View {
+    @Environment(\.widgetRenderingMode) private var mode
+    let entry: SnapEntry
+    private static let night = Color(red: 0.722, green: 0.2, blue: 0.165)   // #b8332a
+
+    var body: some View {
+        Group {
+            if let s = entry.snapshot {
+                let vals = points(s), stale = entry.date.timeIntervalSince(s.time) > 15 * 60
+                // shortcut: „nachts“ = nicht vollfarbig gerendert; ob StandBy nachts so rendert, ist nur am iPhone prüfbar.
+                let dark = mode != .fullColor
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .center, spacing: 6) {
+                        Text("\(Int(s.value))").font(.system(size: 54, weight: .bold)).kerning(-2.5).monospacedDigit()
+                            .strikethrough(stale).opacity(stale ? 0.45 : 1).minimumScaleFactor(0.6).lineLimit(1)
+                        Text(s.arrow ?? "").font(.system(size: 24, weight: .semibold))
+                        Spacer(minLength: 0)
+                        if !dark { Text("\(entry.hours) h").font(.system(size: 11, design: .monospaced)).foregroundStyle(Tone.ink3) }
+                    }
+                    .foregroundStyle(dark ? Self.night : Tone.of(s.value))
+                    if dark {
+                        Dots(values: vals, r: entry.hours <= 3 ? 4 : 3.4, fog: false, lin: 50...220, outline: .black, mono: Self.night)
+                    } else {
+                        Dots(values: vals, r: entry.hours <= 3 ? 3.4 : 3)
+                    }
+                }
+            } else {
+                Text("Haze öffnen").font(.footnote).foregroundStyle(Tone.ink3)
+            }
+        }
+        .containerBackground(for: .widget) { Color.black }
+    }
+
+    // Etwa 36 Punkte, gleich wie lang der Zeitraum ist: 3 h je 5 min, 24 h als Mittel über 40 min.
+    private func points(_ s: Snapshot) -> [Double] {
+        let all = (s.day ?? s.recent).filter { $0.time > s.time.addingTimeInterval(-Double(entry.hours) * 3600) }
+        let step = Double(entry.hours) * 3600 / 36, from = s.time.addingTimeInterval(-Double(entry.hours) * 3600)
+        var buckets = [[Double]](repeating: [], count: 36)
+        for p in all { buckets[min(35, max(0, Int(p.time.timeIntervalSince(from) / step)))].append(p.value) }
+        return buckets.compactMap { $0.isEmpty ? nil : $0.reduce(0, +) / Double($0.count) }
+    }
+}
+
+struct HazeStandBy: Widget {
+    var body: some WidgetConfiguration {
+        AppIntentConfiguration(kind: "HazeStandBy", intent: StandByIntent.self, provider: StandByProvider()) { StandByView(entry: $0) }
+            .configurationDisplayName("Haze · StandBy")
+            .description("Wert, Pfeil und Verlauf, nachts gedämpft rot.")
+            .supportedFamilies([.systemSmall])
+    }
+}
