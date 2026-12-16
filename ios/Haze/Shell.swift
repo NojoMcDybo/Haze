@@ -7,11 +7,15 @@ final class UI {
     enum Kind: Equatable { case ok, view, sim, low, link }
     struct Toast: Equatable { let id = UUID(); let kind: Kind; let text: String }
     struct Remark: Equatable { let id = UUID(); let who: String; let text: String }
-    enum Panel: Equatable { case settings, consent, detail(String) }
+    enum Panel: Hashable { case settings, consent, detail(String) }
 
     var toast: Toast?
     var remark: Remark?
     var panel: Panel?
+    // Jetzt-Seite nach unten gescrollt: Hell/Dunkel weicht, das Zahnrad bleibt.
+    var scrolledDown = false
+    // Inhalt des Blatts steht ganz oben: erst dann zieht Wischen nach unten das Blatt mit.
+    var panelAtTop = true
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     @ObservationIgnored private var remarkTask: Task<Void, Never>?
 
@@ -37,8 +41,9 @@ final class UI {
 
     func dismissRemark() { withAnimation(.spring(duration: 0.5, bounce: 0)) { remark = nil } }
 
-    func open(_ p: Panel) { withAnimation(Theme.sheet) { panel = p } }
-    func close() { withAnimation(Theme.sheet) { panel = nil } }
+    // Auf mit leichter Feder, zu schneller und ohne Nachschwingen.
+    func open(_ p: Panel) { panelAtTop = true; withAnimation(panel == nil ? Theme.sheetIn : Theme.spring) { panel = p } }
+    func close() { withAnimation(Theme.sheetOut) { panel = nil } }
 }
 
 private let pageNames = ["Jetzt", "Auswertung", "Körper"]
@@ -57,16 +62,26 @@ struct RootView: View {
             let inset = g.safeAreaInsets
             ZStack {
                 Theme.paper
-                pager(inset)
-                    .blur(radius: ui.panel == nil ? 0 : 9)
-                rail(inset)
-                if ui.panel != nil {
-                    Color.black.opacity(scheme == .dark ? 0.52 : 0.3)
-                        .onTapGesture { ui.close() }
-                        .transition(.opacity)
+                // Hinter einem Blatt rückt die Seite etwas zurück (wie eine Karte darunter), statt teuer weichgezeichnet zu werden.
+                let open = ui.panel != nil, full = g.size.height + inset.top + inset.bottom
+                let lift = open ? max(0, 1 - panelDrag / max(full * 0.5, 1)) : 0
+                ZStack {
+                    pager(inset)
+                    rail(inset)
+                }
+                .clipShape(.rect(cornerRadius: open ? 30 : 0))
+                .scaleEffect(1 - 0.06 * lift, anchor: .center)
+                if open {
+                    ZStack {
+                        Rectangle().fill(.ultraThinMaterial)
+                        Color.black.opacity(scheme == .dark ? 0.42 : 0.2)
+                    }
+                    .opacity(lift)
+                    .onTapGesture { ui.close() }
+                    .transition(.opacity)
                 }
                 // Höchstens 86 % des Bildschirms und nie unter die Tastatur.
-                if let p = ui.panel { panel(p, height: min((g.size.height + inset.top + inset.bottom) * 0.86, g.size.height + inset.top - 10)) }
+                if let p = ui.panel { panel(p, height: min(full * 0.86, g.size.height + inset.top - 10)) }
                 topbar(inset)
                 remark(inset)
                 toast(inset)
@@ -74,6 +89,7 @@ struct RootView: View {
             .ignoresSafeArea(.container)
         }
         .sensoryFeedback(.selection, trigger: page)
+        .sensoryFeedback(trigger: ui.panel == nil) { _, closed in closed ? .impact(flexibility: .soft, intensity: 0.45) : nil }
         .sensoryFeedback(trigger: ui.toast?.id) { _, new in
             guard new != nil, let kind = ui.toast?.kind else { return nil }
             switch kind {
@@ -156,27 +172,39 @@ struct RootView: View {
             Button { ui.panel == .settings ? ui.close() : ui.open(.settings) } label: { CogIcon(on: ui.panel == .settings) }
                 .buttonStyle(Press())
                 .accessibilityLabel("Einstellungen")
-            if first && ui.panel == nil { ThemeToggle().transition(.scale(scale: 0.6, anchor: .leading).combined(with: .opacity)) }
+            if first && ui.panel == nil && !ui.scrolledDown { ThemeToggle().transition(.scale(scale: 0.6, anchor: .leading).combined(with: .opacity)) }
         }
         .animation(Theme.spring, value: first)
+        .animation(Theme.spring, value: ui.scrolledDown)
         .animation(Theme.spring, value: ui.panel == nil)
         .padding(.top, inset.top + 6)
         .padding(.trailing, 20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
     }
 
+    // Blatt wie Nebel: am Griff oder, wenn der Inhalt oben steht, überall nach unten wegwischen; 30 % oder schnell
+    // schließt, sonst federt es zurück. Der Inhalt kommt kurz nach dem Blatt.
     private func panel(_ p: UI.Panel, height: CGFloat) -> some View {
-        VStack(spacing: 0) {
-            Capsule().fill(Theme.ink3.opacity(0.5)).frame(width: 38, height: 4)
+        let drag = DragGesture(minimumDistance: 8)
+            .onChanged { v in
+                guard ui.panelAtTop || panelDrag != 0, abs(v.translation.height) > abs(v.translation.width) || panelDrag != 0 else { return }
+                // Nur nach unten; nach oben scrollt der Inhalt.
+                panelDrag = max(0, v.translation.height)
+            }
+            .onEnded { v in
+                if panelDrag > 0 && (panelDrag > height * 0.3 || v.predictedEndTranslation.height > height * 0.55) {
+                    ui.close()
+                    withAnimation(Theme.sheetOut) { panelDrag = 0 }
+                } else {
+                    withAnimation(Theme.bounce) { panelDrag = 0 }
+                }
+            }
+        return VStack(spacing: 0) {
+            Capsule().fill(Theme.ink3.opacity(0.5)).frame(width: panelDrag > 0 ? 46 : 38, height: 4)
                 .frame(maxWidth: .infinity).padding(.top, 12).padding(.bottom, 14)
                 .contentShape(.rect)
-                .gesture(DragGesture()
-                    .onChanged { panelDrag = max(0, $0.translation.height) }
-                    .onEnded { v in
-                        if v.translation.height > 110 || v.predictedEndTranslation.height > 320 { ui.close() }
-                        withAnimation(Theme.sheet) { panelDrag = 0 }
-                    })
-            Group {
+                .animation(Theme.spring, value: panelDrag > 0)
+            PanelContent(id: p) {
                 switch p {
                 case .settings: SettingsPanel()
                 case .consent: ForecastConsent()
@@ -186,7 +214,13 @@ struct RootView: View {
             .padding(.bottom, 40)
         }
         .frame(maxWidth: .infinity)
-        .background(Theme.paper, in: UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26))
+        .background(alignment: .top) {
+            UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26).fill(Theme.paper)
+                .padding(.bottom, -120)
+                .shadow(color: .black.opacity(0.18), radius: 24, y: -4)
+        }
+        .scrollDisabled(panelDrag > 0)
+        .simultaneousGesture(drag)
         .offset(y: panelDrag)
         .frame(height: height, alignment: .bottom)
         .frame(maxHeight: .infinity, alignment: .bottom)
@@ -256,12 +290,44 @@ struct RootView: View {
     }
 }
 
-// Knopf drückt sich ein wie in Nebel (scale .93).
+// Inhalt eines Blatts: rückt kurz nach dem Blatt ein Stück hoch und blendet ein; Wechsel (Einstellungen → Zustimmung) gleiten.
+struct PanelContent<Content: View>: View {
+    let id: UI.Panel
+    @ViewBuilder var content: Content
+    @State private var shown = false
+
+    var body: some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown ? 0 : 22)
+            .id(id)
+            .transition(.opacity.combined(with: .offset(y: 10)))
+            .onAppear { withAnimation(.spring(duration: 0.5, bounce: 0).delay(0.07)) { shown = true } }
+    }
+}
+
+// Haptik je Art des Knopfs: kleine Bedienelemente weich, Hauptknöpfe kräftiger, Abmelden hart, Zeilen ganz leicht.
+enum Feel {
+    case tap, primary, danger, row, none
+    var feedback: SensoryFeedback? {
+        switch self {
+        case .tap: .impact(flexibility: .soft, intensity: 0.55)
+        case .primary: .impact(weight: .medium, intensity: 0.9)
+        case .danger: .impact(flexibility: .rigid, intensity: 1)
+        case .row: .impact(flexibility: .soft, intensity: 0.35)
+        case .none: nil
+        }
+    }
+}
+
+// Knopf drückt sich ein wie in Nebel (scale .93) und gibt beim Drücken seine Haptik.
 struct Press: ButtonStyle {
+    var feel: Feel = .tap
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.93 : 1)
             .animation(.spring(duration: 0.28, bounce: 0), value: configuration.isPressed)
+            .sensoryFeedback(trigger: configuration.isPressed) { _, down in down ? feel.feedback : nil }
     }
 }
 
@@ -271,6 +337,7 @@ struct RowPress: ButtonStyle {
         configuration.label
             .background(configuration.isPressed ? Theme.sink : Color.clear)
             .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+            .sensoryFeedback(trigger: configuration.isPressed) { _, down in down ? Feel.row.feedback : nil }
     }
 }
 
@@ -320,7 +387,8 @@ struct ThemeToggle: View {
             .shadow(color: .black.opacity(0.13), radius: 8, y: 4)
             .animation(Theme.bounce, value: dark)
         }
-        .buttonStyle(Press())
+        .buttonStyle(Press(feel: .none))
+        .sensoryFeedback(.impact(flexibility: .solid, intensity: 0.8), trigger: dark)
         .accessibilityLabel(dark ? "Hell" : "Dunkel")
     }
 }
@@ -343,7 +411,7 @@ struct Seg<V: Hashable>: View {
                         .background { if selected { Capsule().fill(Theme.ink).matchedGeometryEffect(id: "knob", in: ns) } }
                         .contentShape(.capsule)
                 }
-                .buttonStyle(Press())
+                .buttonStyle(Press(feel: .none))
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
@@ -383,7 +451,7 @@ struct ViewSwitch: View {
                 .frame(width: 34, height: 26)
                 .contentShape(.capsule)
         }
-        .buttonStyle(Press())
+        .buttonStyle(Press(feel: .none))
         .accessibilityLabel(label)
         .accessibilityAddTraits(value == v ? .isSelected : [])
     }
@@ -501,11 +569,14 @@ struct Facts: View {
 
 // Eine Seite des Pagers: senkrecht scrollend, Ränder aus dem sicheren Bereich, Platz für die Punkte unten.
 struct PageScroll<Content: View>: View {
+    @Environment(UI.self) private var ui
+    var reportsScroll = false
     let inset: EdgeInsets
     let refresh: (@MainActor () async -> Void)?
     let content: Content
 
-    init(inset: EdgeInsets, refresh: (@MainActor () async -> Void)? = nil, @ViewBuilder content: () -> Content) {
+    init(inset: EdgeInsets, reportsScroll: Bool = false, refresh: (@MainActor () async -> Void)? = nil, @ViewBuilder content: () -> Content) {
+        self.reportsScroll = reportsScroll
         self.inset = inset
         self.refresh = refresh
         self.content = content()
@@ -520,6 +591,9 @@ struct PageScroll<Content: View>: View {
         .contentMargins(.bottom, max(inset.bottom, 14) + 64, for: .scrollContent)
         .scrollIndicators(.hidden)
         .ignoresSafeArea()
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 36 } action: { _, down in
+            if reportsScroll { ui.scrolledDown = down }
+        }
         if let refresh { scroll.refreshable { await refresh() } } else { scroll }
     }
 }
@@ -549,11 +623,13 @@ struct Say: View {
 
 // Inhalt eines Blatts: passt er, ohne Scrollen; sonst scrollbar.
 struct Fitting<Content: View>: View {
+    @Environment(UI.self) private var ui
     @ViewBuilder var content: Content
     var body: some View {
         ViewThatFits(in: .vertical) {
             content
             ScrollView { content }.scrollIndicators(.hidden)
+                .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top <= 1 } action: { _, top in ui.panelAtTop = top }
         }
     }
 }

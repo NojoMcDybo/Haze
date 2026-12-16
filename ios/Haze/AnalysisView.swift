@@ -36,6 +36,7 @@ struct AnalysisPage: View {
         .task(id: "\(days)-\(model.counts?.glucose ?? 0)-\(model.generation)") {
             await model.analysis(days: days)
             await model.loadBodyDay()
+            await model.check(days: days)
             await model.loadLongterm()
         }
     }
@@ -85,8 +86,9 @@ struct AnalysisPage: View {
             out.append(Fact(id: "body", detail: "body", icon: "bed.double.fill", title: "Schlaf und Tag", sub: "letzte Nacht \(hours)", value: n.score?.whole ?? hours,
                             tileLabel: "Schlaf", tileSub: hours))
         }
-        let found = a.insights.found ?? []
-        out.append(Fact(id: "found", detail: "found", icon: "sparkles", title: "Auffällig", sub: found.first?.text ?? "nichts Deutliches", value: "\(found.count)"))
+        let found = a.insights.found ?? [], tested = model.checked.contains(days)
+        out.append(Fact(id: "found", detail: "found", icon: "sparkles", title: "Auffällig", sub: tested ? found.first?.text ?? "nichts Deutliches" : "prüft Zusammenhänge …",
+                        value: tested ? "\(found.count)" : "…"))
         out.append(Fact(id: "limits", detail: "limits", icon: "info.circle", title: "Wie belastbar ist das?",
                         sub: "\(a.period.days) Tage · Tragezeit \((a.summary.coverage * 100).whole) %", value: "", tileLabel: "Grenzen", tileValue: "\((a.summary.coverage * 100).whole) %", tileSub: "Tragezeit"))
         return out
@@ -262,7 +264,8 @@ struct AnalysisDetail: View {
                 if let l = model.longterm { LongtermDetail(l: l) } else { ProgressView("Rechne Wochen und Monate …").frame(maxWidth: .infinity, minHeight: 100) }
             case "patterns": if let p = model.longterm?.patterns { PatternsDetail(p: p) }
             case "body": if let b = model.bodyDay { BodyDetail(b: b) }
-            case "found": if let a { FindingsCard(found: a.insights.found ?? []) }
+            case "found":
+                if let a, model.checked.contains(days) { FindingsCard(found: a.insights.found ?? []) } else { ProgressView("Prüfe Zusammenhänge …").frame(maxWidth: .infinity, minHeight: 100) }
             case "limits": if let a { LimitsCard(a: a, counts: model.counts) }
             default: EmptyView()
             }

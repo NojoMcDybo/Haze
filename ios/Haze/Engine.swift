@@ -82,8 +82,9 @@ final class Engine: @unchecked Sendable {
     }
 
     // Weniger Permutationen bei 90 Tagen: ohne JIT rechnet JavaScriptCore etwa viermal langsamer als Node.
-    func analyze(days: Int) async throws -> Analysis? {
-        let data = try await run { try self.call("analyze", ["days": days, "permutations": days > 14 ? 199 : 999]) }
+    // Ohne Permutationen etwa achtmal schneller, dann aber ohne geprüfte Zusammenhänge (insights.found leer).
+    func analyze(days: Int, quick: Bool = false) async throws -> Analysis? {
+        let data = try await run { try self.call("analyze", ["days": days, "permutations": quick ? 0 : days > 14 ? 199 : 999]) }
         if data == Data("null".utf8) { return nil }
         return try JSONDecoder().decode(Analysis.self, from: data)
     }

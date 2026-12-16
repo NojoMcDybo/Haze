@@ -166,7 +166,7 @@ struct SourceRow: View {
                         .padding(.horizontal, 14).padding(.vertical, 9)
                         .background(Theme.ink, in: .capsule)
                 }
-                .buttonStyle(Press())
+                .buttonStyle(Press(feel: .primary))
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 13)
@@ -390,7 +390,7 @@ struct SourceDetail: View {
                 .frame(maxWidth: .infinity, minHeight: 46)
                 .background(Theme.card, in: .rect(cornerRadius: 15))
         }
-        .buttonStyle(Press())
+        .buttonStyle(Press(feel: .danger))
     }
 
     private func note(_ s: String) -> some View {

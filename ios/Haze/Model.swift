@@ -12,6 +12,8 @@ final class Model {
     var counts: LoadResult.Counts?
     var analyses: [Int: Analysis] = [:]
     var analyzing: Set<Int> = []
+    // Zeiträume, deren Zusammenhänge schon mit Permutationen geprüft sind; vorher steht die schnelle Rechnung.
+    var checked: Set<Int> = []
     var loading = false
     var error: String?
     var shareError: String?
@@ -151,15 +153,30 @@ final class Model {
     func resetAnalyses() {
         generation += 1
         analyses = [:]
+        checked = []
         longterm = nil
         bodyDay = nil
     }
 
+    // Schrittweise: erst schnell ohne Tests (Zeit im Bereich, Profil, Karten), später prüft check() die Zusammenhänge.
     func analysis(days: Int) async {
         guard analyses[days] == nil, !analyzing.contains(days), current != nil else { return }
         analyzing.insert(days)
         defer { analyzing.remove(days) }
-        do { analyses[days] = try await engine.analyze(days: days) } catch { self.error = error.localizedDescription }
+        let gen = generation
+        do {
+            let a = try await engine.analyze(days: days, quick: true)
+            if gen == generation, analyses[days] == nil { analyses[days] = a }
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func check(days: Int) async {
+        guard !checked.contains(days), analyses[days] != nil, current != nil else { return }
+        let gen = generation
+        if let a = try? await engine.analyze(days: days), gen == generation {
+            analyses[days] = a
+            checked.insert(days)
+        }
     }
 
     func saveShare(_ c: ShareCredentials) async {

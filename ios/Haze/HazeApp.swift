@@ -46,6 +46,8 @@ enum Theme {
     static let spring = Animation.spring(duration: 0.56, bounce: 0)
     static let bounce = Animation.spring(duration: 0.5, bounce: 0.35)
     static let sheet = Animation.spring(duration: 0.44, bounce: 0)
+    static let sheetIn = Animation.spring(duration: 0.52, bounce: 0.12)
+    static let sheetOut = Animation.spring(duration: 0.34, bounce: 0)
 
     static func mono(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .system(size: size, weight: weight, design: .monospaced) }
 

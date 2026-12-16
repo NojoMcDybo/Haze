@@ -8,18 +8,26 @@ struct NowPage: View {
     @AppStorage("nowView") private var view = "rows"
     @AppStorage("forecast") private var forecastOn = false
     @State private var hours = 3
+    @State private var pick: Model.Point?
     let inset: EdgeInsets
 
     var body: some View {
         let ahead = forecastOn ? (model.forecast?.points ?? []) : []
-        PageScroll(inset: inset, refresh: {
+        PageScroll(inset: inset, reportsScroll: true, refresh: {
             await model.refresh(health: true)
             if let c = model.current { ui.say("Neu geladen · \(c.value.whole) mg/dL") }
         }) {
             PageTitle(text: "haze.")
             readout
-            GlucoseChart(hours: Double(hours), ahead: ahead.isEmpty ? 15 : 60, points: model.recent, forecast: ahead, now: .now)
+            GlucoseChart(hours: Double(hours), ahead: ahead.isEmpty ? 15 : 60, points: model.recent, forecast: ahead, now: .now, pick: $pick)
                 .padding(.horizontal, 8).padding(.top, 12).padding(.bottom, 4)
+                .sensoryFeedback(.selection, trigger: pick?.date)
+                .task(id: pick?.date) {
+                    guard pick != nil else { return }
+                    try? await Task.sleep(for: .seconds(6))
+                    if !Task.isCancelled { withAnimation(.easeOut(duration: 0.25)) { pick = nil } }
+                }
+                .onChange(of: hours) { pick = nil }
                 .background(Theme.card, in: .rect(cornerRadius: 22))
                 .animation(.spring(duration: 0.62, bounce: 0), value: hours)
                 .animation(.spring(duration: 0.62, bounce: 0), value: ahead.isEmpty)
@@ -189,6 +197,10 @@ struct GlucoseChart: View, Animatable {
     let points: [Model.Point]
     let forecast: [Forecast.Point]
     let now: Date
+    // Angetippter Messwert: antippen wählt (nochmals antippen löst), halten und ziehen fährt durch die Werte.
+    @Binding var pick: Model.Point?
+    @State private var width: CGFloat = 0
+    private static let padL: CGFloat = 8, padR: CGFloat = 30
 
     var animatableData: AnimatablePair<Double, Double> {
         get { AnimatablePair(hours, ahead) }
@@ -196,20 +208,40 @@ struct GlucoseChart: View, Animatable {
     }
 
     var body: some View {
+        let hold = LongPressGesture(minimumDuration: 0.18).sequenced(before: DragGesture(minimumDistance: 0))
+            .onChanged { v in if case .second(true, let d?) = v { pick = nearest(d.location.x) } }
         Canvas { ctx, size in draw(ctx, size) }
             .frame(height: 206)
+            .contentShape(.rect)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .onTapGesture { loc in
+                let p = nearest(loc.x)
+                pick = p?.date == pick?.date ? nil : p
+            }
+            .gesture(hold)
+            // Mit gewähltem Wert zieht ein Wisch über den Verlauf weiter statt die Seite zu wechseln.
+            .highPriorityGesture(DragGesture(minimumDistance: 2).onChanged { pick = nearest($0.location.x) }, including: pick == nil ? .subviews : .all)
             .accessibilityElement()
             .accessibilityLabel("Verlauf der letzten \(Int(hours.rounded())) Stunden")
     }
 
+    private func nearest(_ px: CGFloat) -> Model.Point? {
+        let w = width - Self.padL - Self.padR
+        guard w > 0 else { return nil }
+        let t0 = now.timeIntervalSince1970 - hours * 3600, t1 = now.timeIntervalSince1970 + ahead * 60
+        let t = t0 + Double((px - Self.padL) / w) * (t1 - t0)
+        return points.filter { $0.date.timeIntervalSince1970 >= t0 }
+            .min { abs($0.date.timeIntervalSince1970 - t) < abs($1.date.timeIntervalSince1970 - t) }
+    }
+
     private func draw(_ ctx: GraphicsContext, _ size: CGSize) {
-        let padL: CGFloat = 8, padR: CGFloat = 30, padT: CGFloat = 12, padB: CGFloat = 20
+        let padL = Self.padL, padR = Self.padR, padT: CGFloat = 12, padB: CGFloat = 20
         let t0 = now.timeIntervalSince1970 - hours * 3600, t1 = now.timeIntervalSince1970 + ahead * 60
         let w = size.width - padL - padR, h = size.height - padT - padB
         let x = { (t: Double) -> CGFloat in padL + CGFloat((t - t0) / (t1 - t0)) * w }
         let y = { (v: Double) -> CGFloat in padT + h - CGFloat(log(min(max(v, 40), 400) / 40) / log(10)) * h }
 
-        ctx.fill(Path(CGRect(x: padL, y: y(180), width: w, height: y(70) - y(180))), with: .color(Theme.range.opacity(0.08)))
+        ctx.fill(Path(CGRect(x: padL, y: y(180), width: w, height: y(70) - y(180))), with: .color(Theme.range.opacity(0.17)))
         let rules: [(Double, Color, [CGFloat], Double)] = [(70, Theme.low, [], 0.9), (180, Theme.high, [], 0.78), (250, Theme.high, [3, 4], 0.3)]
         for (v, c, dash, o) in rules {
             var p = Path()
@@ -254,7 +286,24 @@ struct GlucoseChart: View, Animatable {
         dots.clip(to: Path(CGRect(x: padL - 3, y: 0, width: w + 6, height: size.height)))
         for p in points where p.date.timeIntervalSince1970 >= t0 - 300 {
             let c = CGPoint(x: x(p.date.timeIntervalSince1970), y: y(p.value))
-            dots.fill(Path(ellipseIn: CGRect(x: c.x - 2.5, y: c.y - 2.5, width: 5, height: 5)), with: .color(Ink.glucose(p.value)))
+            dots.fill(Path(ellipseIn: CGRect(x: c.x - 2.5, y: c.y - 2.5, width: 5, height: 5)), with: .color(Ink.glucose(p.value).opacity(pick == nil ? 1 : 0.45)))
+        }
+        if let p = pick, p.date.timeIntervalSince1970 >= t0 - 300 {
+            let c = CGPoint(x: x(p.date.timeIntervalSince1970), y: y(p.value)), tone = Ink.glucose(p.value)
+            var rule = Path()
+            rule.move(to: CGPoint(x: c.x, y: padT - 6))
+            rule.addLine(to: CGPoint(x: c.x, y: padT + h))
+            ctx.stroke(rule, with: .color(Theme.ink.opacity(0.35)), lineWidth: 1)
+            ctx.fill(Path(ellipseIn: CGRect(x: c.x - 7, y: c.y - 7, width: 14, height: 14)), with: .color(Theme.card))
+            ctx.stroke(Path(ellipseIn: CGRect(x: c.x - 6, y: c.y - 6, width: 12, height: 12)), with: .color(tone), lineWidth: 2.5)
+            ctx.fill(Path(ellipseIn: CGRect(x: c.x - 3, y: c.y - 3, width: 6, height: 6)), with: .color(tone))
+            let label = ctx.resolve(Text("\(p.value.whole) · \(p.date.formatted(date: .omitted, time: .shortened))")
+                .font(Theme.mono(11.5, .semibold)).foregroundStyle(Theme.paper))
+            let s = label.measure(in: size), bw = s.width + 18, bh = s.height + 8
+            let bx = min(max(c.x - bw / 2, padL), padL + w - bw), by = c.y - 14 - bh >= 0 ? c.y - 14 - bh : c.y + 14
+            let box = CGRect(x: bx, y: by, width: bw, height: bh)
+            ctx.fill(Path(roundedRect: box, cornerRadius: bh / 2), with: .color(Theme.ink))
+            ctx.draw(label, at: CGPoint(x: box.midX, y: box.midY))
         }
 
         // Uhrzeiten zur vollen Stunde in Ortszeit, Abstand je nach Zeitraum.
@@ -501,6 +550,6 @@ struct PrimaryButton: View {
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .background(Theme.ink, in: .rect(cornerRadius: 15))
         }
-        .buttonStyle(Press())
+        .buttonStyle(Press(feel: .primary))
     }
 }
