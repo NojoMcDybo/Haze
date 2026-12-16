@@ -60,7 +60,10 @@ enum Theme {
 }
 
 enum Ink {
+    // Auswertung und Einzelheiten: Zielbereich hellblau.
     static func glucose(_ v: Double) -> Color { v < 70 ? Theme.low : v > 180 ? Theme.high : Theme.range }
+    // Jetzt (Wert und Verlauf wie Nebel) und Widget: Zielbereich weiß bzw. schwarz, nur Tief und Hoch farbig.
+    static func now(_ v: Double) -> Color { v < 70 ? Theme.low : v > 180 ? Theme.high : Theme.ink }
     static let low = Theme.low, veryLow = Color(red: 0.55, green: 0.05, blue: 0.1)
     static let high = Theme.high, veryHigh = Color(red: 0.8, green: 0.35, blue: 0)
     static let target = Theme.range

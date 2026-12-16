@@ -37,13 +37,7 @@ struct Provider: TimelineProvider {
     }
 }
 
-// Dieselben Farben wie die App (Theme): Zielbereich hellblau, Rot unter 70, Gelb über 180.
-private func shade(_ light: UInt32, _ dark: UInt32) -> Color {
-    func rgb(_ v: UInt32) -> UIColor { UIColor(red: CGFloat(v >> 16 & 255) / 255, green: CGFloat(v >> 8 & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1) }
-    return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? rgb(dark) : rgb(light) })
-}
-private let low = shade(0xc33a31, 0xff7971), high = shade(0x9a6a00, 0xedbc56), range = shade(0x3a8fe0, 0x75b8ff)
-private func color(_ v: Double) -> Color { v < 70 ? low : v > 180 ? high : range }
+private func color(_ v: Double) -> Color { v < 70 ? .red : v > 180 ? .orange : .primary }
 
 struct HazeWidgetView: View {
     @Environment(\.widgetFamily) private var family
@@ -102,11 +96,8 @@ struct HazeWidgetView: View {
     @ViewBuilder private var chart: some View {
         if let s = entry.snapshot, !s.recent.isEmpty {
             Chart {
-                RectangleMark(xStart: .value("von", s.recent.first?.time ?? .now), xEnd: .value("bis", (entry.matches ? s.forecast?.last?.time : nil) ?? s.recent.last?.time ?? .now),
-                              yStart: .value("70", 70.0), yEnd: .value("180", 180.0))
-                    .foregroundStyle(range.opacity(0.17))
-                RuleMark(y: .value("Grenze", 70.0)).foregroundStyle(low.opacity(0.5))
-                RuleMark(y: .value("Grenze", 180.0)).foregroundStyle(high.opacity(0.5))
+                RuleMark(y: .value("Grenze", 70.0)).foregroundStyle(.red.opacity(0.4))
+                RuleMark(y: .value("Grenze", 180.0)).foregroundStyle(.orange.opacity(0.4))
                 ForEach(s.recent, id: \.time) { p in
                     PointMark(x: .value("Zeit", p.time), y: .value("mg/dL", p.value)).symbolSize(8).foregroundStyle(color(p.value))
                 }

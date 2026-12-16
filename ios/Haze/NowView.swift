@@ -41,7 +41,7 @@ struct NowPage: View {
 
     @ViewBuilder private var readout: some View {
         if let c = model.current {
-            let tone = Ink.glucose(c.value)
+            let tone = Ink.now(c.value)
             VStack(spacing: 0) {
                 HStack(alignment: .center, spacing: 12) {
                     Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
@@ -241,7 +241,7 @@ struct GlucoseChart: View, Animatable {
         let x = { (t: Double) -> CGFloat in padL + CGFloat((t - t0) / (t1 - t0)) * w }
         let y = { (v: Double) -> CGFloat in padT + h - CGFloat(log(min(max(v, 40), 400) / 40) / log(10)) * h }
 
-        ctx.fill(Path(CGRect(x: padL, y: y(180), width: w, height: y(70) - y(180))), with: .color(Theme.range.opacity(0.17)))
+        ctx.fill(Path(CGRect(x: padL, y: y(180), width: w, height: y(70) - y(180))), with: .color(Theme.ink.opacity(0.06)))
         let rules: [(Double, Color, [CGFloat], Double)] = [(70, Theme.low, [], 0.9), (180, Theme.high, [], 0.78), (250, Theme.high, [3, 4], 0.3)]
         for (v, c, dash, o) in rules {
             var p = Path()
@@ -269,7 +269,7 @@ struct GlucoseChart: View, Animatable {
         }
         for p in ahead {
             let c = CGPoint(x: x(p.time / 1000), y: y(p.value))
-            ctx.stroke(Path(ellipseIn: CGRect(x: c.x - 2.2, y: c.y - 2.2, width: 4.4, height: 4.4)), with: .color(Ink.glucose(p.value).opacity(0.75)), lineWidth: 1.2)
+            ctx.stroke(Path(ellipseIn: CGRect(x: c.x - 2.2, y: c.y - 2.2, width: 4.4, height: 4.4)), with: .color(Ink.now(p.value).opacity(0.75)), lineWidth: 1.2)
         }
         var line = Path()
         line.move(to: CGPoint(x: xf + 0.5, y: padT - 6))
@@ -286,10 +286,10 @@ struct GlucoseChart: View, Animatable {
         dots.clip(to: Path(CGRect(x: padL - 3, y: 0, width: w + 6, height: size.height)))
         for p in points where p.date.timeIntervalSince1970 >= t0 - 300 {
             let c = CGPoint(x: x(p.date.timeIntervalSince1970), y: y(p.value))
-            dots.fill(Path(ellipseIn: CGRect(x: c.x - 2.5, y: c.y - 2.5, width: 5, height: 5)), with: .color(Ink.glucose(p.value).opacity(pick == nil ? 1 : 0.45)))
+            dots.fill(Path(ellipseIn: CGRect(x: c.x - 2.5, y: c.y - 2.5, width: 5, height: 5)), with: .color(Ink.now(p.value).opacity(pick == nil ? 1 : 0.45)))
         }
         if let p = pick, p.date.timeIntervalSince1970 >= t0 - 300 {
-            let c = CGPoint(x: x(p.date.timeIntervalSince1970), y: y(p.value)), tone = Ink.glucose(p.value)
+            let c = CGPoint(x: x(p.date.timeIntervalSince1970), y: y(p.value)), tone = Ink.now(p.value)
             var rule = Path()
             rule.move(to: CGPoint(x: c.x, y: padT - 6))
             rule.addLine(to: CGPoint(x: c.x, y: padT + h))
