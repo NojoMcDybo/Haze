@@ -116,6 +116,13 @@ struct HazeWidgetView: View {
 }
 
 @main
+struct HazeWidgets: WidgetBundle {
+    var body: some Widget {
+        HazeWidget()
+        HazeLiveWidget()
+    }
+}
+
 struct HazeWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "HazeWidget", provider: Provider()) { HazeWidgetView(entry: $0) }

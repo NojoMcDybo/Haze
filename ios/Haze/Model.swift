@@ -25,6 +25,7 @@ final class Model {
     private(set) var simulate = UserDefaults.standard.bool(forKey: "simulate")
     var pump: LoadResult.Pump?
     let heart = HeartRate()
+    let live = Live()
     var outlook: Outlook?
     var forecast: Forecast?
     var controlIQ: ControlIQ?
@@ -65,7 +66,8 @@ final class Model {
         if simulate { heart.simulate() } else if HeartRate.wanted { heart.start() }
         // Einträge aus v0.1 liegen noch außerhalb der App Group: einmal neu speichern, dann sieht sie auch das Widget.
         if let c = credentials { try? Keychain.share.save(c) }
-        heart.onSample = { [weak self] in Task { await self?.updateOutlook(); await self?.liveTick() } }
+        live.model = self
+        heart.onSample = { [weak self] in Task { await self?.updateOutlook(); await self?.liveTick(); await self?.live.heartbeat() } }
         if Health.available { try? await Health.authorize() }
         await refresh(health: true)
         while !Task.isCancelled {
@@ -137,6 +139,7 @@ final class Model {
         controlIQ = try? await engine.controlIQ()
         basalNeed = try? await engine.basalNeed()
         writeSnapshot()
+        await live.refresh()
     }
 
     // Momentaufnahme fürs Widget; neu geladen wird es nur bei einem neuen Messwert.
