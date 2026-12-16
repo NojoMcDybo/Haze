@@ -7,12 +7,13 @@ import {shareEntries} from '../shared/sync/dexcom-share.mjs';
 import {pumpData} from '../shared/sync/tandem-source.mjs';
 import {buildEffort,effortOutlook} from '../shared/analysis/effort.mjs';
 import {evaluate,predict} from '../shared/analysis/forecast.mjs';
+import {ciqCheck,ciqNow} from '../shared/analysis/controliq.mjs';
 import {arrows,freshness,delta,statusText,category} from '../shared/model.mjs';
-let data=null,tz,effort=null,fc=null;
+let data=null,tz,effort=null,fc=null,ciq=null,pumpStatus=null;
 export function load(input){
  const {health,share,tandem,zone,now=Date.now()}=JSON.parse(input);tz=zone||undefined;
- data=fromHealth(health,{tz});effort=null;
- const pump=pumpData(tandem,{tz});data.treatments=pump.treatments;data.deviceEvents=pump.deviceEvents;
+ data=fromHealth(health,{tz});effort=null;ciq=null;
+ const pump=pumpData(tandem,{tz});pumpStatus=pump.status;data.treatments=pump.treatments;data.deviceEvents=pump.deviceEvents;
  const glucose=merge([...data.glucose,...shareEntries(share,now)]);data.glucose=glucose;
  // Prognose rückwärts prüfen (ohne JIT etwa 50 ms); das Ergebnis liegt nach diesem Aufruf bereit (Microtask).
  evaluate(glucose).then(m=>{fc=m;},()=>{fc=null;});
@@ -41,4 +42,12 @@ export function forecast(input){
  const {now=Date.now()}=JSON.parse(input||'{}');if(!fc||!data||fc.best==='naive')return JSON.stringify(null);
  const points=predict(fc,data.glucose,now);if(!points)return JSON.stringify(null);
  return JSON.stringify({best:fc.best,label:fc.best==='ar'?'Gelernt aus deinen Daten':'Gedämpfter Trend',gain:Math.round(fc.gain*100)/100,points:points.map(p=>({time:p.time,value:Math.round(p.value),lo:Math.round(p.lo),hi:Math.round(p.hi)}))});
+}
+// Control-IQ vermutlich jetzt: veröffentlichte Regeln auf den Live-Trend, rückwärts geprüft an den abgegebenen Basalraten.
+export function controlIq(input){
+ const {now=Date.now()}=JSON.parse(input||'{}');if(!data?.treatments.some(t=>t.type==='basal'))return JSON.stringify(null);
+ ciq??=ciqCheck(data.glucose,data.treatments);
+ const mode={Schlaf:'sleep',Sport:'exercise'}[pumpStatus?.mode?.text]??'normal';
+ const lastAuto=data.treatments.filter(t=>t.event==='Automatische Korrektur').at(-1)?.time??null;
+ return JSON.stringify({estimate:ciqNow(data.glucose,{now,mode,lastAuto}),check:ciq});
 }
