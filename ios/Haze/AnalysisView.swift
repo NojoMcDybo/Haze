@@ -355,6 +355,13 @@ private struct SitesDetail: View {
 private struct LongtermDetail: View {
     let l: Longterm
 
+    private func change(_ c: Longterm.Change) -> String {
+        let parts = c.shifts.map { (x: Longterm.Shift) -> String in
+            (l.metrics?[x.key]?.label ?? x.key) + " " + (x.before ?? 0).oneDecimal + " → " + (x.after ?? 0).oneDecimal
+        }
+        return dayLabel(c.date) + ": " + parts.joined(separator: ", ")
+    }
+
     var body: some View {
         let weeks = l.weeks.filter { $0.enough != false && $0.tir != nil }
         if !weeks.isEmpty {
@@ -395,13 +402,19 @@ private struct LongtermDetail: View {
         if !l.changes.isEmpty {
             Text("Wendepunkte").font(.subheadline.weight(.semibold)).padding(.top, 4)
             ForEach(l.changes.suffix(4).reversed(), id: \.date) { c in
-                Text("\(dayLabel(c.date)): " + c.shifts.map { s in
-                    "\(l.metrics?[s.key]?.label ?? s.key) \((s.before ?? 0).oneDecimal) → \((s.after ?? 0).oneDecimal)"
-                }.joined(separator: ", ")).font(.footnote)
+                Text(change(c)).font(.footnote)
             }
         }
         Text("Über alles Geladene (bis 98 Tage). Beobachtungen, kein Nachweis von Ursachen.").font(.caption).foregroundStyle(Theme.ink3)
     }
+}
+
+private func unusual(_ d: Longterm.Unusual) -> String {
+    let hits = d.hits.map { (h: Longterm.Hit) -> String in
+        let unit = (h.unit ?? "").isEmpty ? "" : " " + (h.unit ?? "")
+        return h.label + " " + (h.value?.whole ?? "—") + " statt " + (h.usual?.whole ?? "—") + unit
+    }
+    return dayLabel(d.date) + ": " + hits.joined(separator: ", ")
 }
 
 private struct PatternsDetail: View {
@@ -410,30 +423,12 @@ private struct PatternsDetail: View {
     var body: some View {
         if let types = p.dayTypes?.types, !types.isEmpty {
             Text("Tagestypen").font(.subheadline.weight(.semibold))
-            Chart {
-                RuleMark(y: .value("Grenze", 70.0)).foregroundStyle(Theme.low.opacity(0.6))
-                RuleMark(y: .value("Grenze", 180.0)).foregroundStyle(Theme.high.opacity(0.6))
-                ForEach(types, id: \.letter) { t in
-                    ForEach(Array((t.profile ?? []).enumerated()), id: \.offset) { h, v in
-                        if let v {
-                            LineMark(x: .value("Uhrzeit", h), y: .value("mg/dL", v), series: .value("Typ", t.letter))
-                                .foregroundStyle(by: .value("Typ", "\(t.letter) · \(t.name ?? "")"))
-                                .interpolationMethod(.catmullRom)
-                        }
-                    }
-                }
-            }
-            .chartForegroundStyleScale(domain: types.map { "\($0.letter) · \($0.name ?? "")" }, range: Array([Theme.range, Theme.battery, Theme.high, Theme.deep].prefix(types.count)))
-            .chartXScale(domain: 0...23)
-            .chartXAxis { AxisMarks(values: [0, 6, 12, 18]) { v in AxisGridLine(); AxisValueLabel { Text("\(v.as(Int.self) ?? 0) Uhr") } } }
-            .chartYAxis { AxisMarks(values: [70.0, 180, 250]) }
-            .frame(height: 170)
+            DayTypeChart(types: types)
             ForEach(types, id: \.letter) { t in
                 HStack(alignment: .firstTextBaseline) {
                     Text("\(t.letter) · \(t.name ?? "")").font(.footnote.weight(.semibold))
                     Spacer()
-                    Text([t.share.map { ($0 * 100).percent + " der Tage" }, t.mean.map { "Ø \($0.whole)" }, t.peak?.window.map { "Spitze \($0)" }]
-                        .compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(Theme.ink2)
+                    Text(summary(t)).font(.caption).foregroundStyle(Theme.ink2)
                 }
             }
         } else {
@@ -451,11 +446,52 @@ private struct PatternsDetail: View {
         if let u = p.unusual, !u.isEmpty {
             Text("Ungewöhnliche Tage").font(.subheadline.weight(.semibold)).padding(.top, 4)
             ForEach(u, id: \.date) { d in
-                Text("\(dayLabel(d.date)): " + d.hits.map { h in
-                    "\(h.label) \(h.value?.whole ?? "—") statt \(h.usual?.whole ?? "—")" + (h.unit.map { $0.isEmpty ? "" : " \($0)" } ?? "")
-                }.joined(separator: ", ")).font(.footnote)
+                Text(unusual(d)).font(.footnote)
             }
         }
+    }
+}
+
+private func summary(_ t: Longterm.DayType) -> String {
+    var parts: [String] = []
+    if let v = t.share { parts.append((v * 100).percent + " der Tage") }
+    if let v = t.mean { parts.append("Ø " + v.whole) }
+    if let w = t.peak?.window { parts.append("Spitze " + w) }
+    return parts.joined(separator: " · ")
+}
+
+// Mittlerer Verlauf je Tagestyp über 24 Stunden.
+private struct DayTypeChart: View {
+    struct Point: Identifiable { let id: String; let hour: Int; let value: Double; let name: String }
+    let types: [Longterm.DayType]
+
+    var body: some View {
+        let names = types.map { "\($0.letter) · \($0.name ?? "")" }
+        let colors: [Color] = Array([Theme.range, Theme.battery, Theme.high, Theme.deep].prefix(types.count))
+        Chart {
+            RuleMark(y: .value("Grenze", 70.0)).foregroundStyle(Theme.low.opacity(0.6))
+            RuleMark(y: .value("Grenze", 180.0)).foregroundStyle(Theme.high.opacity(0.6))
+            ForEach(points(names)) { p in
+                LineMark(x: .value("Uhrzeit", p.hour), y: .value("mg/dL", p.value), series: .value("Typ", p.name))
+                    .foregroundStyle(by: .value("Typ", p.name))
+                    .interpolationMethod(.catmullRom)
+            }
+        }
+        .chartForegroundStyleScale(domain: names, range: colors)
+        .chartXScale(domain: 0...23)
+        .chartXAxis { AxisMarks(values: [0, 6, 12, 18]) { v in AxisGridLine(); AxisValueLabel { Text("\(v.as(Int.self) ?? 0) Uhr") } } }
+        .chartYAxis { AxisMarks(values: [70.0, 180, 250]) }
+        .frame(height: 170)
+    }
+
+    private func points(_ names: [String]) -> [Point] {
+        var out: [Point] = []
+        for (i, t) in types.enumerated() {
+            for (h, v) in (t.profile ?? []).enumerated() {
+                if let v { out.append(Point(id: "\(i)-\(h)", hour: h, value: v, name: names[i])) }
+            }
+        }
+        return out
     }
 }
 
