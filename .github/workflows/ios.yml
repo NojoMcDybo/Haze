@@ -55,6 +55,10 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
           APP="$RUNNER_TEMP/Haze.xcarchive/Products/Applications/Haze.app"
           test -f "$APP/engine.js" || { echo "::error::engine.js fehlt im App-Paket"; exit 1; }
+          WIDGET="$APP/PlugIns/HazeWidget.appex"
+          test -d "$WIDGET" || { echo "::error::Widget fehlt im App-Paket"; exit 1; }
+          # von innen nach außen: erst das Widget, dann die App
+          codesign --force --sign - --entitlements HazeWidget/HazeWidget.entitlements "$WIDGET"
           codesign --force --sign - --entitlements Haze/Haze.entitlements "$APP"
           codesign -d --entitlements - "$APP"
       - name: Secrets vorhanden?

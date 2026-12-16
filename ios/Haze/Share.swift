@@ -41,6 +41,8 @@ struct Keychain {
         var query = base
         query[kSecValueData as String] = try JSONEncoder().encode(value)
         query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        // In der App Group, damit das Widget denselben Eintrag lesen kann.
+        query[kSecAttrAccessGroup as String] = "group.de.nojo.haze"
         let status = SecItemAdd(query as CFDictionary, nil)
         guard status == errSecSuccess else { throw Problem("Schlüsselbund: Fehler \(status)") }
     }

@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import WidgetKit
 
 // Zustand der App: Health wird selten neu gelesen (teuer), Dexcom Share und Tandem alle 5 Minuten.
 @MainActor @Observable
@@ -20,6 +21,7 @@ final class Model {
     var pump: LoadResult.Pump?
     let heart = HeartRate()
     var outlook: Outlook?
+    var forecast: Forecast?
 
     @ObservationIgnored private let engine = Engine()
     @ObservationIgnored private let share = ShareClient()
@@ -27,6 +29,7 @@ final class Model {
     @ObservationIgnored private var healthRead: Date?
     @ObservationIgnored private var shareData: Any = []
     @ObservationIgnored private var outlookAt: Date?
+    @ObservationIgnored private var widgetValueAt: Double?
     @ObservationIgnored private let tandem = TandemClient()
     // Pumpenereignisse nach (sequenceGroup, sequenceNumber): einmal alles, danach nur die letzten 2 Tage nachladen.
     @ObservationIgnored private var tandemEvents: [String: [String: Any]] = [:]
@@ -35,6 +38,8 @@ final class Model {
     private let healthDays = 98
 
     func start() async {
+        // Einträge aus v0.1 liegen noch außerhalb der App Group: einmal neu speichern, dann sieht sie auch das Widget.
+        if let c = credentials { try? Keychain.share.save(c) }
         heart.onSample = { [weak self] in Task { await self?.updateOutlook() } }
         if Health.available { try? await Health.authorize() }
         await refresh(health: true)
@@ -68,6 +73,8 @@ final class Model {
             pump = result.pump
             outlookAt = nil
             await updateOutlook()
+            forecast = try? await engine.forecast()
+            writeSnapshot()
             counts = result.counts
             recent = result.recent.compactMap { $0.count == 2 ? Point(date: Date(timeIntervalSince1970: $0[0] / 1000), value: $0[1]) : nil }
             if readHealth { analyses = [:] }
@@ -75,6 +82,18 @@ final class Model {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+
+    // Momentaufnahme fürs Widget; neu geladen wird es nur bei einem neuen Messwert.
+    private func writeSnapshot() {
+        guard let c = current else { return }
+        let ms = { (t: Double) in Date(timeIntervalSince1970: t / 1000) }
+        let effort = outlook.flatMap { o in o.horizons.first { $0.minutes == 30 }?.change.map { "\(o.zone): in 30 min meist \($0 > 0 ? "+" : "")\(Int($0))" } }
+        Snapshot(time: c.date, value: c.value, arrow: c.arrow, delta: c.delta, source: c.source,
+                 recent: recent.filter { $0.date > c.date.addingTimeInterval(-3 * 3600) }.map { Snapshot.Point(time: $0.date, value: $0.value) },
+                 forecast: forecast?.points.map { Snapshot.Point(time: ms($0.time), value: $0.value, lo: $0.lo, hi: $0.hi) },
+                 effort: effort).save()
+        if widgetValueAt != c.time { widgetValueAt = c.time; WidgetCenter.shared.reloadAllTimelines() }
     }
 
     // Höchstens alle 30 s neu nachschlagen; der Puls kommt jede Sekunde.

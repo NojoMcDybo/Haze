@@ -51,3 +51,13 @@ test('Bündel: Belastungs-Vorschau antwortet, auch ohne genug Daten',async()=>{
  const o=JSON.parse(E.outlook(JSON.stringify({hr:120,glucose:140})));
  assert.equal(o.zone,'zügig');assert.equal(o.horizons[1].change,null);
 });
+test('Bündel: Prognose erst nach load, nur wenn sie die Fortschreibung schlägt',async()=>{
+ const ctx=vm.createContext({});vm.runInContext(await bundle(),ctx);
+ const E=vm.runInContext('HazeEngine',ctx),t0=Date.UTC(2026,9,1),glucose=[];
+ for(let t=t0;t<t0+40*864e5;t+=5*M)glucose.push([t,Math.round(150+50*Math.sin(2*Math.PI*(t-t0)/(3*3600e3)))]);
+ assert.equal(E.forecast('{}'),'null');
+ const now=glucose.at(-1)[0]+M;E.load(JSON.stringify({health:{glucose},share:[],zone:tz,now}));
+ await new Promise(r=>setTimeout(r,0));
+ const f=JSON.parse(E.forecast(JSON.stringify({now})));
+ assert.notEqual(f.best,'naive');assert.equal(f.points.length,12);assert.ok(f.points.every(p=>p.lo<=p.value&&p.value<=p.hi));
+});

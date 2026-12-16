@@ -25,6 +25,12 @@ final class Engine: @unchecked Sendable {
         return try JSONDecoder().decode(LoadResult.self, from: data)
     }
 
+    func forecast(now: Date = .now) async throws -> Forecast? {
+        let data = try await run { try self.call("forecast", ["now": now.timeIntervalSince1970 * 1000]) }
+        if data == Data("null".utf8) { return nil }
+        return try JSONDecoder().decode(Forecast.self, from: data)
+    }
+
     func outlook(hr: Double, glucose: Double) async throws -> Outlook? {
         let data = try await run { try self.call("outlook", ["hr": hr, "glucose": glucose]) }
         if data == Data("null".utf8) { return nil }

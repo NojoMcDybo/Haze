@@ -53,3 +53,9 @@ struct Outlook: Decodable {
     }
     let zone: String, band: Band, horizons: [Horizon]
 }
+
+// Prognose aus shared/analysis/forecast.mjs (über ios/engine-entry.mjs), Zeiten in ms.
+struct Forecast: Decodable {
+    struct Point: Decodable { let time: Double, value: Double, lo: Double, hi: Double }
+    let best: String, label: String, gain: Double, points: [Point]
+}

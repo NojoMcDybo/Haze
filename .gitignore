@@ -21,3 +21,5 @@ ios/Haze.xcodeproj/
 ios/Haze/Info.plist
 ios/Haze/Haze.entitlements
 ios/Haze/engine.js
+ios/HazeWidget/Info.plist
+ios/HazeWidget/HazeWidget.entitlements

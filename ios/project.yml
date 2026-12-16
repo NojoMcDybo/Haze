@@ -20,6 +20,8 @@ targets:
         excludes: [engine.js]
       - path: Haze/engine.js
         buildPhase: resources
+    dependencies:
+      - target: HazeWidget
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: de.nojo.haze
@@ -28,6 +30,7 @@ targets:
       path: Haze/Haze.entitlements
       properties:
         com.apple.developer.healthkit: true
+        com.apple.security.application-groups: [group.de.nojo.haze]
     info:
       path: Haze/Info.plist
       properties:
@@ -45,3 +48,26 @@ targets:
         UIRequiresFullScreen: true
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+  # Widget für Home- und Sperrbildschirm; teilt Share-Abruf, Schlüsselbund und Momentaufnahme mit der App (App Group).
+  HazeWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: HazeWidget
+      - path: Haze/Share.swift
+      - path: Haze/Snapshot.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.nojo.haze.widget
+    entitlements:
+      path: HazeWidget/HazeWidget.entitlements
+      properties:
+        com.apple.security.application-groups: [group.de.nojo.haze]
+    info:
+      path: HazeWidget/Info.plist
+      properties:
+        CFBundleDisplayName: Haze
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
