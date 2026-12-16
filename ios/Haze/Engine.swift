@@ -48,6 +48,18 @@ final class Engine: @unchecked Sendable {
         return try JSONDecoder().decode(BasalNeed.self, from: data)
     }
 
+    func longterm() async throws -> Longterm? {
+        let data = try await run { try self.call("longterm", ["permutations": 199]) }
+        if data == Data("null".utf8) { return nil }
+        return try JSONDecoder().decode(Longterm.self, from: data)
+    }
+
+    func body(now: Date = .now) async throws -> BodyDay? {
+        let data = try await run { try self.call("body", ["now": now.timeIntervalSince1970 * 1000]) }
+        if data == Data("null".utf8) { return nil }
+        return try JSONDecoder().decode(BodyDay.self, from: data)
+    }
+
     struct GarminPlan: Decodable { let date: String, paths: [String: String] }
     struct GarminRows: Decodable { let rows: String, series: String }
 

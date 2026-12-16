@@ -1,39 +1,509 @@
 import Charts
 import SwiftUI
 
-struct AnalysisView: View {
+// Auswertung: ein Satz, Zeitraum, Zeit im Bereich, darunter alle Karten vom PC als Zeilen oder Kacheln.
+struct AnalysisPage: View {
     @Environment(Model.self) private var model
-    @State private var days = 14
+    @Environment(UI.self) private var ui
+    @AppStorage("analysisView") private var view = "rows"
+    @AppStorage("analysisDays") private var days = 14
+    let inset: EdgeInsets
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 14) {
-                    Picker("Zeitraum", selection: $days) {
-                        Text("14 Tage").tag(14)
-                        Text("90 Tage").tag(90)
+        PageScroll(inset: inset) {
+            PageTitle(text: "Auswertung")
+            if let a = model.analyses[days], let tir = a.summary.tir {
+                Say(bold: "\(tir.whole) % im Bereich,", rest: [a.summary.mean.map { "Mittel \($0.whole) mg/dL" }, a.summary.tbr.map { "unter 70: \($0.oneDecimal) %." }]
+                    .compactMap { $0 }.joined(separator: ", ") + (a.summary.sufficient ? "" : " Noch wenig Daten."))
+            }
+            Seg(options: [("14 Tage", 14), ("30 Tage", 30), ("90 Tage", 90)], value: $days)
+                .padding(.bottom, 12)
+            if let a = model.analyses[days] {
+                if let b = a.summary.bands {
+                    Button { ui.open(.detail("a:tir")) } label: { TIRBar(b: b) }.buttonStyle(Press())
+                }
+                Head(label: "Mehr") { ViewSwitch(value: $view) }
+                Facts(items: facts(a), tiles: view == "tiles") { ui.open(.detail("a:" + $0)) }
+            } else if model.analyzing.contains(days) || model.loading {
+                ProgressView("Rechne \(days) Tage …").frame(maxWidth: .infinity, minHeight: 160)
+            } else {
+                Card(title: "Keine Daten") {
+                    Text("Für die Auswertung braucht Haze Glukosewerte aus Apple Health oder die Simulation (Einstellungen › Entwicklermodus).")
+                        .font(.subheadline).foregroundStyle(Theme.ink2)
+                }
+            }
+        }
+        .task(id: "\(days)-\(model.counts?.glucose ?? 0)-\(model.generation)") {
+            await model.analysis(days: days)
+            await model.loadBodyDay()
+            await model.loadLongterm()
+        }
+    }
+
+    private func facts(_ a: Analysis) -> [Fact] {
+        var out: [Fact] = []
+        if let peak = a.agp.filter({ $0.p50 != nil }).max(by: { ($0.p50 ?? 0) < ($1.p50 ?? 0) }), let v = peak.p50 {
+            out.append(Fact(id: "profile", detail: "profile", icon: "clock", title: "Tagesprofil", sub: "höchster Median um \(peak.minute / 60) Uhr", value: v.whole,
+                            tileSub: "Spitze \(peak.minute / 60) Uhr", tint: Ink.glucose(v)))
+        }
+        if let n = a.nights, !n.isEmpty {
+            let low = n.filter { ($0.hypos ?? 0) > 0 }.count, means = n.compactMap(\.mean)
+            let avg = means.isEmpty ? "—" : "Ø " + (means.reduce(0, +) / Double(means.count)).whole
+            out.append(Fact(id: "nights", detail: "nights", icon: "moon.fill", title: "Nächte", sub: "\(low) von \(n.count) mit Tief", value: avg, tileSub: "\(low) mit Tief"))
+        }
+        if let t = a.activityTypes, let top = t.max(by: { $0.n < $1.n }) {
+            let total = t.reduce(0) { $0 + $1.n }, late = t.reduce(0) { $0 + ($1.withLateHypo ?? 0) }
+            out.append(Fact(id: "training", detail: "training", icon: "figure.run", title: "Training", sub: "\(total) Trainings · später tief: \(late)",
+                            value: top.drop.map { "−\($0.whole)" } ?? "—", tileSub: "Abfall · \(sport(top.type))"))
+        }
+        let zones = a.movement.zones.filter { $0.n > 0 }
+        if let z = zones.first {
+            out.append(Fact(id: "movement", detail: "movement", icon: "heart", title: "Bewegung im Alltag", sub: "\(a.movement.n) Phasen ab Puls 90", value: z.change?.signed ?? "—",
+                            tileLabel: "Bewegung", tileSub: "je 10 min · \(z.label)"))
+        }
+        let sites = (a.siteAges ?? []).filter { $0.n > 0 && $0.mean != nil }
+        if sites.count >= 2, let base = (sites.first(where: { $0.age == 0 }) ?? sites.first)?.mean, let worst = sites.max(by: { ($0.mean ?? 0) < ($1.mean ?? 0) }), let m = worst.mean {
+            let diff = m - base
+            out.append(Fact(id: "sites", detail: "sites", icon: "bandage", title: "Katheter", sub: diff >= 5 ? "\(age(worst.age)) im Mittel höher" : "kaum Unterschied nach Tag",
+                            value: diff.signedWhole, tileSub: age(worst.age)))
+        }
+        if let l = model.longterm {
+            let month = l.months.last, change = l.changes.last
+            out.append(Fact(id: "longterm", detail: "longterm", icon: "calendar", title: "Wochen und Monate",
+                            sub: change.map { "Wendepunkt am \(dayLabel($0.date))" } ?? "\(l.weeks.count) Wochen, keine Wende",
+                            value: month?.tir.map { "\($0.whole) %" } ?? "—", tileLabel: "Wochen", tileSub: month?.label ?? ""))
+            if let p = l.patterns {
+                let k = p.dayTypes?.types?.count ?? 0, r = p.rules?.found?.count ?? 0, u = p.unusual?.count ?? 0
+                out.append(Fact(id: "patterns", detail: "patterns", icon: "repeat", title: "Was sich wiederholt", sub: "\(k) Tagestypen · \(r) Regeln · \(u) ungewöhnliche Tage",
+                                value: "", tileLabel: "Muster", tileValue: "\(k)", tileSub: "Tagestypen · \(r) Regeln"))
+            }
+        } else if model.loadingLong {
+            out.append(Fact(id: "longterm", detail: "longterm", icon: "calendar", title: "Wochen und Monate", sub: "rechnet …", value: "…", tileLabel: "Wochen"))
+        }
+        if let b = model.bodyDay, let n = b.night {
+            let hours = n.hours.map { "\($0.oneDecimal) h" } ?? "—"
+            out.append(Fact(id: "body", detail: "body", icon: "bed.double.fill", title: "Schlaf und Tag", sub: "letzte Nacht \(hours)", value: n.score?.whole ?? hours,
+                            tileLabel: "Schlaf", tileSub: hours))
+        }
+        let found = a.insights.found ?? []
+        out.append(Fact(id: "found", detail: "found", icon: "sparkles", title: "Auffällig", sub: found.first?.text ?? "nichts Deutliches", value: "\(found.count)"))
+        out.append(Fact(id: "limits", detail: "limits", icon: "info.circle", title: "Wie belastbar ist das?",
+                        sub: "\(a.period.days) Tage · Tragezeit \((a.summary.coverage * 100).whole) %", value: "", tileLabel: "Grenzen", tileValue: "\((a.summary.coverage * 100).whole) %", tileSub: "Tragezeit"))
+        return out
+    }
+}
+
+func sport(_ type: String) -> String {
+    ["running": "Laufen", "cycling": "Radfahren", "road_biking": "Rennrad", "mountain_biking": "Mountainbike", "indoor_cycling": "Indoor-Rad", "walking": "Gehen",
+     "hiking": "Wandern", "strength_training": "Krafttraining", "lap_swimming": "Schwimmen", "open_water_swimming": "Freiwasser", "yoga": "Yoga", "cardio": "Cardio",
+     "hiit": "HIIT", "treadmill_running": "Laufband", "soccer": "Fußball", "tennis": "Tennis"][type] ?? type
+}
+
+private func age(_ a: Int) -> String { a == 0 ? "Wechseltag" : a >= 3 ? "Tag 3+" : "Tag \(a)" }
+
+// Zeit im Bereich als ein Band mit Abständen, beschriftet, damit Farbe nie allein trägt.
+struct TIRBar: View {
+    let b: Analysis.Bands
+
+    var body: some View {
+        let parts: [(Double, Color)] = [(b.veryLow, Ink.veryLow), (b.low, Theme.low), (b.target, Theme.range), (b.high, Theme.high), (b.veryHigh, Theme.high.opacity(0.55))]
+        VStack(spacing: 8) {
+            GeometryReader { g in
+                let shown = parts.filter { $0.0 > 0 }, room = g.size.width - CGFloat(max(shown.count - 1, 0)) * 2
+                HStack(spacing: 2) {
+                    ForEach(Array(shown.enumerated()), id: \.offset) { _, p in
+                        Rectangle().fill(p.1).frame(width: max(2, room * p.0 / 100))
                     }
-                    .pickerStyle(.segmented)
-                    if let a = model.analyses[days] {
-                        SummaryCard(a: a)
-                        ProfileCard(a: a)
-                        MovementCard(m: a.movement)
-                        FindingsCard(found: a.insights.found ?? [])
-                        LimitsCard(a: a, counts: model.counts)
-                    } else if model.analyzing.contains(days) || model.loading {
-                        Card { ProgressView("Rechne \(days) Tage …").frame(maxWidth: .infinity, minHeight: 120) }
-                    } else {
-                        Card(title: "Keine Daten") {
-                            Text("Für die Auswertung braucht Haze Glukosewerte aus Apple Health.").font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            .frame(height: 14)
+            .clipShape(.capsule)
+            HStack {
+                Text("▾ \((b.veryLow + b.low).oneDecimal) % unter 70").foregroundStyle(Theme.low)
+                Spacer()
+                Text(b.target.percent).foregroundStyle(Theme.range)
+                Spacer()
+                Text("\((b.high + b.veryHigh).whole) % über 180 ▴").foregroundStyle(Theme.high)
+            }
+            .font(Theme.mono(11))
+        }
+        .padding(14)
+        .background(Theme.card, in: .rect(cornerRadius: 18))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// Körper: Erholung, Schlaf und Basalbedarf auf einen Blick.
+struct BodyPage: View {
+    @Environment(Model.self) private var model
+    @Environment(UI.self) private var ui
+    let inset: EdgeInsets
+
+    var body: some View {
+        PageScroll(inset: inset) {
+            PageTitle(text: "Körper")
+            Say(bold: headline, rest: detail)
+            if let h = model.body?.hrv {
+                tap("recovery") {
+                    Card(title: "HRV letzte Nacht", subtitle: "\(h.value.whole) ms" + (h.base.map { " · üblich um \($0.whole)" } ?? "")) {
+                        HRVBand(value: h.value, base: h.base)
+                        if let bb = model.body?.bodyBattery {
+                            HStack {
+                                Text("Body Battery").foregroundStyle(Theme.ink2)
+                                Text(bb.value.whole).foregroundStyle(Theme.battery).fontWeight(.semibold)
+                                Spacer()
+                                if let s = model.body?.stress {
+                                    Text("Stress").foregroundStyle(Theme.ink2)
+                                    Text(s.value.whole).foregroundStyle(Theme.stress).fontWeight(.semibold)
+                                }
+                            }
+                            .font(.footnote)
                         }
                     }
                 }
-                .padding(.horizontal)
-                .padding(.bottom, 24)
+            } else if model.garminName == nil && !model.simulate {
+                tap("invite-garmin") {
+                    Card(title: "Erholung", subtitle: "Garmin verbinden") {
+                        Text("HRV, Body Battery und Stress kommen nur über Garmin Connect, nicht über Apple Health.").font(.footnote).foregroundStyle(Theme.ink2)
+                    }
+                }
             }
-            .background(Backdrop())
-            .navigationTitle("Auswertung")
-            .task(id: "\(days)-\(model.counts?.glucose ?? 0)") { await model.analysis(days: days) }
+            if let n = model.bodyDay?.night {
+                tap("a:body") {
+                    Card(title: "Schlaf", subtitle: [n.hours.map { "\($0.oneDecimal) h" }, n.score.map { "Schlafwert \($0.whole)" }].compactMap { $0 }.joined(separator: " · ")) {
+                        PhaseBar(night: n)
+                    }
+                }
+                .padding(.top, 10)
+            }
+            if let b = model.basalNeed, !b.days.isEmpty {
+                tap("basal") {
+                    Card(title: "Basalbedarf", subtitle: "gegeben gegen Profil, letzte 14 Tage") {
+                        BasalBars(need: b, days: 14).frame(height: 110)
+                        HStack(spacing: 12) {
+                            ForEach(b.types.filter { $0.n > 0 }, id: \.key) { k in
+                                HStack(spacing: 5) { Circle().fill(BasalBars.tint(k.key)).frame(width: 7, height: 7); Text(k.label) }
+                            }
+                        }
+                        .font(.caption2).foregroundStyle(Theme.ink2)
+                    }
+                }
+                .padding(.top, 10)
+            }
+        }
+        .task(id: model.generation) { await model.loadBodyDay() }
+    }
+
+    private func tap<C: View>(_ key: String, @ViewBuilder _ content: () -> C) -> some View {
+        Button { ui.open(.detail(key)) } label: { content().foregroundStyle(Theme.ink) }.buttonStyle(Press())
+    }
+
+    private var headline: String {
+        guard let h = model.body?.hrv, let base = h.base else { return model.body == nil ? "Noch keine Garmin-Werte." : "Erholung ohne HRV." }
+        return h.value <= base * 0.85 ? "HRV niedrig." : "Erholt wie üblich."
+    }
+
+    private var detail: String {
+        guard let b = model.basalNeed, let t = b.today, let k = b.types.first(where: { $0.key == t.type }), let m = k.median else {
+            return "Mit Garmin und Tandem steht hier, wie erholt du bist und wie viel Basal solche Tage brauchten."
+        }
+        return "An Tagen wie heute (\(t.label)) gab Control-IQ meist \(m.signedWhole) % zum Profil."
+    }
+}
+
+// Schlafphasen wie am PC: Tief, Leicht, REM, Wach.
+struct PhaseBar: View {
+    let night: BodyDay.Night
+
+    var body: some View {
+        let parts: [(String, Double, Color)] = [("Tief", night.deep ?? 0, Theme.deep), ("Leicht", night.light ?? 0, Theme.lightSleep),
+                                                 ("REM", night.rem ?? 0, Theme.rem), ("Wach", night.awake ?? 0, Theme.awake)]
+        let total = max(parts.reduce(0) { $0 + $1.1 }, 1)
+        VStack(alignment: .leading, spacing: 7) {
+            GeometryReader { g in
+                let shown = parts.filter { $0.1 > 0 }, room = g.size.width - CGFloat(max(shown.count - 1, 0)) * 2
+                HStack(spacing: 2) {
+                    ForEach(Array(shown.enumerated()), id: \.offset) { _, p in
+                        let w = max(3, room * p.1 / total)
+                        RoundedRectangle(cornerRadius: 4).fill(p.2).frame(width: w)
+                            .overlay { if w > 34 { Text("\(Int((p.1 / total * 100).rounded())) %").font(Theme.mono(9.5, .semibold)).foregroundStyle(.white) } }
+                    }
+                }
+            }
+            .frame(height: 18)
+            HStack(spacing: 12) {
+                ForEach(Array(parts.enumerated()), id: \.offset) { _, p in
+                    HStack(spacing: 5) { RoundedRectangle(cornerRadius: 2).fill(p.2).frame(width: 8, height: 8); Text(p.0) }
+                }
+            }
+            .font(.caption2).foregroundStyle(Theme.ink2)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// Einzelheiten zu einer Zeile der Auswertung.
+struct AnalysisDetail: View {
+    @Environment(Model.self) private var model
+    @AppStorage("analysisDays") private var days = 14
+    let key: String
+
+    var body: some View {
+        let a = model.analyses[days]
+        VStack(alignment: .leading, spacing: 12) {
+            switch key {
+            case "tir": if let a { SummaryCard(a: a) }
+            case "profile": if let a { ProfileCard(a: a) }
+            case "nights": if let a { NightsDetail(nights: a.nights ?? []) }
+            case "training": if let a { TrainingDetail(types: a.activityTypes ?? [], modes: a.activityModes) }
+            case "movement": if let a { MovementCard(m: a.movement) }
+            case "sites": if let a { SitesDetail(sites: (a.siteAges ?? []).filter { $0.n > 0 }) }
+            case "longterm":
+                if let l = model.longterm { LongtermDetail(l: l) } else { ProgressView("Rechne Wochen und Monate …").frame(maxWidth: .infinity, minHeight: 100) }
+            case "patterns": if let p = model.longterm?.patterns { PatternsDetail(p: p) }
+            case "body": if let b = model.bodyDay { BodyDetail(b: b) }
+            case "found": if let a { FindingsCard(found: a.insights.found ?? []) }
+            case "limits": if let a { LimitsCard(a: a, counts: model.counts) }
+            default: EmptyView()
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private func head(_ s: String) -> some View { Text(s).font(Theme.mono(10)).foregroundStyle(Theme.ink3) }
+private func cell(_ s: String, bold: Bool = false, tint: Color = Theme.ink) -> some View {
+    Text(s).font(.footnote.monospacedDigit().weight(bold ? .semibold : .regular)).foregroundStyle(tint)
+}
+
+private struct NightsDetail: View {
+    let nights: [Analysis.Night]
+
+    var body: some View {
+        let shown = Array(nights.suffix(7).reversed()), low = nights.filter { ($0.hypos ?? 0) > 0 }.count
+        Text("\(low) von \(nights.count) Nächten mit Tief. Ohne Schlafdaten zählt die Konsens-Nacht von 0 bis 6 Uhr.").font(.subheadline).foregroundStyle(Theme.ink2)
+        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 7) {
+            GridRow { head("Nacht"); head("Schlaf"); head("Dauer"); head("Bereich"); head("Min."); head("Tiefs") }
+            ForEach(shown, id: \.night) { n in
+                GridRow {
+                    cell(dayLabel(n.night))
+                    cell(n.score?.whole ?? "—")
+                    cell(n.hours.map { "\($0.oneDecimal) h" } ?? "—")
+                    cell(n.tir.map(\.percent) ?? "—", tint: Theme.range)
+                    cell(n.min?.whole ?? "—", tint: (n.min ?? 100) < 70 ? Theme.low : Theme.ink)
+                    cell("\(n.hypos ?? 0)" + ((n.compression ?? 0) > 0 ? " (K)" : ""), bold: (n.hypos ?? 0) > 0)
+                }
+            }
+        }
+        Text("(K) = mögliches Kompressionstief erkannt und ausgeklammert.").font(.caption).foregroundStyle(Theme.ink3)
+    }
+}
+
+private struct TrainingDetail: View {
+    let types: [Analysis.Activity]
+    let modes: Analysis.Modes?
+
+    var body: some View {
+        if types.isEmpty {
+            Text("Trainings kommen aus Apple Health (Garmin Connect schreibt sie dorthin).").font(.subheadline).foregroundStyle(Theme.ink2)
+        } else {
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 7) {
+                GridRow { head("Sportart"); head("n"); head("Start"); head("Abfall"); head("Tief"); head("später") }
+                ForEach(types, id: \.type) { t in
+                    GridRow {
+                        cell(sport(t.type)); cell("\(t.n)"); cell(t.startValue?.whole ?? "—")
+                        cell(t.drop.map { "−\($0.whole)" } ?? "—", bold: true); cell("\(t.hypoDuring ?? 0)"); cell("\(t.withLateHypo ?? 0)")
+                    }
+                }
+            }
+            Text("Abfall: Median bis 2 h nach dem Ende. Tief: unter 70 währenddessen oder bis 2 h danach. Später: Tief 2–24 h danach.").font(.caption).foregroundStyle(Theme.ink3)
+        }
+        if let m = modes, m.with.n > 0, m.without.n > 0 {
+            Text("Sportmodus der Pumpe beim Training").font(.subheadline.weight(.semibold)).padding(.top, 4)
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 7) {
+                GridRow { head(""); head("n"); head("Abfall"); head("Tief"); head("später") }
+                ForEach(Array([("mit Sportmodus", m.with), ("ohne", m.without)].enumerated()), id: \.offset) { _, p in
+                    let g = p.1
+                    GridRow {
+                        cell(p.0); cell("\(g.n)"); cell(g.drop.map { "−\($0.whole)" } ?? "—")
+                        cell(g.hypoShare.map { ($0 * 100).percent } ?? "—"); cell(g.lateShare.map { ($0 * 100).percent } ?? "—")
+                    }
+                }
+            }
+            Text("Beschreibt nur, keine Empfehlung.").font(.caption).foregroundStyle(Theme.ink3)
+        }
+    }
+}
+
+private struct SitesDetail: View {
+    let sites: [Analysis.SiteAge]
+
+    var body: some View {
+        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 7) {
+            GridRow { head("Katheter-Tag"); head("Tage"); head("Mittel"); head("Bereich"); head("über 180") }
+            ForEach(sites, id: \.age) { s in
+                GridRow {
+                    cell(age(s.age)); cell("\(s.n)"); cell(s.mean?.whole ?? "—", bold: true)
+                    cell(s.tir.map(\.percent) ?? "—", tint: Theme.range); cell(s.tar.map(\.percent) ?? "—", tint: Theme.high)
+                }
+            }
+        }
+        Text("Aus den Katheterwechseln der Pumpe. Median je Tag seit dem Wechsel.").font(.caption).foregroundStyle(Theme.ink3)
+    }
+}
+
+private struct LongtermDetail: View {
+    let l: Longterm
+
+    var body: some View {
+        let weeks = l.weeks.filter { $0.enough != false && $0.tir != nil }
+        if !weeks.isEmpty {
+            Text("Zeit im Bereich je Woche").font(.subheadline.weight(.semibold))
+            Chart(weeks, id: \.key) { w in
+                BarMark(x: .value("Woche", w.key), y: .value("Prozent", w.tir ?? 0))
+                    .foregroundStyle(Theme.range)
+                    .cornerRadius(3)
+            }
+            .chartXAxis(.hidden)
+            .chartYScale(domain: 0...100)
+            .chartYAxis { AxisMarks(values: [0.0, 50, 70, 100]) }
+            .frame(height: 120)
+        }
+        Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 7) {
+            GridRow { head("Monat"); head("Bereich"); head("Mittel"); head("unter 70") }
+            ForEach(l.months.reversed(), id: \.key) { m in
+                GridRow {
+                    cell((m.label ?? m.key) + (m.partial == true ? " *" : ""))
+                    cell(m.tir.map(\.percent) ?? "—", bold: true, tint: Theme.range)
+                    cell(m.mean?.whole ?? "—")
+                    cell(m.tbr.map { "\($0.oneDecimal) %" } ?? "—", tint: Theme.low)
+                }
+            }
+        }
+        if l.months.contains(where: { $0.partial == true }) { Text("* angefangener Monat").font(.caption).foregroundStyle(Theme.ink3) }
+        if let c = l.comparisons.first {
+            Text(c.label).font(.subheadline.weight(.semibold)).padding(.top, 4)
+            ForEach(c.metrics.filter { $0.diff != nil && $0.a != nil && $0.b != nil }, id: \.key) { d in
+                HStack {
+                    Text(l.metrics?[d.key]?.label ?? d.key).font(.footnote)
+                    Spacer()
+                    Text("\(d.a!.oneDecimal) → \(d.b!.oneDecimal)").font(.footnote.monospacedDigit())
+                    Text(d.status ?? "").font(.caption).foregroundStyle(d.status == "deutlich" ? Theme.ink : Theme.ink3).frame(width: 60, alignment: .trailing)
+                }
+            }
+        }
+        if !l.changes.isEmpty {
+            Text("Wendepunkte").font(.subheadline.weight(.semibold)).padding(.top, 4)
+            ForEach(l.changes.suffix(4).reversed(), id: \.date) { c in
+                Text("\(dayLabel(c.date)): " + c.shifts.map { s in
+                    "\(l.metrics?[s.key]?.label ?? s.key) \((s.before ?? 0).oneDecimal) → \((s.after ?? 0).oneDecimal)"
+                }.joined(separator: ", ")).font(.footnote)
+            }
+        }
+        Text("Über alles Geladene (bis 98 Tage). Beobachtungen, kein Nachweis von Ursachen.").font(.caption).foregroundStyle(Theme.ink3)
+    }
+}
+
+private struct PatternsDetail: View {
+    let p: Longterm.Patterns
+
+    var body: some View {
+        if let types = p.dayTypes?.types, !types.isEmpty {
+            Text("Tagestypen").font(.subheadline.weight(.semibold))
+            Chart {
+                RuleMark(y: .value("Grenze", 70.0)).foregroundStyle(Theme.low.opacity(0.6))
+                RuleMark(y: .value("Grenze", 180.0)).foregroundStyle(Theme.high.opacity(0.6))
+                ForEach(types, id: \.letter) { t in
+                    ForEach(Array((t.profile ?? []).enumerated()), id: \.offset) { h, v in
+                        if let v {
+                            LineMark(x: .value("Uhrzeit", h), y: .value("mg/dL", v), series: .value("Typ", t.letter))
+                                .foregroundStyle(by: .value("Typ", "\(t.letter) · \(t.name ?? "")"))
+                                .interpolationMethod(.catmullRom)
+                        }
+                    }
+                }
+            }
+            .chartForegroundStyleScale(domain: types.map { "\($0.letter) · \($0.name ?? "")" }, range: Array([Theme.range, Theme.battery, Theme.high, Theme.deep].prefix(types.count)))
+            .chartXScale(domain: 0...23)
+            .chartXAxis { AxisMarks(values: [0, 6, 12, 18]) { v in AxisGridLine(); AxisValueLabel { Text("\(v.as(Int.self) ?? 0) Uhr") } } }
+            .chartYAxis { AxisMarks(values: [70.0, 180, 250]) }
+            .frame(height: 170)
+            ForEach(types, id: \.letter) { t in
+                HStack(alignment: .firstTextBaseline) {
+                    Text("\(t.letter) · \(t.name ?? "")").font(.footnote.weight(.semibold))
+                    Spacer()
+                    Text([t.share.map { ($0 * 100).percent + " der Tage" }, t.mean.map { "Ø \($0.whole)" }, t.peak?.window.map { "Spitze \($0)" }]
+                        .compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(Theme.ink2)
+                }
+            }
+        } else {
+            Text("Noch keine Tagestypen: \(p.dayTypes?.status ?? "zu wenige Tage").").font(.subheadline).foregroundStyle(Theme.ink2)
+        }
+        if let rules = p.rules?.found, !rules.isEmpty {
+            Text("Regeln").font(.subheadline.weight(.semibold)).padding(.top, 4)
+            ForEach(rules, id: \.id) { r in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(r.text).font(.footnote)
+                    if let c = r.confirmation { Text("Bestätigung: \(c)").font(.caption).foregroundStyle(Theme.ink3) }
+                }
+            }
+        }
+        if let u = p.unusual, !u.isEmpty {
+            Text("Ungewöhnliche Tage").font(.subheadline.weight(.semibold)).padding(.top, 4)
+            ForEach(u, id: \.date) { d in
+                Text("\(dayLabel(d.date)): " + d.hits.map { h in
+                    "\(h.label) \(h.value?.whole ?? "—") statt \(h.usual?.whole ?? "—")" + (h.unit.map { $0.isEmpty ? "" : " \($0)" } ?? "")
+                }.joined(separator: ", ")).font(.footnote)
+            }
+        }
+    }
+}
+
+private struct BodyDetail: View {
+    let b: BodyDay
+
+    var body: some View {
+        let un = b.usual?.night?.metrics, ud = b.usual?.day?.metrics
+        if let n = b.night {
+            Text("Nacht zum \(dayLabel(n.night))").font(.subheadline.weight(.semibold))
+            PhaseBar(night: n)
+            row("Dauer", n.hours.map { "\($0.oneDecimal) h" }, un?.hours.map { "\($0.oneDecimal) h" })
+            row("Schlafwert", n.score?.whole, un?.score?.whole)
+            row("HRV", n.hrv.map { "\($0.whole) ms" }, un?.hrv?.whole)
+            row("Ruhepuls", n.rhr.map { "\($0.whole) bpm" }, un?.rhr?.whole)
+            if let g = n.glucoseSummary {
+                row("Glukose nachts", [g.tir.map { "\($0.whole) % im Bereich" }, g.min.map { "min \($0.whole)" }].compactMap { $0 }.joined(separator: " · "), nil,
+                    tint: (g.min ?? 100) < 70 ? Theme.low : Theme.ink)
+            }
+        }
+        if let d = b.today?.daily {
+            Text("Heute").font(.subheadline.weight(.semibold)).padding(.top, 6)
+            row("Schritte", d.steps?.whole, ud?.steps?.whole)
+            row("Body Battery", [d.bbMin?.whole, d.bbMax?.whole].compactMap { $0 }.joined(separator: " – "),
+                [ud?.bbMin?.whole, ud?.bbMax?.whole].compactMap { $0 }.joined(separator: "–"), tint: Theme.battery)
+            row("Stress Ø", d.stressAvg?.whole, ud?.stressAvg?.whole, tint: Theme.stress)
+            row("Bereitschaft", d.readiness?.whole, ud?.readiness?.whole)
+        }
+        if let t = b.trends, !t.isEmpty {
+            Text("Gegen üblich").font(.subheadline.weight(.semibold)).padding(.top, 6)
+            ForEach(t, id: \.key) { x in
+                HStack {
+                    Text(x.label).font(.footnote)
+                    Spacer()
+                    Text("\(x.value?.whole ?? "—") (üblich \(x.usual?.median?.whole ?? "—"))").font(.footnote.monospacedDigit())
+                    Text(x.status ?? "").font(.caption).foregroundStyle(Theme.ink3).frame(width: 64, alignment: .trailing)
+                }
+            }
+        }
+        if let u = b.usual { Text("Üblich = Ø der \(u.days) Tage davor. Aus Garmin Connect und Apple Health.").font(.caption).foregroundStyle(Theme.ink3) }
+    }
+
+    private func row(_ label: String, _ value: String?, _ usual: String?, tint: Color = Theme.ink) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(label).font(.footnote).foregroundStyle(Theme.ink2)
+            Spacer()
+            Text(value.flatMap { $0.isEmpty ? nil : $0 } ?? "—").font(.footnote.weight(.semibold)).foregroundStyle(tint)
+            if let usual, !usual.isEmpty { Text("(Ø \(usual))").font(.caption).foregroundStyle(Theme.ink3) }
         }
     }
 }
@@ -48,16 +518,8 @@ private struct SummaryCard: View {
             if let b = s.bands {
                 let parts = [Part(label: "Sehr niedrig (unter 54)", value: b.veryLow, color: Ink.veryLow), Part(label: "Niedrig (54–69)", value: b.low, color: Ink.low),
                              Part(label: "Im Bereich (70–180)", value: b.target, color: Ink.target), Part(label: "Hoch (181–250)", value: b.high, color: Ink.high),
-                             Part(label: "Sehr hoch (über 250)", value: b.veryHigh, color: Ink.veryHigh)]
-                GeometryReader { g in
-                    HStack(spacing: 2) {
-                        ForEach(parts) { p in
-                            if p.value > 0 { Rectangle().fill(p.color).frame(width: max(2, g.size.width * p.value / 100)) }
-                        }
-                    }
-                }
-                .frame(height: 14)
-                .clipShape(.capsule)
+                             Part(label: "Sehr hoch (über 250)", value: b.veryHigh, color: Theme.high.opacity(0.55))]
+                TIRBar(b: b)
                 // Legende, damit Farbe nie allein trägt
                 VStack(spacing: 4) {
                     ForEach(parts.reversed()) { p in
@@ -73,17 +535,18 @@ private struct SummaryCard: View {
             Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 8) {
                 GridRow { metric("Mittelwert", s.mean.map { "\($0.whole) mg/dL" }); metric("GMI", s.gmi.map { "\($0.oneDecimal) %" }) }
                 GridRow { metric("Variabilität (CV)", s.cv.map(\.percent)); metric("Tragezeit", (s.coverage * 100).percent) }
+                GridRow { metric("GRI", s.gri.map(\.whole)); metric("Werte", "\(s.readings)") }
             }
             .padding(.top, 4)
             if !s.sufficient {
-                Text("Weniger als 14 Tage oder unter 70 % Tragezeit: nur eingeschränkt belastbar.").font(.footnote).foregroundStyle(.secondary)
+                Text("Weniger als 14 Tage oder unter 70 % Tragezeit: nur eingeschränkt belastbar.").font(.footnote).foregroundStyle(Theme.ink3)
             }
         }
     }
 
     private func metric(_ label: String, _ value: String?) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(label).font(.caption).foregroundStyle(Theme.ink3)
             Text(value ?? "—").font(.title3.weight(.semibold).monospacedDigit())
         }
     }
@@ -97,8 +560,8 @@ private struct ProfileCard: View {
         let bins = a.agp.filter { $0.n > 0 && $0.p5 != nil && $0.p25 != nil && $0.p50 != nil && $0.p75 != nil && $0.p95 != nil }
         Card(title: "Tagesprofil", subtitle: "So verläuft ein typischer Tag") {
             Chart {
-                RuleMark(y: .value("Grenze", 70.0)).foregroundStyle(Ink.low.opacity(0.5)).lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                RuleMark(y: .value("Grenze", 180.0)).foregroundStyle(Ink.high.opacity(0.5)).lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                RuleMark(y: .value("Grenze", 70.0)).foregroundStyle(Ink.low.opacity(0.6)).lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                RuleMark(y: .value("Grenze", 180.0)).foregroundStyle(Ink.high.opacity(0.6)).lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
                 ForEach(bins, id: \.minute) { b in
                     AreaMark(x: .value("Uhrzeit", Double(b.minute) / 60), yStart: .value("5 %", b.p5!), yEnd: .value("95 %", b.p95!))
                         .foregroundStyle(by: .value("Bereich", "5–95 %"))
@@ -113,7 +576,7 @@ private struct ProfileCard: View {
                         .interpolationMethod(.catmullRom)
                 }
             }
-            .chartForegroundStyleScale(["5–95 %": Color.primary.opacity(0.1), "mittlere Hälfte": Color.primary.opacity(0.22), "Median": Color.primary])
+            .chartForegroundStyleScale(["5–95 %": Theme.range.opacity(0.14), "mittlere Hälfte": Theme.range.opacity(0.32), "Median": Theme.range])
             .chartXScale(domain: 0...24)
             .chartXAxis { AxisMarks(values: [0.0, 6, 12, 18, 24]) { v in AxisGridLine(); AxisValueLabel { Text("\(v.as(Double.self).map { Int($0) } ?? 0) Uhr") } } }
             .chartYAxis { AxisMarks(values: [70.0, 180, 250]) }
@@ -130,9 +593,9 @@ private struct MovementCard: View {
         Card(title: "Bewegung im Alltag", subtitle: "Glukose bei erhöhtem Puls") {
             if zones.isEmpty {
                 Text("Keine Phasen mit Puls ab 90 über 15 Minuten. Der Dauerpuls kommt aus Apple Health (Garmin Connect).")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(Theme.ink2)
             } else {
-                Text("mg/dL je 10 min, Sensor 10 min versetzt").font(.caption).foregroundStyle(.secondary)
+                Text("mg/dL je 10 min, Sensor 10 min versetzt").font(.caption).foregroundStyle(Theme.ink3)
                 Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
                     GridRow { head("Puls"); head("n"); head("Dauer"); head("dabei"); head("in Ruhe") }
                     ForEach(zones, id: \.label) { z in
@@ -153,18 +616,17 @@ private struct MovementCard: View {
                                 Text(range(b)).font(.footnote)
                                 Spacer()
                                 Text(b.n >= 3 ? (b.change?.signed ?? "—") : "—").font(.footnote.monospacedDigit())
-                                Text("(\(b.n))").font(.caption).foregroundStyle(.secondary)
+                                Text("(\(b.n))").font(.caption).foregroundStyle(Theme.ink3)
                             }
                         }
                     }
                     Text("Ohne Insulin- und Mahlzeitdaten lässt sich der Effekt der Bewegung nicht von einem Bolus trennen. Hohe Startwerte folgen oft auf Essen mit Bolus.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(Theme.ink2)
                 }
             }
         }
     }
 
-    private func head(_ s: String) -> some View { Text(s).font(.caption).foregroundStyle(.secondary) }
     private func range(_ b: Analysis.MoveBand) -> String {
         guard let to = b.to else { return "ab \(b.from.whole)" }
         return b.from == 0 ? "unter \(to.whole)" : "\(b.from.whole)–\(to.whole)"
@@ -177,11 +639,11 @@ private struct FindingsCard: View {
     var body: some View {
         Card(title: "Auffällig", subtitle: found.isEmpty ? "Nichts Deutliches" : nil) {
             if found.isEmpty {
-                Text("In diesem Zeitraum fällt kein Zusammenhang deutlich genug auf.").font(.subheadline).foregroundStyle(.secondary)
+                Text("In diesem Zeitraum fällt kein Zusammenhang deutlich genug auf.").font(.subheadline).foregroundStyle(Theme.ink2)
             }
             ForEach(found) { f in
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(f.strength == "deutlich" ? "Deutlich" : "Mäßig").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(f.strength == "deutlich" ? "Deutlich" : "Mäßig").font(.caption.weight(.semibold)).foregroundStyle(Theme.ink3)
                     Text(f.text).font(.subheadline)
                 }
             }
@@ -195,14 +657,11 @@ private struct LimitsCard: View {
 
     var body: some View {
         Card {
-            More(label: "Wie belastbar ist das?") {
-                ForEach(a.caveats, id: \.self) { Text($0).font(.footnote) }
-                Text("Insulin fehlt am iPhone: Tandem schreibt nicht in Apple Health. HRV fehlt: Garmin Connect gibt sie nicht an Health weiter.")
-                    .font(.footnote)
-                if let c = counts {
-                    Text("Aus Apple Health: \(c.glucose) Glukosewerte, \(c.hr) Pulswerte, \(c.sleeps) Nächte, \(c.activities) Trainings, \(c.days) Tage mit Schritten oder Ruhepuls.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
+            ForEach(a.caveats, id: \.self) { Text($0).font(.footnote) }
+            Text("Insulin kommt nur über Tandem Source, HRV nur über Garmin Connect: beide schreiben nicht in Apple Health.").font(.footnote)
+            if let c = counts {
+                Text("Geladen: \(c.glucose) Glukosewerte, \(c.hr) Pulswerte, \(c.sleeps) Nächte, \(c.activities) Trainings, \(c.days) Tage mit Schritten oder Ruhepuls.")
+                    .font(.footnote).foregroundStyle(Theme.ink3)
             }
         }
     }

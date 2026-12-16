@@ -1,5 +1,7 @@
 // Einstieg für JavaScriptCore: load() nimmt Health-, Share- und Tandem-Daten, analyze() rechnet einen Zeitraum. Ein- und Ausgabe als JSON-Text.
 import {analyze as run} from '../shared/analysis/index.mjs';
+import {longterm as runLongterm} from '../shared/analysis/longterm.mjs';
+import {bodyDay,bodyDays,bodyTrends,bodyAverage} from '../shared/analysis/body.mjs';
 import {merge} from '../shared/analysis/glucose.mjs';
 import {DAY,MIN} from '../shared/analysis/time.mjs';
 import {fromHealth} from '../shared/sync/health.mjs';
@@ -111,4 +113,17 @@ function bodyNow(now){
  const out={hrv:last?{value:last.hrv,base:base??null,night:last.night}:null,bodyBattery:latest('body_battery'),stress:latest('stress'),
   readiness:today?{value:today.readiness,date:today.date}:null,sleepScore:sleep?.score!=null?{value:sleep.score,night:sleep.night}:null};
  return Object.values(out).some(Boolean)?out:null;
+}
+// Wochen und Monate, Vergleiche, Wendepunkte, Muster (Tagestypen, Regeln, ungewöhnliche Tage) über alles Geladene, wie am Desktop.
+export function longterm(input){
+ if(!data?.glucose.length)return JSON.stringify(null);
+ const {permutations=199}=JSON.parse(input||'{}'),to=data.glucose.at(-1).time+5*MIN,from=data.glucose[0].time;
+ return JSON.stringify(runLongterm(data,{from,to,tz,permutations}));
+}
+// Schlaf und Tag: ein Tag (sonst der neueste mit Schlafdaten) mit „üblich“ = Durchschnitt der 14 Tage davor.
+export function body(input){
+ if(!data)return JSON.stringify(null);
+ const {day,now=Date.now()}=JSON.parse(input||'{}'),days=bodyDays(data,tz),d=days.includes(day)?day:days[0];
+ if(!d)return JSON.stringify({days:[]});
+ return JSON.stringify({days,...bodyDay(data,{day:d,tz,now}),usual:bodyAverage(data,{days:days.filter(k=>k<d&&k>=addDays(d,-14)),tz}),trends:bodyTrends(data,{day:d,tz})});
 }

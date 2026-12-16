@@ -108,3 +108,13 @@ test('Bündel: Garmin-Plan, Tagesaufbereitung und Zusammenführung mit Health',a
  assert.deepEqual([r.body.hrv.value,r.body.bodyBattery.value,r.body.stress.value,r.body.sleepScore.value],[44,71,20,77]);
  assert.equal(r.counts.sleeps,1);
 });
+test('Bündel: Wochen und Monate, Muster sowie Schlaf und Tag aus der Simulation',async()=>{
+ const ctx=vm.createContext({});vm.runInContext(await bundle(),ctx);
+ const E=vm.runInContext('HazeEngine',ctx),now=Date.UTC(2026,11,16,15,2);
+ assert.equal(JSON.parse(E.longterm('{}')),null);assert.equal(JSON.parse(E.body('{}')),null);
+ E.demo(JSON.stringify({zone:tz,now}));
+ const l=JSON.parse(E.longterm(JSON.stringify({permutations:19})));
+ assert.ok(l.weeks.length>=13);assert.ok(l.months.length>=3);assert.ok(l.comparisons.length);assert.equal(l.patterns.dayTypes.status,'gefunden');
+ const b=JSON.parse(E.body(JSON.stringify({now})));
+ assert.equal(b.day,b.days[0]);assert.ok(b.night.hours>0);assert.equal(b.usual.days,14);assert.ok(b.trends.some(t=>t.key==='sleepScore'));
+});
