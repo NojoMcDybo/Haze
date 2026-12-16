@@ -1,6 +1,6 @@
 # Plan: Haze auf dem iPhone
 
-Stand: 16. Dezember 2026. Status: v0.1 als PR #34, Stufe 2 (Tandem, PR #36) und 3 (Live-Puls mit Belastungs-Vorschau) gebaut, am echten Gerät ungeprüft.
+Stand: 16. Dezember 2026. Status: v0.1 als PR #34, Stufe 2 (Tandem, PR #36), 3 (Live-Puls, PR #37) und 4 (Prognose und Widget) gebaut, am echten Gerät ungeprüft.
 
 ## Ziel
 
@@ -40,9 +40,10 @@ Live über Bluetooth direkt von der Pumpe: nein. Das Protokoll ist geschlossen, 
    - Rückwärts geprüft wird so: Gelernt wird auf den älteren zwei Dritteln, das jüngste Drittel ist der Prüfstein. Verglichen wird mit „bleibt gleich“ und „Trend läuft weiter“. Die Karte sagt offen, wenn die Vorschau nicht besser trifft.
    - Puls am Handgelenk (Health, etwa alle 2 min) und Live-Puls (jede Sekunde) werden beide zu einem 10-min-Mittel zusammengefasst. Ob das am echten Gerät gleich gut passt, ist offen.
 4. **Prognose und Widget:**
-   - `forecast.mjs` lernt auf den Health-Werten und rechnet live auf den Share-Werten.
-   - Das Widget (Home- und Sperrbildschirm) zeigt Wert, Pfeil, die 30-min-Tendenz und die Belastungs-Einordnung. Es holt Share selbst und liest das Modell aus der App Group `group.de.nojo.haze`.
-   - iOS lädt Widgets nur etwa alle 15–30 min neu, live ist nur die App.
+   - Nach jedem Laden prüft `forecast.mjs` rückwärts, ob gedämpfter Trend oder AR die einfache Fortschreibung schlägt. Nur dann zeigt die App die Prognose: gestrichelt im Verlauf bis 60 min, mit Band aus den echten Fehlern. Sie kennt weder Insulin noch Essen.
+   - Die App legt nach jedem neuen Wert eine Momentaufnahme in die App Group `group.de.nojo.haze`: Wert, 3 h Verlauf, Prognose, Belastung.
+   - Das Widget (klein, mittel, Sperrbildschirm rund, eckig und als Zeile) holt Share selbst. Dafür liegen die Zugangsdaten im Schlüsselbund der App Group. Prognose und Belastung zeigt es nur, wenn sie zum selben Messwert gehören.
+   - iOS lädt Widgets nur etwa alle 15–30 min neu. Live ist nur die App.
 5. **Control-IQ-Schätzung:**
    - Aus dem Live-Zucker, den Pumpeneinstellungen und dem veröffentlichten Regelverhalten wird geschätzt, was Control-IQ gerade tut: Basal hoch oder runter, Pause, automatische Korrektur, die Ziele im Sport- und Schlafmodus.
    - Die Schätzung wird rückwärts gegen die tatsächlich abgegebene Basalrate geprüft. Gezeigt wird sie nur, wenn sie trifft, und immer als „vermutlich“.

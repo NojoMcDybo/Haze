@@ -130,7 +130,9 @@ struct NowView: View {
     }
 
     private var history: some View {
-        let to = Date.now, from = to.addingTimeInterval(-Double(hours) * 3600)
+        let now = Date.now, from = now.addingTimeInterval(-Double(hours) * 3600)
+        let ahead = (model.forecast?.points ?? []).map { Snapshot.Point(time: Date(timeIntervalSince1970: $0.time / 1000), value: $0.value, lo: $0.lo, hi: $0.hi) }.filter { $0.time > now }
+        let to = ahead.last?.time ?? now
         let points = model.recent.filter { $0.date >= from }
         let top = max(250, (points.map(\.value).max() ?? 0) + 20)
         return Card(title: "Verlauf") {
@@ -145,6 +147,12 @@ struct NowView: View {
                 Chart {
                     RuleMark(y: .value("Grenze", 70.0)).foregroundStyle(Ink.low.opacity(0.5)).lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
                     RuleMark(y: .value("Grenze", 180.0)).foregroundStyle(Ink.high.opacity(0.5)).lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                    ForEach(ahead, id: \.time) { p in
+                        AreaMark(x: .value("Zeit", p.time), yStart: .value("unten", p.lo ?? p.value), yEnd: .value("oben", p.hi ?? p.value))
+                            .foregroundStyle(.secondary.opacity(0.18))
+                        LineMark(x: .value("Zeit", p.time), y: .value("Prognose", p.value))
+                            .foregroundStyle(.secondary).lineStyle(StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+                    }
                     ForEach(points) { p in
                         PointMark(x: .value("Zeit", p.date), y: .value("mg/dL", p.value))
                             .symbolSize(hours > 6 ? 10 : 22)
@@ -155,6 +163,10 @@ struct NowView: View {
                 .chartYScale(domain: 40...top)
                 .chartYAxis { AxisMarks(values: [70.0, 180, 250]) }
                 .frame(height: 220)
+                if let f = model.forecast, !ahead.isEmpty {
+                    Text("Gestrichelt: Prognose bis 60 min (\(f.label), rückwärts \(Int(f.gain * 100)) % besser als Fortschreiben). Kennt weder Insulin noch Essen, nicht belastbar.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 .animation(.smooth, value: hours)
             }
         }

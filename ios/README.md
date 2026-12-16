@@ -23,6 +23,7 @@ SwiftUI-Oberfläche (iOS 26, Liquid Glass). Gerechnet wird mit der Engine aus `s
 | Apple Health (Dexcom G7) | Glukose | etwa 3 h Verzug |
 | Dexcom Share | aktueller Wert, letzte 24 h | Teilen muss in der Dexcom-App an sein |
 | Apple Health (Garmin Connect) | Puls, Ruhepuls, Schritte, Schlafphasen, Trainings | keine HRV |
+| Widget (`HazeWidget/`) | Wert, Pfeil, 30-min-Tendenz, Belastung | holt Share selbst (Schlüsselbund in der App Group), Rest aus der Momentaufnahme der App (`Snapshot.swift`); Neuladen etwa alle 15–30 min |
 | Bluetooth (`HeartRate.swift`) | Live-Puls der Uhr (Herzfrequenz übertragen) | Sekunden; nur bei offener App; speist die Belastungs-Vorschau (`shared/analysis/effort.mjs`) |
 | Tandem Source (direkt, `Tandem.swift`) | Bolus, Kohlenhydrate, Basal mit Quelle (Profil/Control-IQ), Modus, Pause, Katheter, Kartusche | etwa stündlicher Upload der Tandem-App; inoffizielle Schnittstelle wie tconnectsync 3.0.3, übersetzt in `shared/sync/tandem-source.mjs` |
 

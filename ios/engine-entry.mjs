@@ -6,13 +6,16 @@ import {fromHealth} from '../shared/sync/health.mjs';
 import {shareEntries} from '../shared/sync/dexcom-share.mjs';
 import {pumpData} from '../shared/sync/tandem-source.mjs';
 import {buildEffort,effortOutlook} from '../shared/analysis/effort.mjs';
+import {evaluate,predict} from '../shared/analysis/forecast.mjs';
 import {arrows,freshness,delta,statusText,category} from '../shared/model.mjs';
-let data=null,tz,effort=null;
+let data=null,tz,effort=null,fc=null;
 export function load(input){
  const {health,share,tandem,zone,now=Date.now()}=JSON.parse(input);tz=zone||undefined;
  data=fromHealth(health,{tz});effort=null;
  const pump=pumpData(tandem,{tz});data.treatments=pump.treatments;data.deviceEvents=pump.deviceEvents;
  const glucose=merge([...data.glucose,...shareEntries(share,now)]);data.glucose=glucose;
+ // Prognose rückwärts prüfen (ohne JIT etwa 50 ms); das Ergebnis liegt nach diesem Aufruf bereit (Microtask).
+ evaluate(glucose).then(m=>{fc=m;},()=>{fc=null;});
  const last=glucose.at(-1),f=freshness(glucose,now);
  return JSON.stringify({
   current:last?{time:last.time,value:last.value,source:last.source,arrow:arrows[last.trend]??null,status:statusText(last.value),category:category(last.value),age:f.text,stale:f.stale,delta:delta(glucose,'mg/dL')}:null,
@@ -32,4 +35,10 @@ export function outlook(input){
  const {hr,glucose}=JSON.parse(input);if(!data||!(hr>0)||!(glucose>0))return JSON.stringify(null);
  effort??=buildEffort(data.glucose,[...data.hr].sort((a,b)=>a.time-b.time),{treatments:data.treatments});
  return JSON.stringify(effortOutlook(effort,{hr,glucose}));
+}
+// Prognose 5–60 min nur aus CGM, gezeigt nur, wenn ein Modell die einfache Fortschreibung rückwärts schlägt. Nicht belastbar.
+export function forecast(input){
+ const {now=Date.now()}=JSON.parse(input||'{}');if(!fc||!data||fc.best==='naive')return JSON.stringify(null);
+ const points=predict(fc,data.glucose,now);if(!points)return JSON.stringify(null);
+ return JSON.stringify({best:fc.best,label:fc.best==='ar'?'Gelernt aus deinen Daten':'Gedämpfter Trend',gain:Math.round(fc.gain*100)/100,points:points.map(p=>({time:p.time,value:Math.round(p.value),lo:Math.round(p.lo),hi:Math.round(p.hi)}))});
 }
