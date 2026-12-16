@@ -14,6 +14,7 @@ struct NowView: View {
                     effort
                     pump
                     controlIQ
+                    basal
                     history
                 }
                 .padding(.horizontal)
@@ -129,6 +130,64 @@ struct NowView: View {
                 }
             }
         }
+    }
+
+    // Basalbedarf je Tagesart: wie viel Control-IQ gegenüber dem Profil gegeben hat. Beschreibt, empfiehlt nichts.
+    @ViewBuilder private var basal: some View {
+        if let b = model.basalNeed {
+            let tint: [String: Color] = ["rhr": Ink.high, "sport": Ink.low, "after": .teal, "normal": .secondary]
+            let recent = b.days.suffix(42).filter { $0.ratio != nil }
+            Card(title: "Basalbedarf") {
+                if let t = b.today {
+                    Text("Heute: \(t.label)" + (t.ratio.map { " · bisher \(($0).signedWhole) % zum Profil" } ?? "")).font(.headline)
+                    if let k = b.types.first(where: { $0.key == t.type }), let m = k.median {
+                        Text("An solchen Tagen gab Control-IQ meist \((m).signedWhole) % (\((k.low ?? m).signedWhole) bis \((k.high ?? m).signedWhole) %, \(k.n) Tage).")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                Chart(recent, id: \.date) { d in
+                    BarMark(x: .value("Tag", d.date), y: .value("Prozent", d.ratio ?? 0))
+                        .foregroundStyle(tint[d.type] ?? .secondary)
+                }
+                .chartXAxis(.hidden)
+                .chartYAxis { AxisMarks { v in AxisGridLine(); AxisValueLabel { if let p = v.as(Double.self) { Text("\((p).signedWhole) %") } } } }
+                .frame(height: 110)
+                ForEach(b.types, id: \.key) { k in
+                    HStack(alignment: .firstTextBaseline) {
+                        Circle().fill(tint[k.key] ?? .secondary).frame(width: 8, height: 8)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(k.label).font(.subheadline)
+                            if let w = k.window, let d = k.diff {
+                                Text("\(d > 0 ? "mehr" : "weniger") vor allem \(w.from)–\(w.to) Uhr").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        if let m = k.median {
+                            Text("\((m).signedWhole) %").font(.subheadline.monospacedDigit())
+                            if let d = k.diff { Text("(\((d).signedWhole))").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
+                        } else {
+                            Text("\(k.n) Tage, zu wenig").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                if !b.switches.isEmpty {
+                    Divider()
+                    Text("Wechsel").font(.subheadline.weight(.semibold))
+                    ForEach(b.switches.suffix(3).reversed(), id: \.start) { s in
+                        let main = s.types.max { $0.value < $1.value }.flatMap { m in b.types.first { $0.key == m.key }?.label }
+                        Text("\(day(s.start))–\(day(s.end)): \(s.direction == "up" ? "mehr" : "weniger") (\((s.median ?? 0).signedWhole) % statt \((s.base ?? 0).signedWhole) %)" + (main.map { ", meist \($0)" } ?? ""))
+                            .font(.caption)
+                    }
+                }
+                Text("Abgegebenes Basal gegen dein Profil je Tag, Klammer = Unterschied zu normalen Tagen. Ruhepuls erhöht = mindestens 4 über deinem Mittel der 28 Tage davor (Infekt, schlechte Erholung). Beschreibt nur, keine Empfehlung fürs Profil.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func day(_ key: String) -> String {
+        let p = key.split(separator: "-")
+        return p.count == 3 ? "\(Int(p[2]) ?? 0).\(Int(p[1]) ?? 0)." : key
     }
 
     @ViewBuilder private var pump: some View {

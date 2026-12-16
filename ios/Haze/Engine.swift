@@ -42,6 +42,12 @@ final class Engine: @unchecked Sendable {
         return try JSONDecoder().decode(ControlIQ.self, from: data)
     }
 
+    func basalNeed(now: Date = .now) async throws -> BasalNeed? {
+        let data = try await run { try self.call("basalDays", ["now": now.timeIntervalSince1970 * 1000]) }
+        if data == Data("null".utf8) { return nil }
+        return try JSONDecoder().decode(BasalNeed.self, from: data)
+    }
+
     func outlook(hr: Double, glucose: Double) async throws -> Outlook? {
         let data = try await run { try self.call("outlook", ["hr": hr, "glucose": glucose]) }
         if data == Data("null".utf8) { return nil }

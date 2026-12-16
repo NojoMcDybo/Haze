@@ -8,9 +8,10 @@ import {pumpData} from '../shared/sync/tandem-source.mjs';
 import {buildEffort,effortOutlook} from '../shared/analysis/effort.mjs';
 import {evaluate,predict} from '../shared/analysis/forecast.mjs';
 import {ciqCheck,ciqNow} from '../shared/analysis/controliq.mjs';
+import {basalNeed} from '../shared/analysis/basal.mjs';
 import {demoData} from '../shared/analysis/demo.mjs';
 import {arrows,freshness,delta,statusText,category} from '../shared/model.mjs';
-let data=null,tz,effort=null,fc=null,ciq=null,pumpStatus=null;
+let data=null,tz,effort=null,fc=null,ciq=null,pumpStatus=null,basal;
 export function load(input){
  const {health,share,tandem,zone,now=Date.now()}=JSON.parse(input);tz=zone||undefined;
  const d=fromHealth(health,{tz}),pump=pumpData(tandem,{tz});
@@ -23,7 +24,7 @@ export function demo(input){
  const d=demoData({now,tz});return publish(d.data,d.status,now);
 }
 function publish(d,status,now){
- data=d;pumpStatus=status;effort=null;ciq=null;fc=null;
+ data=d;pumpStatus=status;effort=null;ciq=null;fc=null;basal=undefined;
  const glucose=data.glucose;
  // Prognose rückwärts prüfen (ohne JIT etwa 50 ms); das Ergebnis liegt nach diesem Aufruf bereit (Microtask).
  evaluate(glucose).then(m=>{fc=m;},()=>{fc=null;});
@@ -60,4 +61,9 @@ export function controlIq(input){
  const mode={Schlaf:'sleep',Sport:'exercise'}[pumpStatus?.mode?.text]??'normal';
  const lastAuto=data.treatments.filter(t=>t.event==='Automatische Korrektur').at(-1)?.time??null;
  return JSON.stringify({estimate:ciqNow(data.glucose,{now,mode,lastAuto}),check:ciq});
+}
+// Basalbedarf je Tagesart (Ruhepuls erhöht, Sport, Tag danach, normal) und Wechsel; einmal je load(), danach nachgeschlagen.
+export function basalDays(input){
+ const {now=Date.now()}=JSON.parse(input||'{}');if(!data)return JSON.stringify(null);
+ basal??=basalNeed(data,{tz,now});return JSON.stringify(basal);
 }

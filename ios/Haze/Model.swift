@@ -25,6 +25,7 @@ final class Model {
     var outlook: Outlook?
     var forecast: Forecast?
     var controlIQ: ControlIQ?
+    var basalNeed: BasalNeed?
 
     @ObservationIgnored private let engine = Engine()
     @ObservationIgnored private let share = ShareClient()
@@ -95,6 +96,7 @@ final class Model {
         await updateOutlook()
         forecast = try? await engine.forecast()
         controlIQ = try? await engine.controlIQ()
+        basalNeed = try? await engine.basalNeed()
         writeSnapshot()
     }
 

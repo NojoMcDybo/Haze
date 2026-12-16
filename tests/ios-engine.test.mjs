@@ -83,3 +83,11 @@ test('Bündel: Entwicklermodus liefert alle Karten ohne Konten',async()=>{
  const o=JSON.parse(E.outlook(JSON.stringify({hr:140,glucose:150})));assert.ok(o.horizons[1].change<0);
  const a=JSON.parse(E.analyze(JSON.stringify({days:14,permutations:49})));assert.ok(a.movement.n>0);
 });
+test('Bündel: Basalbedarf aus der Simulation erkennt Ruhepuls-Tage und Wechsel',async()=>{
+ const ctx=vm.createContext({});vm.runInContext(await bundle(),ctx);
+ const E=vm.runInContext('HazeEngine',ctx),now=Date.UTC(2026,11,16,15,2);
+ E.demo(JSON.stringify({zone:tz,now}));
+ const b=JSON.parse(E.basalDays(JSON.stringify({now}))),by=Object.fromEntries(b.types.map(t=>[t.key,t]));
+ assert.ok(by.rhr.diff>10);assert.ok(by.sport.diff<0);
+ assert.ok(b.switches.some(s=>s.direction==='up'&&s.types.rhr>=2));assert.ok(b.today);
+});
