@@ -90,6 +90,18 @@ struct Dots: View {
     }
 }
 
+// Alter des letzten Messwerts, „vor 2:14“, zählt von selbst hoch (Systemuhr), ohne dass Haze neu zeichnen muss.
+struct Age: View {
+    let time: Date
+    var body: some View {
+        HStack(spacing: 3) {
+            Text("vor")
+            Text(timerInterval: time...time.addingTimeInterval(24 * 3600), countsDown: false).monospacedDigit()
+        }
+        .lineLimit(1)
+    }
+}
+
 struct LiveCard: View {
     let s: HazeLive.ContentState
     var stale = false
@@ -101,7 +113,7 @@ struct LiveCard: View {
                 HStack {
                     value(32)
                     Spacer(minLength: 8)
-                    VStack(alignment: .trailing, spacing: 3) { brand; info }
+                    VStack(alignment: .trailing, spacing: 3) { brandAge; info }
                 }
             case .mittel:
                 VStack(alignment: .leading, spacing: 8) {
@@ -118,7 +130,7 @@ struct LiveCard: View {
                     HStack(alignment: .top) {
                         value(40)
                         Spacer(minLength: 8)
-                        VStack(alignment: .trailing, spacing: 3) { brand; label; info }
+                        VStack(alignment: .trailing, spacing: 3) { brandAge; label; info }
                     }
                     chart(s.long, lin: 50...250, r: 2.2).frame(height: 74)
                 }
@@ -130,6 +142,13 @@ struct LiveCard: View {
 
     private var brand: some View {
         (Text("haze").foregroundStyle(Tone.ink) + Text(".").foregroundStyle(Tone.range)).font(.system(size: 15, weight: .heavy)).kerning(-0.5)
+    }
+
+    private var brandAge: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            brand
+            Age(time: s.time).font(.system(size: 10, design: .monospaced)).foregroundStyle(stale ? Tone.high : Tone.ink3)
+        }
     }
 
     @ViewBuilder private var label: some View {
@@ -149,7 +168,7 @@ struct LiveCard: View {
     }
 
     private var head: some View {
-        HStack(alignment: .firstTextBaseline) { brand; Spacer(); label }
+        HStack(alignment: .firstTextBaseline) { brandAge; Spacer(); label }
     }
 
     private func value(_ fs: CGFloat) -> some View {
@@ -239,6 +258,7 @@ struct LiveSmall: View {
                     .strikethrough(stale).opacity(stale ? 0.45 : 1)
                 Text(s.arrow ?? "").font(.system(size: 18, weight: .semibold))
                 Text(stale ? "veraltet" : (s.delta ?? "")).font(.system(size: 13, design: .monospaced)).foregroundStyle(stale ? Tone.high : Tone.ink2)
+                Age(time: s.time).font(.system(size: 11, design: .monospaced)).foregroundStyle(stale ? Tone.high : Tone.ink3)
                 Spacer(minLength: 0)
                 if let iob = s.iob {
                     HStack(spacing: 3) { FolioIcon(icon: .drop, size: 10, color: Tone.ink3); Text("\(num(iob)) E") }

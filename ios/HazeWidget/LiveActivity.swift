@@ -39,7 +39,8 @@ struct LiveStandBy: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text("haze\(Text(".").foregroundStyle(Tone.range))").foregroundStyle(Tone.ink).font(.system(size: 22, weight: .heavy)).kerning(-0.8)
                     Spacer()
-                    Text("3 H · \(s.time.formatted(date: .omitted, time: .shortened))").font(.system(size: 11, design: .monospaced)).tracking(1.6).foregroundStyle(Tone.ink3)
+                    HStack(spacing: 4) { Text("3 H ·"); Age(time: s.time) }.font(.system(size: 13, design: .monospaced)).tracking(1.2)
+                        .foregroundStyle(stale ? Tone.high : Tone.ink3)
                 }
                 Spacer(minLength: 4)
                 HStack(alignment: .center, spacing: 10) {
@@ -81,7 +82,7 @@ struct LiveStandBy: View {
                         .strikethrough(stale).minimumScaleFactor(0.5).lineLimit(1)
                     Text(s.arrow ?? "").font(.system(size: 52, weight: .semibold))
                 }
-                Text("3 h").font(.system(size: 15, design: .monospaced)).opacity(0.6).padding(.leading, 6)
+                Age(time: s.time).font(.system(size: 17, design: .monospaced)).opacity(0.6).padding(.leading, 6)
             }
             .foregroundStyle(Self.night)
             Dots(values: s.long, r: 6, fog: false, lin: 50...220, outline: .black, mono: Self.night)
@@ -108,11 +109,14 @@ struct HazeLiveWidget: Widget {
             let s = context.state
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    HStack(spacing: 4) {
-                        Text("\(Int(s.value))").font(.system(size: 34, weight: .bold)).monospacedDigit()
-                        Text(s.arrow ?? "").font(.system(size: 16, weight: .semibold))
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack(spacing: 4) {
+                            Text("\(Int(s.value))").font(.system(size: 34, weight: .bold)).monospacedDigit()
+                            Text(s.arrow ?? "").font(.system(size: 16, weight: .semibold))
+                        }
+                        .foregroundStyle(Tone.of(s.value)).opacity(context.isStale ? 0.45 : 1)
+                        Age(time: s.time).font(.system(size: 11, design: .monospaced)).foregroundStyle(context.isStale ? Tone.high : Tone.ink3)
                     }
-                    .foregroundStyle(Tone.of(s.value)).opacity(context.isStale ? 0.45 : 1)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     IslandRight(s: s).font(.system(size: 15, weight: .semibold))

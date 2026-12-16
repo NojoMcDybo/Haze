@@ -235,6 +235,8 @@ struct StandByView: View {
                         if !dark { Text("\(entry.hours) h").font(.system(size: 11, design: .monospaced)).foregroundStyle(Tone.ink3) }
                     }
                     .foregroundStyle(dark ? Self.night : Tone.of(s.value))
+                    Age(time: s.time).font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(dark ? Self.night.opacity(0.7) : stale ? Tone.high : Tone.ink3)
                     if dark {
                         Dots(values: vals, r: entry.hours <= 3 ? 4 : 3.4, fog: false, lin: 50...220, outline: .black, mono: Self.night)
                     } else {

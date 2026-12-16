@@ -91,7 +91,7 @@ struct HazeWidgetView: View {
                 Text("\(Int(v))").font(.system(size: 44, weight: .semibold, design: .rounded)).foregroundStyle(color(v))
                 Text(entry.arrow ?? "").font(.title2)
             }
-            Text(t, style: .relative).font(.caption).foregroundStyle(.secondary)
+            Age(time: t).font(.caption.monospacedDigit()).foregroundStyle(entry.stale ? .orange : .secondary)
             if let p = entry.matches ? entry.snapshot?.ahead(30) : nil, let lo = p.lo, let hi = p.hi {
                 Text("30 min: \(Int(lo))–\(Int(hi))").font(.caption)
             }
@@ -164,7 +164,7 @@ struct RoundField: View {
                 Text(privat ? "●" : "\(Int(value))").font(.system(size: 23, weight: .bold)).kerning(-0.5).monospacedDigit()
                     .strikethrough(entry.stale).opacity(entry.stale ? 0.45 : 1)
                 Group {
-                    if entry.stale { Text(time, style: .relative) }
+                    if entry.stale { Age(time: time) }
                     else { Text(privat ? (entry.arrow ?? "") : [entry.arrow, entry.change].compactMap { $0 }.joined(separator: " ")) }
                 }
                 .font(.system(size: 11, weight: .semibold)).opacity(0.75).lineLimit(1).minimumScaleFactor(0.6)
@@ -195,7 +195,7 @@ struct RectField: View {
             }
             Spacer(minLength: 0)
             VStack(alignment: .trailing, spacing: 6) {
-                HStack(spacing: 4) { FolioIcon(icon: .timer, size: 13, color: .white); Text(time, style: .relative).lineLimit(1).minimumScaleFactor(0.5) }
+                HStack(spacing: 4) { FolioIcon(icon: .timer, size: 13, color: .white); Text(timerInterval: time...time.addingTimeInterval(24 * 3600), countsDown: false).lineLimit(1).minimumScaleFactor(0.5) }
                     .foregroundStyle(entry.stale ? Color(red: 0.929, green: 0.737, blue: 0.337) : .white)
                 if let iob = entry.matches ? entry.snapshot?.iob : nil {
                     HStack(spacing: 4) { FolioIcon(icon: .drop, size: 12, color: .white); Text(iob.formatted(.number.precision(.fractionLength(1)))) }

@@ -632,14 +632,22 @@ struct Say: View {
 }
 
 // Inhalt eines Blatts: passt er, ohne Scrollen; sonst scrollbar.
+// Scrollt der Inhalt, bekommt die Ziehgeste am Blatt die Bewegung nicht (die Scrollansicht nimmt sie): dann schließt das Blatt,
+// wenn man oben weiter als 70 pt nach unten zieht und loslässt.
 struct Fitting<Content: View>: View {
     @Environment(UI.self) private var ui
     @ViewBuilder var content: Content
+    @State private var pull: CGFloat = 0
     var body: some View {
         ViewThatFits(in: .vertical) {
             content
             ScrollView { content }.scrollIndicators(.hidden)
-                .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top <= 1 } action: { _, top in ui.panelAtTop = top }
+                .onScrollGeometryChange(for: CGFloat.self) { -($0.contentOffset.y + $0.contentInsets.top) } action: { _, p in
+                    pull = p
+                    ui.panelAtTop = p >= -1
+                }
+                .onScrollPhaseChange { old, _ in if old == .interacting, pull > 70 { ui.close() } }
+                .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.5), trigger: pull > 70) { _, over in over }
         }
     }
 }
