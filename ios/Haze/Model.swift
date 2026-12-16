@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 import WidgetKit
 
 // Zustand der App: Health wird selten neu gelesen (teuer), Dexcom Share und Tandem alle 5 Minuten.
@@ -49,6 +50,7 @@ final class Model {
     @ObservationIgnored private var healthRead: Date?
     @ObservationIgnored private var shareData: Any = []
     @ObservationIgnored private var outlookAt: Date?
+    @ObservationIgnored private var refreshedAt: Date?
     @ObservationIgnored private var widgetValueAt: Double?
     @ObservationIgnored private let tandem = TandemClient()
     // Pumpenereignisse nach (sequenceGroup, sequenceNumber): einmal alles, danach nur die letzten 2 Tage nachladen.
@@ -60,10 +62,10 @@ final class Model {
     private let healthDays = 98
 
     func start() async {
-        if simulate { heart.simulate() }
+        if simulate { heart.simulate() } else if HeartRate.wanted { heart.start() }
         // Einträge aus v0.1 liegen noch außerhalb der App Group: einmal neu speichern, dann sieht sie auch das Widget.
         if let c = credentials { try? Keychain.share.save(c) }
-        heart.onSample = { [weak self] in Task { await self?.updateOutlook() } }
+        heart.onSample = { [weak self] in Task { await self?.updateOutlook(); await self?.liveTick() } }
         if Health.available { try? await Health.authorize() }
         await refresh(health: true)
         while !Task.isCancelled {
@@ -72,7 +74,17 @@ final class Model {
         }
     }
 
+    // Jede Pulsmessung weckt die App, auch gesperrt: dann höchstens alle 5 min Dexcom Share lesen und neu rechnen.
+    func liveTick() async {
+        guard !simulate, !loading, credentials != nil else { return }
+        if let refreshedAt, Date.now.timeIntervalSince(refreshedAt) < 300 { return }
+        let task = UIApplication.shared.beginBackgroundTask(withName: "haze.live")
+        await refresh(health: false)
+        UIApplication.shared.endBackgroundTask(task)
+    }
+
     func refresh(health readHealth: Bool) async {
+        refreshedAt = .now
         loading = true
         defer { loading = false }
         do {
@@ -100,7 +112,10 @@ final class Model {
             await apply(try await engine.load(health: health, share: shareData, tandem: Array(tandemEvents.values), garmin: garminInput()))
             if readHealth { resetAnalyses() }
             error = nil
-            Task { if await syncGarmin() { await refresh(health: false); resetAnalyses() } }
+            // Garmin läuft über ein Web-Fenster: nur im Vordergrund.
+            if UIApplication.shared.applicationState == .active {
+                Task { if await syncGarmin() { await refresh(health: false); resetAnalyses() } }
+            }
         } catch {
             self.error = error.localizedDescription
         }

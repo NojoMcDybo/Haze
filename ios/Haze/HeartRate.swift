@@ -2,7 +2,9 @@ import CoreBluetooth
 import Observation
 
 // Live-Puls über den Bluetooth-Herzfrequenzdienst (0x180D, Messung 0x2A37), wie Brustgurte und Garmin-Uhren ihn senden.
-// Am Forerunner: Einstellungen › Sensoren und Zubehör › Herzfrequenz übertragen. Läuft nur, solange die App offen ist.
+// Am Forerunner: Einstellungen › Sensoren und Zubehör › Herzfrequenz übertragen. Mit dem Hintergrundmodus bluetooth-central
+// weckt jede Pulsmessung die App auch bei gesperrtem iPhone; iOS stellt die Verbindung nach einem Neustart der App wieder her
+// (Wiederherstellungskennung), und eine offene Verbindungsanfrage zur bekannten Uhr läuft ohne Zeitlimit weiter.
 @MainActor @Observable
 final class HeartRate: NSObject {
     enum State: Equatable { case off, searching, connected(String), unavailable(String) }
@@ -14,10 +16,16 @@ final class HeartRate: NSObject {
     @ObservationIgnored private var peripheral: CBPeripheral?
     @ObservationIgnored private var simulation: Task<Void, Never>?
     private static let service = CBUUID(string: "180D"), measurement = CBUUID(string: "2A37")
+    private static let restoreID = "de.nojo.haze.heart", knownKey = "heartPeripheral", autoKey = "heartAuto"
+    // War der Puls beim letzten Mal verbunden, startet die App ihn von selbst wieder (auch beim Wecken durch iOS).
+    static var wanted: Bool { UserDefaults.standard.bool(forKey: autoKey) }
 
     func start() {
         state = .searching
-        if central == nil { central = CBCentralManager(delegate: self, queue: .main) } else { scan() }
+        UserDefaults.standard.set(true, forKey: Self.autoKey)
+        if central == nil {
+            central = CBCentralManager(delegate: self, queue: .main, options: [CBCentralManagerOptionRestoreIdentifierKey: Self.restoreID])
+        } else { scan() }
     }
 
     // Entwicklermodus: Puls um 140 wie bei einem zügigen Lauf, die letzten 10 min schon vorhanden.
@@ -34,6 +42,7 @@ final class HeartRate: NSObject {
     }
 
     func stop() {
+        UserDefaults.standard.set(false, forKey: Self.autoKey)
         simulation?.cancel()
         simulation = nil
         central?.stopScan()
@@ -55,6 +64,8 @@ final class HeartRate: NSObject {
     private func scan() {
         guard let central, central.state == .poweredOn, peripheral == nil else { return }
         if let known = central.retrieveConnectedPeripherals(withServices: [Self.service]).first { connect(known); return }
+        if let id = UserDefaults.standard.string(forKey: Self.knownKey).flatMap(UUID.init(uuidString:)),
+           let known = central.retrievePeripherals(withIdentifiers: [id]).first { connect(known); return }
         central.scanForPeripherals(withServices: [Self.service])
     }
 
@@ -94,6 +105,16 @@ extension HeartRate: CBCentralManagerDelegate, CBPeripheralDelegate {
         }
     }
 
+    // iOS hat die App für Bluetooth neu gestartet: die Uhr kommt mit, Messungen laufen weiter.
+    nonisolated func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
+        MainActor.assumeIsolated {
+            guard let p = (dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral])?.first else { return }
+            peripheral = p
+            p.delegate = self
+            if state == .off { state = .searching }
+        }
+    }
+
     nonisolated func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi: NSNumber) {
         MainActor.assumeIsolated { if self.peripheral == nil { connect(peripheral) } }
     }
@@ -101,6 +122,7 @@ extension HeartRate: CBCentralManagerDelegate, CBPeripheralDelegate {
     nonisolated func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         MainActor.assumeIsolated {
             state = .connected(peripheral.name ?? "Pulssender")
+            UserDefaults.standard.set(peripheral.identifier.uuidString, forKey: Self.knownKey)
             peripheral.discoverServices([Self.service])
         }
     }
@@ -110,7 +132,13 @@ extension HeartRate: CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     nonisolated func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
-        MainActor.assumeIsolated { self.peripheral = nil; bpm = nil; if state != .off { state = .searching; scan() } }
+        // Uhr außer Reichweite oder Übertragen beendet: Verbindungsanfrage bleibt offen und greift, sobald sie wieder sendet.
+        MainActor.assumeIsolated {
+            bpm = nil
+            guard state != .off else { self.peripheral = nil; return }
+            state = .searching
+            central.connect(peripheral)
+        }
     }
 
     nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {

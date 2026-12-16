@@ -8,7 +8,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.3.0"
+    MARKETING_VERSION: "0.4.0"
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1"
 targets:
@@ -43,6 +43,8 @@ targets:
         NSHealthShareUsageDescription: Haze liest Glukose, Puls, Ruhepuls, Schritte, Schlaf und Trainings für Verlauf und Auswertung. Die Daten bleiben auf diesem iPhone.
         # Pflicht wegen der HealthKit-Berechtigung, auch wenn nie geschrieben wird (sonst lehnt der Upload ab)
         NSHealthUpdateUsageDescription: Haze schreibt nichts in Health.
+        # Puls der Uhr weckt die App im Hintergrund (HeartRate.swift), dann liest sie Dexcom Share (höchstens alle 5 min).
+        UIBackgroundModes: [bluetooth-central]
         UILaunchScreen: {}
         # nur Hochformat; ohne das warnt Xcode wegen fehlender Ausrichtungen
         UIRequiresFullScreen: true

@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Haze iPhone – Vorschau Widgets und Live-Aktivitäten (Runde 6)</title>
+<style>
+/* Runde 2: nur Daten, keine Ratschläge; Punkte-Kurve wie in der App; Symbole im Nojo-Folio-Stil (24er Raster, Strich 1,6).
+   Farben wie docs/design/iphone-vorschau-4.html (Branch claude/ios-karten). Alle Werte simuliert. */
+:root{--paper:#1c1c1e;--card:#242426;--sink:#2c2c2e;--ink:#f5f5f7;--ink2:#a1a1a6;--ink3:#7c7c82;--hair:rgba(255,255,255,.12);
+ --low:#ff7971;--high:#edbc56;--range:#75b8ff;--battery:#9085e9;--stress:#d95926;--deep:#199e70;--light:#3987e5;--rem:#d55181;--awake:#c98500;
+ --train:#5fd39a;--sick:#e58ad0;--ket:#c7a6ff;
+ --mono:ui-monospace,"SF Mono","DM Mono","Cascadia Code",Menlo,monospace;
+ font-family:-apple-system,system-ui,"Segoe UI Variable Text","Segoe UI",sans-serif;color:var(--ink);background:#0b0b0c}
+*{box-sizing:border-box}body{margin:0}button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+.wrap{display:grid;grid-template-columns:minmax(330px,440px) 1fr;gap:36px;max-width:1220px;margin:0 auto;padding:24px 20px 60px;align-items:start}
+@media(max-width:900px){.wrap{grid-template-columns:1fr}.phoneCol{justify-self:center}}
+h1{font-size:24px;letter-spacing:-.5px;margin:0 0 6px}h2{font-size:17px;margin:22px 0 6px}p,li{color:var(--ink2);line-height:1.55;font-size:14.5px}
+ul{padding-left:18px;margin:6px 0}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 4px}.tabs button,.pick button{padding:8px 12px;border-radius:12px;background:var(--card);box-shadow:inset 0 0 0 1px var(--hair);font-size:13.5px}
+.tabs button[aria-pressed=true],.pick button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+.pick{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.pick .lbl{font-size:12px;color:var(--ink3);align-self:center;margin-right:4px;font-family:var(--mono);text-transform:uppercase;letter-spacing:.08em}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:13.5px;margin:10px 0;padding:12px 14px;background:var(--card);border-radius:14px}
+.facts b{color:var(--ink3);font-weight:500;font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.08em;padding-top:2px}
+.facts span{color:var(--ink)}
+.tag{display:inline-block;font-size:11px;padding:2px 7px;border-radius:7px;background:var(--sink);color:var(--ink2);margin-left:4px;font-family:var(--mono)}
+.phoneCol{position:sticky;top:16px}
+.phone{width:393px;height:852px;border-radius:55px;position:relative;overflow:hidden;box-shadow:0 0 0 10px #000,0 0 0 11px #333,0 30px 80px rgba(0,0,0,.5);background:#000}
+.phone.land{width:852px;height:393px}
+@media(max-width:470px){.phone{transform:scale(.84);transform-origin:top center;margin-bottom:-136px}}
+.phoneCol.wide .phone{transform:scale(.5);transform-origin:top left;margin-bottom:-196px;margin-right:-426px}
+.wall{position:absolute;inset:0;background:linear-gradient(180deg,#1d2733 0%,#141a22 45%,#0d0f13 100%)}
+.wall:before,.wall:after{content:"";position:absolute;left:-10%;right:-10%;height:220px;border-radius:50%;background:#3d8ad6;filter:blur(40px);opacity:.28;top:300px}
+.wall:after{top:420px;height:120px;opacity:.38;filter:blur(18px)}
+.ic{display:inline-block;vertical-align:-.18em;flex:none}
+.island{position:absolute;top:11px;left:50%;transform:translateX(-50%);height:37px;min-width:126px;border-radius:20px;background:#000;z-index:50;display:flex;align-items:center;justify-content:space-between;padding:0 14px;gap:12px;font-weight:700;font-size:14px;font-variant-numeric:tabular-nums}
+.island.exp{top:9px;width:375px;height:auto;border-radius:44px;padding:16px 20px 18px;display:block}
+.stat{position:absolute;top:18px;left:36px;right:30px;display:flex;justify-content:space-between;font-size:15px;font-weight:600;z-index:40}
+.lock{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;padding-top:64px;color:#fff}
+.inline{font-size:16px;font-weight:600;opacity:.85;display:flex;gap:6px;align-items:center}
+.clock{font-size:104px;font-weight:700;letter-spacing:-3px;line-height:1;margin:2px 0 8px;opacity:.95}
+.acc{display:flex;gap:10px;justify-content:center;min-height:72px}
+.circ{width:72px;height:72px;border-radius:50%;background:rgba(255,255,255,.13);backdrop-filter:blur(10px);display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative;font-variant-numeric:tabular-nums}
+.circ .v{font-size:22px;font-weight:700;letter-spacing:-.5px;line-height:1}.circ .u{font-size:11px;opacity:.75;margin-top:3px}
+.rect{width:158px;height:72px;border-radius:16px;background:rgba(255,255,255,.13);backdrop-filter:blur(10px);padding:9px 11px;display:flex;flex-direction:column;justify-content:space-between;font-variant-numeric:tabular-nums}
+.rect .l1{display:flex;align-items:baseline;gap:6px;font-weight:700}.rect .l1 .v{font-size:28px;letter-spacing:-.6px;line-height:1}.rect .l2{font-size:12px;opacity:.8;display:flex;justify-content:space-between}
+.stale .v{opacity:.45;text-decoration:line-through;text-decoration-thickness:2px}
+.bottom{position:absolute;left:12px;right:12px;bottom:108px;display:flex;flex-direction:column;gap:8px}
+.la{background:rgba(28,28,30,.84);backdrop-filter:blur(24px);border-radius:24px;padding:14px 16px;color:#fff}
+.note{background:rgba(40,40,44,.75);backdrop-filter:blur(24px);border-radius:22px;padding:11px 14px;color:#fff;font-size:14px;line-height:1.35}
+.note .hd{display:flex;align-items:center;gap:8px;font-size:12.5px;opacity:.7;margin-bottom:3px}
+.appi{width:20px;height:20px;border-radius:5px;background:linear-gradient(#2a2a2f,#121214);display:inline-flex;align-items:center;justify-content:center;font-size:11px;color:#f5f5f7;font-weight:800;letter-spacing:-.5px}
+.appi:after{content:"";width:3px;height:3px;border-radius:2px;background:#75b8ff;margin:6px 0 0 1px}
+.qa{position:absolute;bottom:38px;left:46px;right:46px;display:flex;justify-content:space-between}.qa span{width:50px;height:50px;border-radius:50%;background:rgba(255,255,255,.14);display:flex;align-items:center;justify-content:center}
+.home{position:absolute;bottom:8px;left:50%;width:140px;height:5px;margin-left:-70px;border-radius:3px;background:#fff;opacity:.85}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.big{font-size:44px;font-weight:800;letter-spacing:-1.5px;line-height:1;font-variant-numeric:tabular-nums}
+.mid{font-size:22px;font-weight:800;letter-spacing:-.6px;font-variant-numeric:tabular-nums}
+.sm{font-size:12px;color:#a1a1a6}.xs{font-size:10.5px;color:#a1a1a6;font-family:var(--mono);letter-spacing:.06em;text-transform:uppercase;display:flex;align-items:center;gap:5px}
+.pill{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;padding:4px 9px;border-radius:10px;background:rgba(255,255,255,.1)}
+.pill.on{background:rgba(95,211,154,.18);color:var(--train)}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}.grid3>div{background:rgba(255,255,255,.07);border-radius:12px;padding:7px 9px}
+.grid3 .mid{font-size:19px}
+.hs{position:absolute;inset:0;padding:64px 22px 0}
+.hs .apps{display:grid;grid-template-columns:repeat(4,1fr);gap:22px 0;justify-items:center;margin-top:18px}
+.hs .app{width:62px;height:62px;border-radius:15px;background:rgba(255,255,255,.12)}
+.w{background:rgba(28,28,30,.88);backdrop-filter:blur(24px);border-radius:24px;padding:14px;color:#fff}
+.w.m{width:349px;height:164px}.w.l{width:349px;height:366px}
+.hs .dock{position:absolute;bottom:20px;left:14px;right:14px;height:92px;border-radius:32px;background:rgba(255,255,255,.14);display:flex;justify-content:space-around;align-items:center}
+.hs .dock span{width:62px;height:62px;border-radius:15px;background:rgba(255,255,255,.14)}
+.sb{position:absolute;inset:0;background:#000;display:flex;gap:18px;padding:26px 30px}
+.sb .p{flex:1;border-radius:30px;background:#111;padding:22px 24px;display:flex;flex-direction:column}
+.night .sb{filter:sepia(1) saturate(6) hue-rotate(-50deg) brightness(.62)}
+.cc{position:absolute;inset:0;background:rgba(0,0,0,.55);backdrop-filter:blur(30px);padding:70px 26px}
+.cc .g{display:grid;grid-template-columns:repeat(4,72px);gap:16px;justify-content:center}
+.cc .t{width:72px;height:72px;border-radius:22px;background:rgba(255,255,255,.14);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:#fff}
+.cc .t small{font-size:9px;opacity:.85;text-align:center;line-height:1.1}
+.cc .t.hz{background:rgba(245,245,247,.92);color:#1c1c1e}.cc .t.hz.on{background:#75b8ff;color:#0b1a2a}
+.cc .wide2{grid-column:span 2;width:auto;flex-direction:row;justify-content:flex-start;padding:0 14px;gap:10px;text-align:left}
+.ab{position:absolute;left:-7px;top:150px;width:6px;height:36px;border-radius:3px;background:#75b8ff;box-shadow:0 0 14px #75b8ff;z-index:60}
+.qs{position:absolute;inset:0;background:#1c1c1e;padding:62px 18px 0;color:#f5f5f7}
+.qs .ttl{font-size:19px;font-weight:800;letter-spacing:-.035em;display:flex;justify-content:space-between;align-items:center}
+.qs .now{display:flex;align-items:baseline;gap:10px;margin:18px 4px 16px}.qs .now .big{font-size:60px;color:var(--range)}
+.qs .tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.qs .tile{background:#242426;border-radius:22px;padding:16px;min-height:132px;display:flex;flex-direction:column;justify-content:space-between}
+.qs .tile b{font-size:17px;letter-spacing:-.3px}.qs .tile small{font-size:12px;color:#a1a1a6}
+.qs .tile .ico{width:42px;height:42px;border-radius:14px;background:#2c2c2e;display:flex;align-items:center;justify-content:center}
+.qs .tile.on{box-shadow:inset 0 0 0 1.5px #5fd39a}.qs .tile.on .ico{background:rgba(95,211,154,.18);color:#5fd39a}
+.qs .seg{display:flex;gap:6px;margin-top:8px}.qs .seg span{font-size:11.5px;padding:4px 8px;border-radius:8px;background:#2c2c2e;color:#a1a1a6}.qs .seg span.on{background:#f5f5f7;color:#1c1c1e}
+.qs .hint{font-size:12px;color:#7c7c82;text-align:center;margin-top:16px}
+/* Runde 6: Einstellungsseiten, Siri, Vorlesen */
+.set{position:absolute;inset:0;background:#000;padding:56px 16px 0;color:#f5f5f7;overflow:hidden}
+.set.in{animation:slin .32s cubic-bezier(.2,.8,.2,1)}.set.back{animation:slback .32s cubic-bezier(.2,.8,.2,1)}
+@keyframes slin{from{transform:translateX(100%)}to{transform:none}}@keyframes slback{from{transform:translateX(-30%);opacity:.4}to{transform:none;opacity:1}}
+@keyframes pop{from{transform:scale(.96);opacity:.4}to{transform:none;opacity:1}}
+.set .nav{display:flex;align-items:center;gap:2px;color:#75b8ff;font-size:16px;cursor:pointer;height:30px;width:max-content}
+.set h3{font-size:30px;font-weight:800;letter-spacing:-.6px;margin:4px 2px 12px;display:flex;align-items:center;gap:10px}
+.grp{background:#1c1c1e;border-radius:14px;overflow:hidden}
+.ln{display:flex;align-items:center;gap:11px;padding:9px 14px;min-height:50px;box-shadow:inset 0 -.5px 0 rgba(255,255,255,.12);background:#1c1c1e;font-size:15.5px;cursor:pointer;user-select:none}
+.ln:last-child{box-shadow:none}
+.cap0{font-size:12px;color:#8e8e93;margin:0 16px 6px;letter-spacing:.02em}
+.cap{font-size:12.5px;color:#8e8e93;margin:7px 16px 16px;line-height:1.35}
+.tg{width:51px;height:31px;border-radius:16px;background:#39393d;position:relative;flex:none;transition:background .25s;cursor:pointer}
+.tg:after{content:"";position:absolute;left:2px;top:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 2px 4px rgba(0,0,0,.3);transition:transform .25s cubic-bezier(.3,1.4,.5,1)}
+.tg.on{background:#34c759}.tg.on:after{transform:translateX(20px)}
+.seg3{display:flex;flex-wrap:wrap;gap:4px;background:#1c1c1e;border-radius:12px;padding:3px}
+.seg3 span{flex:1 0 auto;text-align:center;padding:8px 10px;border-radius:9px;font-size:13.5px;color:#d1d1d6;cursor:pointer;transition:background .2s}
+.seg3 span.on{background:#636366;color:#fff;font-weight:600}
+.live{font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:#34c759;margin-left:8px;padding:2px 6px;border-radius:6px;background:rgba(52,199,89,.15);vertical-align:2px}
+.pv{position:relative;height:262px;border-radius:26px;overflow:hidden;background:linear-gradient(180deg,#1d2733,#0d0f13);padding:12px;display:flex;flex-direction:column;justify-content:flex-end;margin-bottom:16px}
+.isl{position:absolute;top:10px;left:50%;transform:translateX(-50%);height:34px;min-width:170px;border-radius:18px;background:#000;display:flex;align-items:center;justify-content:space-between;gap:52px;padding:0 13px;font-weight:700;font-size:14px;font-variant-numeric:tabular-nums}
+.hap{position:absolute;bottom:22px;left:50%;transform:translateX(-50%);font:600 11px var(--mono);padding:5px 10px;border-radius:9px;background:rgba(255,255,255,.16);opacity:0;z-index:70;white-space:nowrap}
+.hap.go{animation:hp .8s}@keyframes hp{0%{opacity:0;transform:translateX(-50%) scale(.9)}15%{opacity:1;transform:translateX(-50%) scale(1)}100%{opacity:0}}
+.say{position:absolute;top:236px;left:24px;right:24px;z-index:45;display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:24px;background:rgba(22,22,24,.82);backdrop-filter:blur(20px)}
+.sayi{width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.14);display:flex;align-items:center;justify-content:center;flex:none}
+.wave{margin-left:auto;display:flex;gap:3px;align-items:center;height:22px}.wave i{width:3.5px;border-radius:2px;background:#75b8ff;animation:wv .9s ease-in-out infinite}
+.wave i:nth-child(2){animation-delay:.15s}.wave i:nth-child(3){animation-delay:.3s}.wave i:nth-child(4){animation-delay:.45s}
+@keyframes wv{0%,100%{height:5px}50%{height:20px}}
+.siri{position:absolute;inset:0;border-radius:55px;box-shadow:inset 0 0 26px 5px rgba(140,110,255,.6),inset 0 -14px 30px -6px rgba(255,110,196,.55);z-index:47;pointer-events:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="phoneCol" id="col"><div class="phone" id="phone"></div></div>
+  <div>
+    <h1>Widgets und Live-Aktivitäten · Runde 6</h1>
+    <p>Runde 6: Siri liest die Werte vor, CarPlay zeigt sie an, und unter „Einstellungen“ legst du fest, welche Live-Aktivität Vorrang hat. Die Einstellungsseite lässt sich bedienen. Alle Werte sind simuliert.</p>
+    <div class="tabs" id="tabs"></div>
+    <div class="pick" id="opts"></div>
+    <div id="text"></div>
+  </div>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+/* Symbole: vorhandene aus src/nojo/nojo-icons.json (drop, heart, moon, volume, timer, stop), neue im selben Folio-Stil
+   (24er Raster, Strich 1,6, runde Enden) – kämen nach Freigabe in nojo-design/assets/icons.mjs. */
+const ICONS={
+ drop:['glyph','<path d="M12 2.6c3.7 4.5 6.6 8.3 6.6 11.7a6.6 6.6 0 0 1-13.2 0c0-3.4 2.9-7.2 6.6-11.7z"/>'],
+ heart:['glyph','<path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.8 4.5c2.1 0 3.6 1.1 5.2 3 1.6-1.9 3.1-3 5.2-3 3.8 0 5.9 3.9 4.4 7.3C19.5 16.4 12 21 12 21z"/>'],
+ moon:['line','<path d="M19 14.5A7.5 7.5 0 0 1 9.5 5 7.5 7.5 0 1 0 19 14.5z"/>'],
+ volume:['line','<path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path d="M15.5 9.5a3.5 3.5 0 0 1 0 5"/><path d="M18 7a7 7 0 0 1 0 10"/>'],
+ timer:['line','<circle cx="12" cy="13.5" r="7"/><path d="M12 10v3.5l2.2 1.4"/><path d="M10 3.5h4"/><path d="m18.3 6.7 1.2-1.2"/>'],
+ stop:['glyph','<rect x="6" y="6" width="12" height="12" rx="2"/>'],
+ // neu
+ head:['line','<path d="M4.5 15v-3a7.5 7.5 0 0 1 15 0v3"/><rect x="3.5" y="14" width="4" height="6.5" rx="1.6"/><rect x="16.5" y="14" width="4" height="6.5" rx="1.6"/>'],
+ grip:['line','<path d="M5 8.5h14M5 12h14M5 15.5h14"/>'],
+ chev:['line','<path d="m9.5 6 6 6-6 6"/>'],
+ back:['line','<path d="m14.5 5.5-6.5 6.5 6.5 6.5"/>'],
+ train:['line','<path d="M3.5 10v4M6.5 7.5v9M17.5 7.5v9M20.5 10v4M6.5 12h11"/>'],
+ move:['line','<circle cx="12" cy="4.8" r="1.8"/><path d="M5 9.5c2.5 1 4.6 1.4 7 1.4s4.5-.4 7-1.4"/><path d="M12 11v4.5l-3.5 5M12 15.5l3.5 5"/>'],
+ run:['line','<circle cx="14.5" cy="4.6" r="1.8"/><path d="M9 20.5l2.6-5.2 3.4 2.4v3"/><path d="M11.6 15.3 13 9.5l-3.5 1.2-2 3"/><path d="M13 9.5l2.2 3 3 .8"/>'],
+ sick:['line','<path d="M10 4.5a2 2 0 0 1 4 0v9.2a4 4 0 1 1-4 0z"/><path d="M12 10.5v5.5"/>'],
+ ketone:['line','<path d="M9.5 3.5h5"/><path d="M10.2 3.5v5.4L5.5 17.2a2.2 2.2 0 0 0 1.9 3.3h9.2a2.2 2.2 0 0 0 1.9-3.3l-4.7-8.3V3.5"/><path d="M7.6 14.5h8.8"/>'],
+ basal:['line','<path d="M3.5 17.5h4v-5h4.5v3h4V8.5h4.5"/>'],
+ hrv:['line','<path d="M3 12h3.2l2-5 3.2 10 2.4-7 1.6 2H21"/>'],
+ sleep:['line','<path d="M3.5 18.5v-9M3.5 14.5h17v4"/><path d="M20.5 14.5v-1.5a3 3 0 0 0-3-3h-6v4.5"/><circle cx="7.3" cy="11.8" r="1.6"/>'],
+ sun:['line','<circle cx="12" cy="12" r="3.6"/><path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2M6 6l1.4 1.4M16.6 16.6 18 18M6 18l1.4-1.4M16.6 7.4 18 6"/>'],
+ plus2:['line','<path d="M12 5v14"/><path d="M5 12h14"/>'],
+ bolt:['line','<path d="M13 3.5 6 13.5h5.5L10.5 20.5 18 10.5h-5.5z"/>'],
+};
+function ic(n,s=16,c='currentColor'){const [k,b]=ICONS[n];return k==='glyph'?`<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="${c}">${b}</svg>`
+ :`<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${b}</svg>`}
+const ARTS={Kraft:['train','Krafttraining'],Akrobatik:['move','Akrobatik'],Lauf:['run','Lauf']};
+
+const g3=[132,130,128,127,125,124,124,125,127,129,131,130,128,125,122,120,118,117,117,118,120,121,122,123,124,124,125,126,127,126,125,124,124,123,124,124,124];
+const gDrop=[148,146,144,141,137,133,128,123,118,113,109,105,102,99,97,95,94,93,93,94,95,97,99,101,103];
+const gSick=[168,172,178,183,190,196,201,205,208,211,214,216,219,221,222,224,225,226,226,227,229,231,232,233,234,234,235,236,238,239,240,241,240,239,238,236,233,230,228,226,224,222,220,218,216,214,212,210];
+// Nacht 23:00–07:00 im 5-min-Takt (96 Werte) und Schlafphasen je 5 min
+const night=[...Array(96)].map((_,i)=>Math.round(124-28*Math.exp(-(((i-48)/14)**2))+22/(1+Math.exp(-(i-82)/4))+Math.sin(i*.9)*2));
+const day=[...Array(288)].map((_,i)=>Math.round(130+38*Math.sin(i/288*Math.PI*4-1)+26*Math.exp(-(((i-150)/10)**2))-30*Math.exp(-(((i-60)/14)**2))+Math.sin(i*.7)*3)); // 24 h simuliert
+const stages=(()=>{const seq=[['w',3],['l',6],['d',9],['l',5],['r',4],['l',7],['d',7],['l',4],['r',6],['w',1],['l',8],['d',4],['l',6],['r',8],['l',6],['w',1],['r',6],['l',3],['w',2]];const a=[];for(const [s,n] of seq)for(let i=0;i<n;i++)a.push(s);return a.slice(0,96);})();
+const col=v=>v<70?'var(--low)':v>180?'var(--high)':'var(--range)';
+// Punkte-Kurve wie in der App (r 2.5, Farbe nach Bereich)
+/* Punkte wie der Graph in Nebel (NebelWidget.swift Graph) und der weißen Haze-Version: log. Skala 40–400,
+   Zielband schwach weiß, Linien bei 70 und 180, Punkte im Ziel weiß, sonst Farbe; rechts das Feld „Nebel“. */
+const tone=v=>v<70?'var(--low)':v>180?'var(--high)':'var(--ink)';
+let LIN=null; // [min,max] für lineare Skala (StandBy, Schlaf), sonst log. 40–400 wie Nebel
+const gy=(v,h,r=3)=>LIN?r+(h-2*r)*(1-(Math.min(Math.max(v,LIN[0]),LIN[1])-LIN[0])/(LIN[1]-LIN[0])):r+(h-2*r)*(1-Math.log(Math.min(Math.max(v,40),400)/40)/Math.log(10));
+// Ebenen: under → Zielband und Linien → mid (z. B. Schlafprofil) → Punkte
+function dots(vals,w,h,{r=2.5,fog=true,under='',mid='',lin=null,outline=false}={}){LIN=lin;
+  const n=vals.length, slot=(w-r)/(fog?n:n-1), x=i=>r+i*slot, now=x(n-1);
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="display:block;overflow:visible">${under}
+   <rect x="0" y="${gy(180,h)}" width="${now+3}" height="${gy(70,h)-gy(180,h)}" fill="rgba(245,245,247,.07)"/>
+   <line x1="0" x2="${w}" y1="${gy(70,h)}" y2="${gy(70,h)}" stroke="var(--low)" stroke-opacity=".9"/>
+   <line x1="0" x2="${w}" y1="${gy(180,h)}" y2="${gy(180,h)}" stroke="var(--high)" stroke-opacity=".78"/>
+   ${fog?`<line x1="${now}" x2="${now}" y1="0" y2="${h}" stroke="rgba(245,245,247,.22)" stroke-dasharray="2 3"/>`:''}${mid}
+   ${vals.map((v,i)=>`<circle cx="${x(i).toFixed(1)}" cy="${gy(v,h).toFixed(1)}" r="${r}" fill="${tone(v)}"${outline?' stroke="#1c1c1e" stroke-width="1.6"':''}/>`).join('')}</svg>`.replace(/^/,()=>{LIN=null;return ''});
+}
+// Rundes Feld: Inhalt mathematisch mittig (Gruppe aus Zahl und Zeile), weißer Ring = Zeit bis zum nächsten Wert (voll = 5 Min)
+function circField(main,sub,{p=null,stale=false,icon=''}={}){
+  const R=33.5,L=2*Math.PI*R;
+  const ring=p===null?'':`<circle cx="36" cy="36" r="${R}" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="3"/>
+   <circle cx="36" cy="36" r="${R}" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-dasharray="${(L*p).toFixed(1)} ${L.toFixed(1)}" transform="rotate(-90 36 36)"/>`;
+  const top=icon?20:29.5, mainY=icon?37.5:29.5;
+  return `<div class="circ" style="background:rgba(255,255,255,.13)"><svg width="72" height="72" viewBox="0 0 72 72" style="position:absolute;inset:0">${ring}
+   ${icon?`<g transform="translate(29.5 ${top-7.5}) scale(.54)" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">${ICONS[icon][1]}</g>`:''}
+   <text x="36" y="${mainY}" text-anchor="middle" dominant-baseline="central" fill="#fff" font-size="${icon?17:23}" font-weight="700" letter-spacing="-.5" ${stale?'opacity=".45" text-decoration="line-through"':''}>${main}</text>
+   <text x="36" y="${icon?53:48}" text-anchor="middle" dominant-baseline="central" fill="#fff" fill-opacity=".75" font-size="11" font-weight="600">${sub}</text></svg></div>`;
+}
+function hypno(w,h){const lv={w:0,r:1,l:2,d:3},c={w:'var(--awake)',r:'var(--rem)',l:'var(--light)',d:'var(--deep)'},bw=w/stages.length,rh=h/4;
+  return `<svg width="${w}" height="${h}" style="display:block">${stages.map((s,i)=>`<rect x="${(i*bw).toFixed(1)}" y="${lv[s]*rh}" width="${(bw+.4).toFixed(1)}" height="${rh-2}" rx="1.5" fill="${c[s]}"/>`).join('')}</svg>`}
+// Schlafprofil nach Apple Health: vier Reihen, Blöcke je Phase, farbige Übergänge; Farben an Haze angepasst
+function hypnoApple(W,H,{labels=false,dim=false}={}){
+  const C={w:'#ff6b57',r:'#5ed4ff',l:'#1a8cff',d:'#7d6cf0'},row={w:0,r:1,l:2,d:3},N={w:'Wach',r:'REM',l:'Kern',d:'Tief'};
+  const rh=H/4,bw=W/stages.length,bh=Math.max(8,rh*.46),cy=s=>row[s]*rh+rh/2,runs=[];
+  stages.forEach((s,i)=>{const r=runs[runs.length-1];if(r&&r.s===s)r.n++;else runs.push({s,i,n:1})});
+  let defs='',links='',blocks='';
+  runs.forEach((r,k)=>{const x=r.i*bw,w=r.n*bw;
+    blocks+=`<rect x="${(x+.8).toFixed(1)}" y="${(cy(r.s)-bh/2).toFixed(1)}" width="${Math.max(3,w-1.6).toFixed(1)}" height="${bh.toFixed(1)}" rx="${Math.min(bh/2.6,w/2).toFixed(1)}" fill="${C[r.s]}"/>`;
+    const nx=runs[k+1];if(!nx)return;const id='hg'+k+(dim?'d':''),xe=(x+w).toFixed(1);
+    defs+=`<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="${cy(r.s)}" x2="0" y2="${cy(nx.s)}"><stop offset="0" stop-color="${C[r.s]}"/><stop offset="1" stop-color="${C[nx.s]}"/></linearGradient>`;
+    links+=`<line x1="${xe}" x2="${xe}" y1="${cy(r.s)}" y2="${cy(nx.s)}" stroke="url(#${id})" stroke-width="2" stroke-opacity=".75"/>`;});
+  const grid=[1,2,3].map(i=>`<line x1="0" x2="${W}" y1="${i*rh}" y2="${i*rh}" stroke="rgba(255,255,255,.1)"/>`).join('');
+  const lab=labels?Object.entries(row).map(([s,i])=>`<text x="2" y="${i*rh+11}" font-size="9" fill="#7c7c82" font-family="ui-monospace,monospace" letter-spacing=".6">${N[s].toUpperCase()}</text>`).join(''):'';
+  return `<svg width="${W}" height="${H}" style="display:block;opacity:${dim?.85:1}"><defs>${defs}</defs>${grid}${lab}${links}${blocks}</svg>`;
+}
+const lockShell=({island='',inline='Di 16. Dez',acc='',bottom='',exp=false,extra=''}={})=>`<div class="wall"></div>
+ <div class="stat"><span></span><span>●●● ▮</span></div>
+ <div class="island ${exp?'exp':''}">${island}</div>
+ <div class="lock"><div class="inline">${inline}</div><div class="clock">9:41</div><div class="acc">${acc}</div></div>
+ <div class="bottom">${bottom}</div><div class="qa"><span>${ic('drop',20,'#fff')}</span><span>${ic('train',22,'#fff')}</span></div><div class="home"></div>${extra}`;
+const homeShell=(w,extra='')=>`<div class="wall"></div><div class="stat"><span>9:41</span><span>●●● ▮</span></div><div class="island"></div>
+ <div class="hs">${w}<div class="apps">${'<div class="app"></div>'.repeat(8)}</div><div class="dock"><span></span><span></span><span></span><span></span></div></div><div class="home"></div>${extra}`;
+const note=(title,body,when='jetzt')=>`<div class="note"><div class="hd"><span class="appi">h</span><span style="flex:1">HAZE</span><span>${when}</span></div><b>${title}</b><div>${body}</div></div>`;
+
+function fields(state,set){
+  if(set==='Erholung') return circField('+8 %','Basal',{icon:'basal'})+circField('41','HRV',{icon:'hrv'})+circField('61','Ruhe',{icon:'heart'});
+  const st=state==='veraltet', p={frisch:.4,'gleich neu':.94,veraltet:null,privat:.4}[state], age=st?'23':state==='gleich neu'?'4':'2';
+  const main=state==='privat'?'●':'124', sub=state==='privat'?'↗':st?'23 Min':'↗ +3';
+  const rect=`<div class="rect" style="flex-direction:row;align-items:center;gap:6px;padding:8px 11px">
+    <div style="flex:1;min-width:0;display:flex;align-items:center;gap:5px"><span style="font-size:${state==='privat'?24:44}px;font-weight:700;letter-spacing:-1.6px;line-height:1;font-variant-numeric:tabular-nums;${st?'opacity:.45;text-decoration:line-through;text-decoration-thickness:2px':''}">${state==='privat'?'im Ziel':'124'}</span>
+     <span style="display:flex;flex-direction:column;align-items:center;line-height:1;gap:1px"><span style="font-size:12px;font-weight:700;opacity:.8">${state==='privat'||st?'&nbsp;':'+3'}</span><span style="font-size:20px;font-weight:700">↗</span></span></div>
+    <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end;font-variant-numeric:tabular-nums">
+     <span style="font-size:16px;font-weight:700;display:flex;gap:4px;align-items:center;${st?'color:#edbc56':''}">${ic('timer',13,'currentColor')}${age}′</span>
+     <span style="font-size:16px;font-weight:700;display:flex;gap:4px;align-items:center">${ic('drop',12,'#fff')}1,2</span></div></div>`;
+  return circField(main,sub,{p,stale:st})+rect;
+}
+
+const scenes={
+ sperr:{name:'Felder unter der Uhr',opts:{Felder:['Glukose','Erholung'],Zustand:['frisch','gleich neu','veraltet','privat']},
+  phone:o=>lockShell({inline:o.Felder==='Erholung'?'Di 16. Dez · 124 ↗':o.Zustand==='privat'?'Di 16. Dez · im Ziel':o.Zustand==='veraltet'?'Di 16. Dez · <s style="opacity:.5">124</s> 23′':'Di 16. Dez · 124 ↗',acc:fields(o.Zustand,o.Felder)}),
+  text:o=>`<h2>Felder unter der Uhr</h2>
+  <p>${o.Felder==='Glukose'?'<b>Rund:</b> Zahl und Zeile darunter sind als Gruppe genau in der Mitte. Der weiße Ring füllt sich in 5 Minuten. Ist er voll, kommt der nächste Wert. Fehlt der Wert, verschwindet der Ring, und die Zahl wird grau und durchgestrichen.<br><b>Rechteckig:</b> links der Wert größer, rechts übereinander das Alter in Minuten und das aktive Insulin.':'Drei runde Felder: Basalbedarf gegenüber dem Profil, HRV und Ruhepuls, jedes mit seinem Symbol.'}</p>
+  <div class="facts"><b>Ring</b><span>Ein Zeitbalken, den iOS selbst weiterzeichnet, wie die Timer in Daedalos. Das Widget muss dafür nicht neu laden.</span><b>Geht auf</b><span>jedem iPhone ab iOS 16</span></div>`},
+
+ training:{name:'Training',opts:{Phase:['während','danach'],Ansicht:['Sperrbildschirm','Insel']},
+  phone:o=>{
+   const dur=o.Phase==='während', v=dur?118:103, ar=dur?'↘':'↗', d=dur?'−6':'+2', hard=dur, bpm=dur?163:88;
+   const series=dur?[...g3.slice(-9),121,119,118]:gDrop.slice(-12);
+   const pulse=`<span style="display:inline-flex;gap:4px;align-items:center;font-family:var(--mono);font-size:12px;color:${hard?'var(--high)':'var(--ink2)'}">${ic(hard?'bolt':'heart',hard?13:11,hard?'var(--high)':'var(--ink2)')}${bpm}<span style="font-size:9px;letter-spacing:.1em">BPM</span></span>`;
+   const lock=`<div class="la" style="background:rgba(14,14,16,.92);padding:15px 18px">
+    <div class="row" style="align-items:baseline"><span style="font-size:17px;font-weight:800;letter-spacing:-.6px">haze<span style="color:var(--range)">.</span></span><span class="xs" style="letter-spacing:.16em">${dur?'Training · 0:38':'nach Training · 1:05'}</span></div>
+    <div class="row" style="margin-top:10px;gap:14px;align-items:center"><div style="flex:none">
+     <div style="display:flex;align-items:center;gap:6px;color:${tone(v)}"><span style="font-size:56px;font-weight:700;letter-spacing:-2.8px;line-height:1;font-variant-numeric:tabular-nums">${v}</span><span style="font-size:22px;font-weight:600">${ar}</span>
+      <span style="display:flex;flex-direction:column;gap:3px"><span style="font-family:var(--mono);font-size:17px;color:var(--ink2)">${d}</span><span style="font-family:var(--mono);font-size:10px;letter-spacing:.18em;color:var(--ink3)">MG/DL</span></span></div>
+     <div style="display:flex;gap:10px;margin-top:6px;align-items:center">${pulse}<span style="font-family:var(--mono);font-size:12px;color:var(--ink3)">${ic('drop',10,'var(--ink3)')} ${dur?'0,6':'0,3'} E</span><span style="font-family:var(--mono);font-size:12px;color:var(--ink3)">vor 2:14</span></div></div>
+     <div style="flex:1">${dots(series,140,72)}</div></div></div>`;
+   if(o.Ansicht==='Insel') return lockShell({exp:true,island:`<div class="row"><div style="display:flex;gap:4px;align-items:center;color:${tone(v)}"><span style="font-size:28px;font-weight:800;letter-spacing:-1.4px">${v}</span><span style="font-size:14px;font-weight:700">${ar}</span></div>${pulse}</div>
+     <div class="xs" style="margin-top:6px;letter-spacing:.15em">${dur?'Training · 0:38':'nach Training · 1:05'}</div><div style="margin-top:4px">${dots(series,335,46)}</div>`});
+   return lockShell({island:`<span style="display:flex;gap:4px;align-items:baseline"><span style="color:var(--ink3);font-weight:800;font-size:13px">h.</span><span style="color:${tone(v)}">${v}</span></span><span style="color:${tone(v)}">${ar}</span>`,bottom:lock});},
+  text:o=>`<h2>Live-Aktivität „Training“ im Stil von Nebel</h2>
+  <p>Aufgebaut wie die Live-Aktivität in Nebel: links groß Wert, Pfeil und Delta, darunter der Puls mit Zone, IOB und das Alter; rechts die letzte Stunde als Punkte. Über der Schwelle wird das Herz zum Blitz in Gelb, darunter bleibt es ruhig grau. Pumpenmodus, Sportart und Hinweise stehen nicht darin.</p>
+  <div class="facts"><b>Takt</b><span>Live, solange der Forerunner den Puls per Bluetooth sendet. Er hält Haze wach, wie der Gurt in Nebel.</span><b>Insel</b><span>„h.“ und Wert links, Pfeil rechts. So sieht man, dass der Wert von Haze kommt.</span></div>`},
+ basal:{name:'Basal live',opts:{Lage:['Training','Puls','unter Last']},
+  phone:o=>{
+   const W=330,H=56,hrs=10,prof=0.8;
+   const del=[...Array(hrs*4)].map((_,i)=>{const t=i/4;let v=prof+(Math.sin(i*.7)*.12);if(o.Lage==='unter Last')v+=.18+t*.01;if(o.Lage==='Training'&&t>6.5&&t<8)v=.2;if(o.Lage==='Training'&&t>=8)v=prof*.85;return Math.max(0,+v.toFixed(2));});
+   const y=v=>H-v/1.6*H,bw=W/del.length;
+   const bars=del.map((v,i)=>`<rect x="${(i*bw+.6).toFixed(1)}" y="${y(v).toFixed(1)}" width="${(bw-1.2).toFixed(1)}" height="${(H-y(v)).toFixed(1)}" rx="1.2" fill="${o.Lage==='unter Last'?'rgba(229,138,208,.75)':'rgba(117,184,255,.7)'}"/>`).join('');
+   const chart=`<svg width="${W}" height="${H+12}" style="display:block;margin-top:10px">${bars}<line x1="0" x2="${W}" y1="${y(prof)}" y2="${y(prof)}" stroke="rgba(255,255,255,.55)" stroke-dasharray="3 3"/>
+    <text x="0" y="${H+11}" font-size="9" fill="#7c7c82" font-family="ui-monospace,monospace">00</text><text x="${W}" y="${H+11}" font-size="9" fill="#7c7c82" text-anchor="end" font-family="ui-monospace,monospace">jetzt</text></svg>`;
+   const now=o.Lage==='unter Last'?'1,05':o.Lage==='Training'?'0,68':'0,85', need=o.Lage==='unter Last'?'+24 %':o.Lage==='Training'?'−9 %':'+3 %';
+   const ctx=o.Lage==='Training'?`<div class="row" style="margin-top:10px"><span class="xs">${ic('train',13)} Belastung heute</span><span class="mid" style="font-size:17px;color:var(--train)">52 Min · 68</span></div>`
+    :o.Lage==='Puls'?`<div class="row" style="margin-top:10px"><span class="xs">${ic('heart',12)} Puls</span><span class="mid" style="font-size:17px">74 <span class="sm">· Ruhe 52</span></span></div>`
+    :`<div style="margin-top:10px"><div class="row"><span class="xs">${ic('hrv',13)} HRV · dein Bereich</span><span class="mid" style="font-size:17px;color:var(--sick)">41 ms</span></div>
+      <svg width="${W}" height="18" style="display:block;margin-top:4px"><rect x="0" y="5" width="${W}" height="8" rx="4" fill="rgba(255,255,255,.1)"/><rect x="140" y="5" width="110" height="8" rx="4" fill="rgba(255,255,255,.24)"/><circle cx="92" cy="9" r="6.5" fill="var(--sick)" stroke="#1c1c1e" stroke-width="2"/></svg></div>`;
+   const body=`<div class="row"><div class="xs">${ic('basal',13)} Basal heute</div><div class="xs">Profil 0,80 E/h</div></div>
+    <div class="row" style="margin-top:6px;align-items:flex-end"><div><span class="big" style="font-size:40px">${now}</span> <span class="sm">E/h jetzt</span></div><div style="text-align:right"><div class="mid" style="color:${o.Lage==='unter Last'?'var(--sick)':o.Lage==='Training'?'var(--train)':'#fff'}">${need}</div><div class="sm">Bedarf ggü. Profil</div></div></div>${chart}${ctx}`;
+   const isl=`<span style="display:flex;gap:5px;align-items:center">${ic('basal',15)} ${now}</span><span style="color:${o.Lage==='unter Last'?'var(--sick)':o.Lage==='Training'?'var(--train)':'#fff'}">${need}</span>`;
+   return lockShell({island:isl,bottom:`<div class="la">${body}</div>`});},
+  text:o=>`<h2>Basal als Live-Aktivität</h2>
+  <p>Oben stehen die Basalrate jetzt und der geschätzte Bedarf gegenüber dem Profil. Die Balken zeigen, was Control-IQ heute tatsächlich abgegeben hat, die gestrichelte Linie ist das Profil.</p>
+  <p>Die unterste Zeile wechselt mit der Lage. <b>Training:</b> Belastung heute. <b>Puls:</b> der aktuelle Puls gegen den Ruhepuls. <b>unter Last:</b> die HRV in deinem eigenen Bereich, rosa eingefärbt, sobald mindestens zwei Werte von deinem Schnitt abweichen.</p>
+  <div class="facts"><b>Takt</b><span>Basal und HRV ändern sich langsam. Hier reicht, was Haze im Hintergrund bekommt, plus Bluetooth beim Training.</span><b>Schätzung</b><span>Bedarf aus der Basal-Analyse (PR #41). Mit mehr Tagen wird sie genauer.</span></div>`},
+
+ schlaf:{name:'Schlaf + Glukose',opts:{Anordnung:['ineinander · mittel','Graph oben · groß']},
+  phone:o=>{
+   const inner=o.Anordnung.startsWith('ineinander'), W=321, HH=inner?112:118;
+   const hyp=hypnoApple(W,HH,{labels:!inner,dim:inner});
+   const gl=night.filter((_,i)=>i%2===0);
+   const g=dots(gl,W,inner?HH:74,{r:inner?2.5:2.6,fog:false,lin:[60,200],outline:inner,mid:inner?hyp:''});
+   const axis=`<div class="row xs" style="margin-top:4px"><span>23</span><span>01</span><span>03</span><span>05</span><span>07</span></div>`;
+   const head=`<div class="row"><div style="display:flex;gap:6px;align-items:center;font-size:16px;font-weight:800;letter-spacing:-.3px">${ic('sleep',16)} 7:12 h</div><div class="xs">23:28 – 06:40</div></div>`;
+   const w=inner?`<div class="w m" style="padding:12px 14px">${head}<div style="margin-top:8px">${g}</div></div>`
+     :`<div class="w l" style="height:auto">${head}<div style="margin-top:10px">${g}</div><div style="margin-top:8px">${hyp}</div>${axis}</div>`;
+   return homeShell(w);},
+  text:o=>`<h2>Schlaf wie bei Apple, Glukose darüber</h2>
+  <p>Das Schlafprofil folgt Apple Health: vier Reihen (Wach, REM, Kern, Tief), jede Phase als abgerundeter Block, dazu farbige Übergänge zwischen den Reihen. Die Farben sind auf Haze angepasst. ${o.Anordnung.startsWith('ineinander')?'<b>Ineinander:</b> Die Glukosepunkte liegen direkt auf dem Profil, das dafür etwas gedämpft ist. Die Punkte haben einen dunklen Rand. Das passt ins mittlere Widget.':'<b>Graph oben:</b> Die Glukose steht als eigene Reihe über dem Profil, auf derselben Zeitachse. Dafür braucht es das große Widget.'}</p>`},
+
+ last:{name:'Morgenmeldung',opts:{Ansicht:['eingeklappt','aufgezogen']},
+  phone:o=>{
+   // [Symbol, Name, Wert, Einheit, Pfeil, Abweichung, deutlich?, letzte 7 Morgen (0..1 im eigenen Bereich)]
+   const rows=[['hrv','HRV','41','ms','↓','−29 %',true,[.55,.6,.5,.62,.58,.52,.18]],['heart','Ruhepuls','61','bpm','↑','+9',true,[.4,.42,.38,.45,.4,.43,.9]],
+               ['sleep','Schlaf','7:12','h','↓','−0:40',false,[.6,.7,.55,.65,.72,.6,.45]],['basal','Insulin','34','E','↗','+18 %',false,[.5,.48,.52,.5,.55,.53,.72]]];
+   const head=`<div class="hd"><span class="appi">h</span><span style="flex:1">HAZE</span><span>06:52</span></div>`;
+   const week=(p,off)=>`<svg width="100%" height="26" viewBox="0 0 120 26" preserveAspectRatio="none" style="display:block;margin-top:8px">${p.map((v,i)=>`<circle cx="${8+i*17.3}" cy="${22-v*18}" r="${i===6?4.2:2.6}" fill="${i===6?(off?'var(--sick)':'#fff'):'rgba(255,255,255,.35)'}"/>`).join('')}</svg>`;
+   const tiles=`<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">${rows.map(([i,n,v,u,a,d,off,p])=>
+     `<div style="background:rgba(255,255,255,.07);border-radius:16px;padding:11px 12px;${off?'box-shadow:inset 0 0 0 1px rgba(229,138,208,.45)':''}">
+       <div class="xs" style="color:${off?'var(--sick)':'#a1a1a6'}">${ic(i,13,off?'var(--sick)':'#a1a1a6')} ${n}</div>
+       <div style="display:flex;align-items:baseline;gap:5px;margin-top:6px"><span style="font-size:30px;font-weight:800;letter-spacing:-1px;line-height:1;font-variant-numeric:tabular-nums">${v}</span><span style="font-family:var(--mono);font-size:11px;color:#a1a1a6">${u}</span>
+        <span style="margin-left:auto;font-size:20px;font-weight:700;color:${off?'var(--sick)':'#fff'}">${a}</span></div>
+       <div style="font-family:var(--mono);font-size:12px;margin-top:3px;color:${off?'var(--sick)':'#a1a1a6'}">${d}</div>${week(p,off)}</div>`).join('')}</div>`;
+   const thumb=`<div style="width:52px;height:52px;border-radius:12px;background:#1c1c1e;flex:none;display:grid;grid-template-columns:1fr 1fr;place-items:center;font-size:17px;font-weight:800;line-height:1">${rows.map(r=>`<span style="color:${r[6]?'var(--sick)':'rgba(255,255,255,.55)'}">${r[4]}</span>`).join('')}</div>`;
+   if(o.Ansicht==='aufgezogen') return lockShell({bottom:`<div class="note" style="padding:14px 14px 12px">${head}${tiles}</div>`}).replace('<div class="bottom">','<div class="bottom" style="bottom:96px">');
+   // Eingeklappt erlaubt iOS nur Text: Symbole deshalb als Unicode-Zeichen (∿ HRV, ♥ Puls, ☾ Schlaf, ◆ Insulin), Pfeil direkt am Wert
+   const sym={hrv:'∿',heart:'♥',sleep:'☾',basal:'◆'};
+   return lockShell({bottom:`<div class="note">${head}<div style="display:flex;justify-content:space-between;margin-top:2px;font-variant-numeric:tabular-nums">${rows.map(r=>`<span style="display:grid;grid-template-columns:auto auto;column-gap:5px;white-space:nowrap"><span style="font-size:18px;font-weight:700">${sym[r[0]]}</span><span style="font-size:18px;font-weight:700">${r[2]} ${r[4]}</span><span></span><span style="font-size:14px;opacity:.7">${r[5]}</span></span>`).join('')}</div></div>`});},
+  text:o=>`<h2>Morgenmeldung beim Aufstehen</h2>
+  <p>${o.Ansicht==='aufgezogen'?'<b>Aufgezogen</b> (lange drücken) darf die Mitteilung eine eigene Ansicht haben, die die ganze Breite nutzt: vier Kacheln mit Wert, Pfeil und Abweichung, darunter die letzten sieben Morgen als Punkte, heute groß. Rosa ist, was deutlich abweicht.':'<b>Eingeklappt</b> erlaubt iOS nur Text. Die Symbole sind deshalb Schriftzeichen: ∿ für HRV, ♥ für Ruhepuls, ☾ für Schlaf, ◆ für Insulin. Der Pfeil steht direkt am Wert, darunter die Abweichung. Die Zeile nutzt die ganze Breite. Das kleine Bild rechts fällt weg.'}</p>
+  <div class="facts"><b>iOS</b><span>Eingeklappt gibt es nur Text und ein Bild. Die eigene Ansicht kommt über eine Erweiterung für Mitteilungen und erscheint erst beim Aufziehen.</span><b>Aufstehen</b><span>Wie schnell Haze das merkt, hängt davon ab, wann der Forerunner den Puls überträgt. Das ist nicht geprüft.</span></div>`},
+ ketone:{name:'Ketone',opts:{Ansicht:['integriert','eintragen']},
+  phone:o=>{
+   if(o.Ansicht==='eintragen'){
+    const key=k=>`<div style="height:52px;border-radius:14px;background:#2c2c2e;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:600">${k}</div>`;
+    return `<div class="qs" style="background:#0e0e10;padding:0"><div style="position:absolute;left:0;right:0;bottom:0;top:120px;background:#1c1c1e;border-radius:26px 26px 0 0;padding:12px 20px">
+     <div style="width:38px;height:4px;border-radius:9px;background:#7c7c82;opacity:.5;margin:0 auto 16px"></div>
+     <div class="row"><span style="font-size:20px;font-weight:800;letter-spacing:-.4px;display:flex;gap:8px;align-items:center">${ic('ketone',22,'var(--ket)')} Keton</span><span class="sm">jetzt · 19:42 ›</span></div>
+     <div style="display:flex;gap:6px;margin-top:14px;background:#2c2c2e;border-radius:12px;padding:3px"><span style="flex:1;text-align:center;padding:7px;border-radius:10px;background:#f5f5f7;color:#1c1c1e;font-weight:700;font-size:14px">Blut</span><span style="flex:1;text-align:center;padding:7px;font-size:14px;color:#a1a1a6">Urin</span><span style="flex:1;text-align:center;padding:7px;font-size:14px;color:#a1a1a6">Atem</span></div>
+     <div style="text-align:center;margin:22px 0 4px"><span style="font-size:76px;font-weight:800;letter-spacing:-3px;color:var(--ket);font-variant-numeric:tabular-nums">0,7</span><span style="font-family:var(--mono);font-size:14px;color:#a1a1a6;margin-left:6px">mmol/l</span></div>
+     <div class="sm" style="text-align:center">zuletzt 1,1 · vor 3 h</div>
+     <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:20px">${['1','2','3','4','5','6','7','8','9',',','0','⌫'].map(key).join('')}</div>
+     <div class="row" style="margin-top:14px"><span class="sm">auch in Nightscout</span><span style="width:46px;height:28px;border-radius:14px;background:#5fd39a;position:relative"><span style="position:absolute;right:2px;top:2px;width:24px;height:24px;border-radius:50%;background:#fff"></span></span></div>
+     <div style="margin-top:12px;height:52px;border-radius:16px;background:var(--ket);color:#1a1030;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:17px">Eintragen</div>
+    </div></div><div class="home"></div>`;}
+   const k=[[0,.3],[90,.6],[180,1.1],[240,.9],[300,.7]], gl=gSick.slice(-36), W=330;
+   const top=`<div class="row"><div class="xs">${ic('sick',13)} 5:00 h</div><div class="xs">${ic('drop',10)} 3,1 E</div></div>
+    <div class="row" style="margin-top:6px"><div class="row" style="gap:6px;justify-content:flex-start;color:${tone(239)}"><span class="big">239</span><span class="mid">→</span></div>
+    <div class="row" style="gap:5px;color:var(--ket)">${ic('ketone',18,'var(--ket)')}<span class="mid">0,7</span><span class="sm" style="color:var(--ket);opacity:.8">40′</span></div></div>`;
+   let chart;
+   if(o.Ansicht==='integriert'){const H=84,x=t=>3+t/300*(W-6),ky=v=>H-6-v/1.5*(H-14);
+     const kp=`<polyline points="${k.map(([t,v])=>`${x(t)},${ky(v)}`).join(' ')}" fill="none" stroke="var(--ket)" stroke-opacity=".45" stroke-width="1.5" stroke-dasharray="3 3"/>`+
+       k.map(([t,v],i)=>`<rect x="${x(t)-5}" y="${ky(v)-5}" width="10" height="10" rx="2.5" transform="rotate(45 ${x(t)} ${ky(v)})" fill="var(--ket)" stroke="#141416" stroke-width="2"/>`).join('');
+     chart=`<div style="margin-top:8px">${dots(gl,W,H,{r:2.2}).replace('</svg>',kp+'</svg>')}</div>`;}
+   else chart=`<div style="margin-top:8px">${dots(gl,W,48,{r:2})}</div><svg width="${W}" height="40" style="display:block;margin-top:6px">${k.map(([t,v])=>`<circle cx="${8+t/300*(W-16)}" cy="${36-v/1.5*30}" r="5" fill="var(--ket)"/>`).join('')}</svg>`;
+   return lockShell({island:`<span style="color:var(--high)">239 →</span><span style="color:var(--ket);display:flex;gap:4px;align-items:center">${ic('ketone',14,'var(--ket)')} 0,7</span>`,bottom:`<div class="la">${top}${chart}</div>`});},
+  text:o=>o.Ansicht==='eintragen'?`<h2>Keton eintragen</h2><p>Öffnet sich über die Schnellwahl, das Kontrollzentrum oder aus der Live-Aktivität. Du wählst Blut, Urin oder Atem, tippst den Wert ein, und die Uhrzeit ist schon auf jetzt gestellt. Der Schalter „auch in Nightscout“ legt den Wert zusätzlich dort ab, dann sieht ihn auch Haze am PC.</p><div class='facts'><b>Urin</b><span>Bei Teststreifen wählst du statt einer Zahl die Stufe (negativ bis +++).</span><b>Bluetooth</b><span>Ob ein Keton-Messgerät die Werte selbst ans iPhone schickt, habe ich nicht geprüft.</span></div>`:`<h2>Ketone am Krankheitstag</h2>
+  <p>${o.Ansicht==='integriert'?'<b>Integriert:</b> Die Ketone liegen als violette Rauten direkt in der Glukosegrafik, mit eigener Skala von 0 bis 1,5 mmol/l und gestrichelt verbunden. So sieht man, ob die Ketone mit dem Zucker steigen.':'<b>Getrennt:</b> Glukose oben, Ketone als eigene Reihe darunter.'} Oben stehen der letzte Ketonwert und sein Alter, rechts oben das aktive Insulin.</p>
+  <div class="facts"><b>Quelle</b><span>Ketonwerte trägst du selbst ein, entweder in Haze oder in Nightscout.</span></div>`},
+
+ standby:{name:'StandBy',opts:{Licht:['Nacht','Tag'],Zeitraum:['3 h','6 h','12 h','24 h']},wide:true,
+  phone:o=>{const H=300,h=parseInt(o.Zeitraum),step=h/3,vals=day.slice(-h*12).filter((_,i)=>i%step===0),r=h<=3?7:h<=6?6:5;
+   if(o.Licht==='Tag'){const v=vals[vals.length-1],ar='↗';
+    return `<div class="sb" style="background:#0e0e10;padding:26px 30px;gap:20px">
+     <div class="p" style="flex:none;width:380px;background:#1c1c1e;padding:24px 26px;justify-content:space-between">
+      <div class="row" style="align-items:baseline"><span style="font-size:24px;font-weight:800;letter-spacing:-.8px">haze<span style="color:var(--range)">.</span></span><span class="xs" style="letter-spacing:.16em">${h} h · vor 2:14</span></div>
+      <div style="display:flex;align-items:center;gap:10px;color:${tone(v)}"><span style="font-size:118px;font-weight:700;letter-spacing:-6px;line-height:.9;font-variant-numeric:tabular-nums">${v}</span><span style="font-size:44px;font-weight:600">${ar}</span>
+       <span style="display:flex;flex-direction:column;gap:5px"><span style="font-family:var(--mono);font-size:28px;color:var(--ink2)">+4</span><span style="font-family:var(--mono);font-size:13px;letter-spacing:.18em;color:var(--ink3)">MG/DL</span></span></div>
+      <div style="display:flex;gap:18px;font-family:var(--mono);font-size:17px"><span style="display:flex;gap:6px;align-items:center;color:var(--ink2)">${ic('heart',15,'var(--ink2)')}72 <span style="font-size:11px;letter-spacing:.1em">BPM</span></span><span style="display:flex;gap:6px;align-items:center;color:var(--ink3)">${ic('drop',14,'var(--ink3)')}1,2 E</span><span style="display:flex;gap:6px;align-items:center;color:var(--ink3)">${ic('basal',16,'var(--ink3)')}0,85</span></div></div>
+     <div class="p" style="background:#1c1c1e;justify-content:center;padding:22px">${dots(vals,400,300,{r:r-1})}</div></div>`;}
+   const c='#b8332a';
+   const svg=dots(vals,420,H,{r,fog:false,lin:[50,220]}).replace(/fill="var\(--(ink|high|low)\)"/g,`fill="${c}" stroke="#000" stroke-width="3"`).replace('fill="rgba(245,245,247,.07)"',`fill="${c}" fill-opacity=".1"`).replace(/stroke="var\(--(low|high)\)" stroke-opacity="\.\d+"/g,`stroke="${c}" stroke-opacity=".35"`);
+   return `<div class="sb" style="background:#000;padding:30px 40px;gap:40px;align-items:center">
+   <div style="flex:none;display:flex;flex-direction:column;color:${c}"><div style="display:flex;align-items:center;gap:14px"><span style="font-size:150px;font-weight:700;letter-spacing:-7px;line-height:1;font-variant-numeric:tabular-nums">112</span><span style="font-size:58px;font-weight:600">→</span></div>
+    <span style="font-family:var(--mono);font-size:16px;opacity:.6;margin-left:6px">${h} h</span></div>
+   <div style="flex:1">${svg}</div></div>`;},
+  text:o=>`<h2>StandBy ${o.Licht==='Nacht'?'nachts':'am Tag'}</h2>
+  ${o.Licht==='Nacht'?'<p>Nur Wert, Pfeil und Punkte mit schwarzem Rand, alles Helle in gedämpftem Rot. Klein unter dem Wert steht der Zeitraum.</p>'
+   :'<p>Aufgebaut wie die Live-Aktivität in Nebel und das Training-Widget: links „haze.“, Zeitraum und Alter, groß Wert, Pfeil und Delta mit Einheit, darunter Puls, IOB und Basal. Rechts sind die Punkte auf der logarithmischen Skala, mit rotem und gelbem Strich und dem Nebel-Feld am rechten Rand. Im Ziel sind die Punkte weiß, sonst rot oder gelb.</p>'}
+  <p><b>Zeitraum:</b> 3, 6, 12 oder 24 Stunden, einstellbar am Widget. Damit es ruhig bleibt, sind es immer etwa gleich viele Punkte.</p>
+  <div class="facts"><b>Takt</b><span>Verlässlich nur als Live-Aktivität „Nacht“ (8 h + 4 h).</span></div>`},
+ taste:{name:'Aktionstaste',opts:{Variante:['A · ein Druck','B · Schnellwahl','Kontrollzentrum']},
+  phone:o=>{
+   const chips=(dark)=>['offen','Kraft','Lauf','Rad'].map((k,i)=>`<span style="font-size:13px;font-weight:600;padding:7px 12px;border-radius:12px;${i===0?`background:${dark?'#f5f5f7':'#0e2a1c'};color:${dark?'#1c1c1e':'#5fd39a'}`:`background:${dark?'rgba(255,255,255,.1)':'rgba(255,255,255,.12)'};color:#f5f5f7`}">${k}</span>`).join('')+`<span style="width:31px;height:31px;border-radius:11px;background:rgba(255,255,255,.1);display:flex;align-items:center;justify-content:center">${ic('plus2',14)}</span>`;
+   if(o.Variante==='A · ein Druck') return lockShell({exp:true,island:`<div class="row" style="gap:12px">
+      <span style="width:46px;height:46px;border-radius:15px;background:rgba(95,211,154,.18);display:flex;align-items:center;justify-content:center;flex:none">${ic('bolt',24,'var(--train)')}</span>
+      <div style="flex:1"><div style="font-size:13px;color:#a1a1a6;font-weight:600">Training</div><div style="font-family:var(--mono);font-size:24px;font-weight:600;color:var(--train)">0:12</div></div>
+      <div style="display:flex;align-items:center;gap:4px"><span style="font-size:34px;font-weight:800;letter-spacing:-1.4px">124</span><span style="font-size:18px;font-weight:700">↗</span></div></div>
+     <div style="display:flex;gap:6px;margin-top:14px;align-items:center">${chips(true)}<span style="margin-left:auto;width:34px;height:34px;border-radius:50%;background:rgba(255,121,113,.2);display:flex;align-items:center;justify-content:center">${ic('stop',14,'var(--low)')}</span></div>`,extra:'<div class="ab"></div>'});
+   if(o.Variante==='B · Schnellwahl'){
+    const btn=(n,l,c,sub)=>`<div style="border-radius:24px;padding:16px;background:linear-gradient(160deg,${c}2e,${c}0d 70%);box-shadow:inset 0 0 0 1px ${c}55;display:flex;flex-direction:column;gap:14px;min-height:118px">
+      <span style="width:50px;height:50px;border-radius:50%;background:${c};display:flex;align-items:center;justify-content:center;box-shadow:0 6px 18px ${c}55">${ic(n,25,'#101012')}</span>
+      <div><div style="font-size:17px;font-weight:800;letter-spacing:-.3px">${l}</div><div style="font-size:12px;color:#a1a1a6;margin-top:2px">${sub}</div></div></div>`;
+    return `<div class="qs" style="padding:58px 16px 0;background:#121214">
+     <div style="display:flex;align-items:center;gap:12px;background:#1f1f22;border-radius:20px;padding:10px 14px">
+      <span style="font-size:17px;font-weight:800;letter-spacing:-.5px">haze<span style="color:#75b8ff">.</span></span>
+      <span style="flex:1">${dots(g3.slice(-12),120,26,{r:2,fog:false})}</span>
+      <span style="font-size:24px;font-weight:800;letter-spacing:-.8px">124</span><span style="font-weight:700">↗</span></div>
+     <div style="height:130px"></div>
+     <div style="border-radius:28px;padding:18px;background:radial-gradient(120% 140% at 0% 0%,#5fd39a55,#5fd39a12 55%,#1f1f22);box-shadow:inset 0 0 0 1.5px #5fd39a88,0 12px 40px rgba(95,211,154,.18)">
+      <div class="row"><div class="row" style="gap:14px;justify-content:flex-start"><span style="width:60px;height:60px;border-radius:50%;background:#5fd39a;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 24px #5fd39a77">${ic('bolt',30,'#0e2a1c')}</span>
+       <div><div style="font-size:23px;font-weight:800;letter-spacing:-.5px">Training starten</div><div style="font-size:12.5px;color:#cfe9dc">Sportart optional</div></div></div></div>
+      <div style="display:flex;gap:6px;margin-top:16px;flex-wrap:wrap">${chips(false)}</div></div>
+     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px">${btn('basal','Basal','#75b8ff','live auf dem Sperrbildschirm')}${btn('sick','Krank','#e58ad0','Glukose + Ketone')}${btn('moon','Nacht','#8f86ff','bis 12 h')}${btn('ketone','Keton','#c7a6ff','zuletzt 0,7 · 40′')}</div>
+     <div style="margin-top:10px;border-radius:18px;background:#1f1f22;padding:13px;display:flex;justify-content:center;gap:8px;font-weight:700;font-size:15px">${ic('volume',18)} Wert vorlesen</div>
+    </div><div class="ab"></div><div class="home"></div>`;}
+   const t=(n,on)=>`<div class="t" style="${on?'background:#75b8ff;color:#0b1a2a':''}">${ic(n,26,on?'#0b1a2a':'#fff')}</div>`;
+   return `<div class="wall"></div><div class="cc"><div class="g">
+    <div class="t">${ic('timer',24,'#fff')}</div><div class="t">${ic('sun',24,'#fff')}</div><div class="t">${ic('moon',24,'#fff')}</div><div class="t">${ic('volume',24,'#fff')}</div>
+    ${t('bolt',true)}${t('basal')}${t('sick')}${t('ketone')}
+    <div class="t wide2" style="background:#75b8ff;color:#0b1a2a">${ic('bolt',24,'#0b1a2a')}<small style="font-size:12px;opacity:1">Training<br><span style="opacity:.7">läuft · 0:12</span></small></div><div class="t wide2">${ic('moon',24,'#fff')}<small style="font-size:12px">Nacht<br><span style="opacity:.7">aus</span></small></div></div>
+    <p style="color:#ddd;text-align:center;font-size:13px;margin-top:26px">Form und Grau gibt iOS vor. Haze liefert Symbol, Titel und das Blau für „läuft“.</p></div><div class="home"></div>`;},
+  text:o=>`<h2>Aktionstaste und Kontrollzentrum</h2>
+  ${o.Variante==='A · ein Druck'?'<p><b>A · ein Druck:</b> Die Insel nutzt den Platz in drei Teilen: links das Symbol, in der Mitte die Laufzeit, rechts der Wert. Darunter stehen die Sportarten und ganz rechts der rote Stopp-Knopf.</p>'
+   :o.Variante==='B · Schnellwahl'?'<p><b>B · Schnellwahl:</b> Die Knöpfe liegen unten, wo der Daumen hinkommt. Oben steht nur eine schmale Zeile mit Wert und letzter Stunde. Training ist der große Knopf mit grünem Leuchten, die anderen haben je eine eigene Farbe und einen vollen Kreis als Symbol. So fällt der Blick zuerst auf das, was man antippen kann.</p>'
+   :'<p><b>Kontrollzentrum:</b> eigene Steuerelemente seit iOS 18. Haze liefert Symbol, Titel und das Blau für „läuft“, Form und Grau gibt iOS vor.</p>'}
+  <div class="facts"><b>Sportart</b><span>„offen“ ist voreingestellt. Die Liste füllt sich aus deinen Garmin-Aktivitäten.</span></div>`},
+ siri:{name:'Siri und Vorlesen',opts:{Ansicht:['Vorlesen','Siri fragen','Einstellung']},
+  phone:o=>{
+   if(o.Ansicht==='Einstellung') return setPage('Vorlesen',`
+    <div class="grp">${ln(`<span style="flex:1">Werte vorlesen</span>${tg(true)}`)}${ln(`<span style="flex:1">Wann</span><span class="sm" style="font-size:15px">im Training ›</span>`)}</div>
+    <div class="cap">Haze spricht selbst. Es kommt keine Mitteilung, und das iPhone vibriert nicht.</div>
+    <div class="cap0">REGELMÄSSIG</div><div class="seg3">${['jeden','jeden 2.','jeden 3.','alle 15′','aus'].map((v,i)=>`<span class="${i===1?'on':''}">${v}</span>`).join('')}</div>
+    <div class="cap">„jeden 2.“ heißt alle 10 Minuten.</div>
+    <div class="cap0">BEI ÄNDERUNG</div><div class="grp">${ln(`<span style="flex:1">Sofort ansagen</span>${tg(true)}`)}${ln(`<span style="flex:1">ab einer Änderung von</span><span style="display:flex;align-items:center;background:#2c2c2e;border-radius:9px;overflow:hidden"><span style="padding:5px 12px;font-size:18px">−</span><span style="padding:5px 4px;font-weight:700;font-variant-numeric:tabular-nums;min-width:44px;text-align:center">± 7</span><span style="padding:5px 12px;font-size:18px">+</span></span>`)}</div>
+    <div class="cap">mg/dl in 5 Minuten. Mit „aus“ oben kommt nur diese Ansage.</div>
+    <div class="cap0">ANSAGE</div><div class="seg3">${['Wert','+ Änderung','+ Richtung'].map((v,i)=>`<span class="${i===1?'on':''}">${v}</span>`).join('')}</div>
+    <div class="cap">„65, minus 8“</div>
+    <div class="cap0">AUSGABE</div><div class="grp">${ln(`${ic('head',20,'#a1a1a6')}<span style="flex:1">AirPods und Kopfhörer</span>${tg(true)}`)}${ln(`<span style="flex:1;padding-left:31px">CarPlay</span>${tg(true)}`)}</div>`);
+   if(o.Ansicht==='Vorlesen') return scenes.training.phone({Phase:'während',Ansicht:'Sperrbildschirm'})+`<div class="say"><span class="sayi">${ic('head',20,'#fff')}</span><span><span class="sm" style="display:block">AirPods · Haze spricht</span><b style="font-size:20px">„118, minus 6“</b></span><span class="wave"><i></i><i></i><i></i><i></i></span></div>`;
+   return lockShell({})+`<div style="position:absolute;inset:0;background:rgba(0,0,0,.5);backdrop-filter:blur(8px);z-index:44"></div>
+    <div class="la" style="position:absolute;top:66px;left:12px;right:12px;z-index:46;background:rgba(28,28,30,.95)">
+     <div class="row" style="align-items:baseline"><span style="font-size:17px;font-weight:800;letter-spacing:-.6px">haze<span style="color:var(--range)">.</span></span><span class="xs">vor 2 Min</span></div>
+     <div class="row" style="margin-top:8px;gap:12px"><div style="display:flex;align-items:center;gap:6px"><span style="font-size:52px;font-weight:700;letter-spacing:-2.5px;line-height:1">124</span><span style="font-size:22px;font-weight:600">↗</span><span style="font-family:var(--mono);font-size:17px;color:var(--ink2)">+3</span></div><div style="flex:1;max-width:150px">${dots(g3.slice(-14),150,60)}</div></div></div>
+    <div style="position:absolute;top:236px;left:26px;right:26px;z-index:46;font-size:23px;font-weight:600;line-height:1.3">„124, steigend, plus 3.“</div>
+    <div style="position:absolute;bottom:120px;left:0;right:0;text-align:center;z-index:46;font-size:15px;color:#d1d1d6">„Hey Siri, Haze-Wert“</div><div class="siri"></div>`;},
+  text:o=>`<h2>${o.Ansicht==='Siri fragen'?'Siri fragen':'Werte vorlesen lassen'}</h2>
+  ${o.Ansicht==='Siri fragen'?'<p>„Hey Siri, Haze-Wert“ geht immer, auch über die AirPods und im Auto. Siri holt den Wert und sagt ihn an. Dazu zeigt Siri eine kleine Karte mit Wert, Pfeil und der letzten Stunde als Punkte.</p><div class="facts"><b>Sätze</b><span>Der Satz muss „Haze“ enthalten, zum Beispiel „Haze-Wert“ oder „Wie ist mein Zucker in Haze“.</span></div>'
+   :o.Ansicht==='Vorlesen'?'<p>Dafür braucht es keine Mitteilung. Haze spricht selbst, so wie eine Navi-App: Der Ton geht nur auf die AirPods, die Musik wird kurz leiser. Es vibriert nichts, und in der Mitteilungszentrale landet nichts.</p><div class="facts"><b>Wann</b><span>Nur, solange Haze wach ist, also verlässlich im Training. Dort hält der Puls vom Forerunner die App wach. Außerhalb weckt iOS Haze nicht alle 5 Minuten, ohne Server geht das nicht.</span><b>Erkennung</b><span>iOS sagt der App, ob gerade Kopfhörer oder CarPlay verbunden sind. Ist keins von beiden verbunden, bleibt Haze still.</span><b>Offen</b><span>Ob iOS das Sprechen nach dem Aufwecken über Bluetooth zulässt, habe ich nicht auf dem Gerät geprüft. Haze bräuchte dafür zusätzlich die Hintergrundfreigabe für Audio.</span></div>'
+   :'<p>Eine eigene Seite in den Haze-Einstellungen. Häufigkeit: jeder, jeder 2. oder jeder 3. Wert oder alle 15 Minuten. Ansage: nur der Wert, der Wert mit Änderung oder der Wert mit Richtung. Ausgabe: AirPods und Kopfhörer und, getrennt davon, CarPlay.</p><p><b>Bei Änderung:</b> Ändert sich der Wert in 5 Minuten um mindestens den eingestellten Betrag, zum Beispiel ± 7, sagt Haze ihn sofort an. Steht „regelmäßig“ auf „aus“, kommen nur diese Ansagen.</p>'}`},
+
+ carplay:{name:'CarPlay',opts:{Zustand:['im Ziel','tief']},wide:true,
+  phone:o=>{const low=o.Zustand==='tief',v=low?64:118,ar=low?'↓':'↘',d=low?'−8':'−3';
+   // 2 h: 24 Punkte, lineare Skala wie StandBy, damit die Änderung auf der Fläche sichtbar wird
+   const ser=low?[138,134,131,127,124,120,117,113,109,106,102,99,96,92,88,84,80,77,74,71,69,67,65,64]:[150,154,157,158,156,152,147,142,137,133,129,126,124,123,122,121,121,120,120,119,119,118,118,118];
+   return `<div style="position:absolute;inset:0;background:#000;display:flex;gap:10px;padding:14px 14px 14px 0">
+    <div style="width:74px;display:flex;flex-direction:column;align-items:center;gap:16px;padding-top:10px;font-size:15px;font-weight:700">9:41${['#3a7bd5','#5fd39a','#ff6b57'].map(c=>`<span style="width:44px;height:44px;border-radius:11px;background:${c};opacity:.8"></span>`).join('')}</div>
+    <div style="flex:1;border-radius:22px;background:#1b1f24;overflow:hidden"><svg width="100%" height="100%" viewBox="0 0 400 365" preserveAspectRatio="xMidYMid slice"><path d="M-10 80 L410 140 M60 -10 L120 380 M250 -10 L300 380 M-10 300 L410 260" stroke="#2a3038" stroke-width="14"/><path d="M112 380 L96 230 L280 172 L300 -10" stroke="#3f8cff" stroke-width="8" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="104" cy="300" r="9" fill="#fff"/></svg></div>
+    <div style="width:330px;display:flex;flex-direction:column;gap:10px">
+     <div style="flex:2.4;border-radius:22px;background:#1c1c1e;padding:14px 18px 16px;display:flex;flex-direction:column">
+      <div class="row" style="align-items:baseline"><span style="font-size:16px;font-weight:800;letter-spacing:-.5px">haze<span style="color:var(--range)">.</span></span><span class="xs">2 h · vor 1 Min</span></div>
+      <div class="row" style="margin-top:6px"><div style="display:flex;align-items:center;gap:8px;color:${tone(v)}"><span style="font-size:76px;font-weight:700;letter-spacing:-3.5px;line-height:1;font-variant-numeric:tabular-nums">${v}</span><span style="font-size:32px;font-weight:600">${ar}</span>
+       <span style="display:flex;flex-direction:column;gap:4px"><span style="font-family:var(--mono);font-size:21px;color:var(--ink2)">${d}</span><span style="font-family:var(--mono);font-size:10px;letter-spacing:.18em;color:var(--ink3)">MG/DL</span></span></div>
+       <span style="font-family:var(--mono);font-size:14px;color:var(--ink3);display:flex;gap:5px;align-items:center">${ic('drop',12,'var(--ink3)')}1,2 E</span></div>
+      <div style="flex:1;display:flex;align-items:flex-end;margin-top:10px">${dots(ser,294,118,{r:3.2,lin:[50,200]})}</div></div>
+     <div style="flex:1;border-radius:22px;background:#1c1c1e;padding:10px 14px;display:flex;gap:12px;align-items:center"><span style="width:52px;height:52px;border-radius:10px;background:#3a3a3e"></span><div><div style="font-weight:700">Musik</div><div class="sm">läuft</div></div></div></div></div>`;},
+  text:o=>`<h2>CarPlay</h2>
+  <p>Seit iOS 26 zeigt CarPlay Live-Aktivitäten im Dashboard neben der Karte. Die Fläche nutzt Haze jetzt ganz: oben groß Wert, Pfeil und Änderung, daneben das aktive Insulin, darunter die letzten 2 Stunden als Punkte über die volle Breite. Die Skala ist linear wie bei StandBy, damit man Anstieg und Abfall im Vorbeisehen erkennt. ${o.Zustand==='tief'?'Unter 70 werden Zahl und Punkte rot, wie überall in Haze.':''}</p>
+  <div class="facts"><b>Fläche</b><span>Wie groß das Feld ist, bestimmt CarPlay. Haze bestimmt nur, was darin steht. Das Feld hier ist geschätzt.</span><b>Bedienen</b><span>Nichts, es zeigt nur an.</span><b>Ton</b><span>Mit „Ausgabe: CarPlay“ sagt Haze die Werte über die Lautsprecher im Auto an, „Hey Siri, Haze-Wert“ geht dort auch.</span><b>Offen</b><span>Ob dein Auto CarPlay hat und die Aktivität dort zeigt, habe ich nicht geprüft.</span></div>`},
+
+ einst:{name:'Einstellungen',opts:{},phone:()=>LAopen?laDetail(LAopen):laList(),
+  text:()=>`<h2>Einstellungen › Live-Aktivitäten</h2>
+  <p>Jede Live-Aktivität hat eine eigene Zeile. Am Griff links ziehst du sie in die Reihenfolge, der Schalter blendet sie aus. Es läuft immer nur die oberste, die gerade zutrifft, im Beispiel „Training“. Ziehst du Basal nach oben, übernimmt Basal.</p>
+  <p>Tippst du eine Zeile an, öffnet sie sich: oben die Vorschau, darunter die Größe auf dem Sperrbildschirm und was links und rechts in der Dynamic Island steht. <b>Probier es hier aus.</b> Unten blendet die Vorschau kurz ein, welche Haptik das iPhone dabei spielt.</p>
+  <div class="facts"><b>Technik</b><span>Haze startet nur eine Live-Aktivität und wechselt ihre Ansicht. Eine neue starten kann Haze ohne Server nur, solange die App offen ist. Den Inhalt einer laufenden darf Haze auch im Hintergrund wechseln.</span><b>Wechsel</b><span>Die Ansicht wechselt nur, wenn Haze wach ist: im Training über den Puls vom Forerunner, sonst beim nächsten Abruf. Wie oft iOS Haze außerhalb des Trainings weckt, ist nicht geprüft.</span><b>Größe</b><span>Auf dem Sperrbildschirm erlaubt iOS höchstens etwa 160 Punkte Höhe. „groß“ bleibt darunter: ohne Kopfzeile, dafür 3 Stunden als Punkte über die ganze Breite, mit linearer Skala.</span><b>Schwellen</b><span>250 mg/dl und 15 % sind Platzhalter.</span></div>`},
+};
+const order=['sperr','training','basal','schlaf','last','ketone','standby','taste','siri','carplay','einst'];
+let cur='sperr', sel={};
+function draw(){
+  const s=scenes[cur];
+  for(const [k,vals] of Object.entries(s.opts)) if(!vals.includes(sel[k])) sel[k]=vals[0];
+  $('#tabs').innerHTML=order.map(k=>`<button aria-pressed="${k===cur}" data-k="${k}">${scenes[k].name}</button>`).join('');
+  $('#opts').innerHTML=Object.entries(s.opts).map(([k,vals])=>`<span class="lbl">${k}</span>`+vals.map(v=>`<button aria-pressed="${sel[k]===v}" data-o="${k}" data-v="${v}">${v}</button>`).join('')).join('<span style="width:14px"></span>');
+  const ph=$('#phone'); ph.className='phone'+(s.wide?' land':''); $('#col').className='phoneCol'+(s.wide?' wide':'');
+  ph.innerHTML=s.phone(sel); $('#text').innerHTML=s.text(sel);
+}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.k){cur=b.dataset.k;sel={}}else if(b.dataset.o){sel[b.dataset.o]=b.dataset.v}draw();});
+/* Runde 6: Einstellungsseiten. Reihenfolge, Schalter und Auswahl sind in der Vorschau bedienbar. */
+const ln=h=>`<div class="ln">${h}</div>`, tg=on=>`<span class="tg ${on?'on':''}"></span>`;
+const setPage=(title,body,{back='Einstellungen',anim='',ttl=''}={})=>`<div class="set ${anim}"><div class="nav" data-back>${ic('back',20,'#75b8ff')}<span>${back}</span></div><h3>${ttl}${title}</h3>${body}</div>
+ <div class="stat"><span>9:41</span><span>●●● ▮</span></div><div class="island"></div><div class="home"></div><div class="hap"></div>`;
+const LA=[
+ {k:'training',n:'Training',i:'bolt',c:'#5fd39a',on:true,w:'wenn ein Training läuft',now:true},
+ {k:'ketone',n:'Ketone',i:'ketone',c:'#c7a6ff',on:true,w:'über 250 mg/dl oder bei „Krank“',now:false},
+ {k:'basal',n:'Basal',i:'basal',c:'#75b8ff',on:true,w:'wenn der Bedarf ≥ 15 % abweicht',now:true},
+ {k:'nacht',n:'Nacht',i:'moon',c:'#8f86ff',on:true,w:'nachts am Ladekabel',now:false},
+ {k:'glukose',n:'Glukose',i:'drop',c:'#f5f5f7',on:true,w:'sonst immer',now:true}];
+const LAD={training:{v:118,ar:'↘',d:'−6',lab:'Training · 0:38',info:'♥ 163 bpm',ser:[...g3.slice(-9),121,119,118],long:[128,131,136,142,149,156,162,166,168,167,164,160,156,151,147,143,139,136,133,130,128,126,124,123,122,121,121,120,120,119,119,118]},
+ ketone:{v:239,ar:'→',d:'+1',lab:'Ketone',info:'◆ 0,7 mmol/l',ser:gSick.slice(-12),long:gSick.slice(-32)},
+ basal:{v:131,ar:'→',d:'+1',lab:'Basal',info:'+18 % · 0,95 E/h',ser:g3.slice(-12),long:g3.slice(-32)},
+ nacht:{v:112,ar:'→',d:'0',lab:'Nacht',info:'6 h',ser:night.slice(-12),long:night.slice(-32)},
+ glukose:{v:124,ar:'↗',d:'+3',lab:'Glukose',info:'IOB 1,2 E',ser:g3.slice(-12),long:day.slice(-32)}};
+const RIGHT={Änderung:k=>LAD[k].d,Pfeil:k=>LAD[k].ar,Puls:()=>'♥ 163',Laufzeit:()=>'0:38',Keton:()=>'◆ 0,7',Basal:()=>'+18 %'};
+const LAC={};LA.forEach(a=>LAC[a.k]={size:'mittel',L:'Wert + Pfeil',R:{training:'Puls',ketone:'Keton',basal:'Basal',nacht:'Änderung',glukose:'Änderung'}[a.k]});
+let LAopen=null,LAdir='';
+function laCard(a,size){const D=LAD[a.k],col=tone(D.v);
+ const brand=`<span style="font-size:15px;font-weight:800;letter-spacing:-.5px">haze<span style="color:var(--range)">.</span></span>`;
+ const head=`<div class="row" style="align-items:baseline">${brand}<span class="xs" style="letter-spacing:.14em;color:${a.k==='glukose'?'#a1a1a6':a.c}">${D.lab}</span></div>`;
+ const val=fs=>`<div style="display:flex;align-items:center;gap:5px;color:${col}"><span style="font-size:${fs}px;font-weight:700;letter-spacing:-${fs/20}px;line-height:1;font-variant-numeric:tabular-nums">${D.v}</span><span style="font-size:${fs*.42}px;font-weight:600">${D.ar}</span><span style="font-family:var(--mono);font-size:${Math.round(fs*.32)}px;color:var(--ink2)">${D.d}</span></div>`;
+ const info=`<span style="font-family:var(--mono);font-size:12px;color:var(--ink2);white-space:nowrap">${D.info}</span>`;
+ const box=(p,h)=>`<div class="la" style="background:rgba(14,14,16,.92);padding:${p}">${h}</div>`;
+ if(size==='klein') return box('11px 16px',`<div class="row">${val(32)}<span style="display:flex;flex-direction:column;align-items:flex-end;gap:3px">${brand}${info}</span></div>`);
+ if(size==='mittel') return box('13px 16px',`${head}<div class="row" style="margin-top:8px;gap:12px"><div>${val(46)}<div style="margin-top:6px">${info}</div></div><div style="flex:1;max-width:140px">${dots(D.ser,140,62)}</div></div>`);
+ return box('12px 16px',`<div class="row">${val(40)}<span style="display:flex;flex-direction:column;align-items:flex-end;gap:3px">${brand}<span class="xs" style="letter-spacing:.14em;color:${a.k==='glukose'?'#a1a1a6':a.c}">${D.lab}</span>${info}</span></div><div style="margin-top:8px">${dots(D.long,300,74,{r:2.2,lin:[50,250]})}</div>`);}
+function laList(){const act=LA.find(a=>a.on&&a.now);
+ return setPage('Live-Aktivitäten',`<div class="cap" style="margin:-6px 4px 14px">Es läuft immer nur eine: die oberste, die gerade zutrifft.</div>
+  <div class="cap0">REIHENFOLGE</div><div class="grp">${LA.map(a=>`<div class="ln" data-row="${a.k}">
+   <span data-grip="${a.k}" style="cursor:grab;touch-action:none;padding:8px 2px;display:flex">${ic('grip',20,'#7c7c82')}</span>
+   <span style="width:32px;height:32px;border-radius:50%;background:${a.c};display:flex;align-items:center;justify-content:center;flex:none;transition:opacity .25s;opacity:${a.on?1:.35}">${ic(a.i,17,'#101012')}</span>
+   <span style="flex:1;min-width:0;transition:opacity .25s;opacity:${a.on?1:.45}"><span style="font-weight:600">${a.n}</span>${a===act?'<span class="live">läuft</span>':''}<div class="sm" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${a.w}</div></span>
+   <span class="tg ${a.on?'on':''}" data-tog="${a.k}"></span>${ic('chev',14,'#5a5a5e')}</div>`).join('')}</div>
+  <div class="cap">Zum Verschieben am Griff ziehen. Antippen öffnet die Ansicht.</div>`,{anim:LAdir});}
+function laDetail(k){const a=LA.find(x=>x.k===k),c=LAC[k],D=LAD[k];
+ const seg=(key,vals)=>`<div class="seg3">${vals.map(v=>`<span data-cfg="${key}|${v}" class="${c[key]===v?'on':''}">${v}</span>`).join('')}</div>`;
+ const left=`<span style="color:${tone(D.v)}">${D.v}${c.L==='Wert + Pfeil'?' '+D.ar:''}</span>`;
+ return setPage(a.n,`<div class="pv"><div class="isl">${left}<span>${RIGHT[c.R](k)}</span></div><div style="animation:pop .28s">${laCard(a,c.size)}</div></div>
+  <div class="cap0">GRÖSSE AUF DEM SPERRBILDSCHIRM</div>${seg('size',['klein','mittel','groß'])}
+  <div class="cap0" style="margin-top:16px">DYNAMIC ISLAND · LINKS</div>${seg('L',['Wert','Wert + Pfeil'])}
+  <div class="cap0" style="margin-top:12px">DYNAMIC ISLAND · RECHTS</div>${seg('R',Object.keys(RIGHT))}
+  <div class="grp" style="margin-top:16px">${ln(`<span style="flex:1">Anzeigen</span><span class="tg ${a.on?'on':''}" data-tog="${k}"></span>`)}${ln(`<span style="flex:1">Erscheint</span><span class="sm" style="font-size:13.5px">${a.w}</span>`)}</div>`,
+  {back:'Live-Aktivitäten',anim:LAdir,ttl:`<span style="width:36px;height:36px;border-radius:50%;background:${a.c};display:inline-flex;align-items:center;justify-content:center">${ic(a.i,19,'#101012')}</span>`});}
+function laDraw(dir=''){LAdir=dir;if(cur==='einst')$('#phone').innerHTML=scenes.einst.phone();LAdir='';}
+function buzz(kind){const h=$('#phone .hap');if(!h)return;h.textContent='Haptik · '+kind;h.classList.remove('go');void h.offsetWidth;h.classList.add('go');}
+document.addEventListener('click',e=>{if(cur!=='einst')return;const t=e.target.closest('[data-tog],[data-cfg],[data-back],[data-row]');if(!t||e.target.closest('[data-grip]'))return;
+ if(t.dataset.tog){const a=LA.find(x=>x.k===t.dataset.tog);a.on=!a.on;t.classList.toggle('on',a.on);buzz(a.on?'an':'aus');setTimeout(()=>laDraw(),280);return}
+ if(t.dataset.cfg){const [k,v]=t.dataset.cfg.split('|');LAC[LAopen][k]=v;buzz('Auswahl');laDraw();return}
+ if(t.dataset.back!==undefined){if(LAopen){LAopen=null;laDraw('back')}return}
+ if(t.dataset.row){LAopen=t.dataset.row;laDraw('in')}});
+// Ziehen am Griff: die Zeile folgt dem Finger, die anderen weichen animiert aus, beim Loslassen rastet sie ein
+document.addEventListener('pointerdown',e=>{const g=e.target.closest('[data-grip]');if(!g||cur!=='einst')return;e.preventDefault();
+ const rows=[...g.closest('.grp').querySelectorAll('[data-row]')],from=rows.findIndex(r=>r.contains(g)),row=rows[from],H=row.offsetHeight,y0=e.clientY;let to=from;
+ const ease='transform .22s cubic-bezier(.2,.8,.2,1)';
+ row.style.cssText+=';position:relative;z-index:5;transition:box-shadow .2s,background .2s;box-shadow:0 12px 30px rgba(0,0,0,.65);background:#2c2c2e;transform:scale(1.02)';buzz('Anheben');
+ rows.forEach(r=>{if(r!==row)r.style.transition=ease});
+ const mv=ev=>{const dy=Math.max(-from*H,Math.min((rows.length-1-from)*H,ev.clientY-y0));row.style.transform=`translateY(${dy}px) scale(1.02)`;
+  const t=from+Math.round(dy/H);if(t!==to){to=t;buzz('Tick')}
+  rows.forEach((r,i)=>{if(r!==row)r.style.transform=(from<to&&i>from&&i<=to)?`translateY(${-H}px)`:(from>to&&i<from&&i>=to)?`translateY(${H}px)`:''})};
+ const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);
+  row.style.transition=ease+',box-shadow .2s';row.style.transform=`translateY(${(to-from)*H}px)`;row.style.boxShadow='none';
+  setTimeout(()=>{const [m]=LA.splice(from,1);LA.splice(to,0,m);laDraw();buzz('Ablegen')},230)};
+ addEventListener('pointermove',mv);addEventListener('pointerup',up);});
+draw();
+</script>
+</body>
+</html>
