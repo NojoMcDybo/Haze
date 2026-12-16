@@ -13,11 +13,19 @@ extension Model {
         let c = UNMutableNotificationContent()
         c.body = m.body
         c.threadIdentifier = "morning"
+        // Aufgezogen zeigt HazeNotify die Kacheln aus diesen Zeilen.
+        c.categoryIdentifier = "morning"
+        if let d = try? JSONEncoder().encode(m.rows), let s = String(data: d, encoding: .utf8) { c.userInfo = ["rows": s] }
         c.interruptionLevel = .passive
         let r = UNNotificationRequest(identifier: "morning-\(m.night)", content: c, trigger: nil)
         if (try? await UNUserNotificationCenter.current().add(r)) != nil, !test {
             UserDefaults.standard.set(m.night, forKey: "morningNight")
         }
+    }
+
+    // Kategorie „morning“ bei jedem Start setzen, sonst nimmt iOS die Erweiterung HazeNotify nicht.
+    static func registerCategories() {
+        UNUserNotificationCenter.current().setNotificationCategories([UNNotificationCategory(identifier: "morning", actions: [], intentIdentifiers: [])])
     }
 
     static func allowNotes() async -> Bool {

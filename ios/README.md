@@ -27,6 +27,50 @@ Entworfen in `docs/design/iphone-vorschau-3.html`, Wert, Kurve, Einstellungen un
 - Einzelheiten als Blatt, Grafik zuerst (`docs/design/iphone-vorschau-4.html`, Variante B): Pumpe mit Basal der letzten 6 h gegen das Profil, Erholung mit HRV über 14 Nächte sowie Body Battery und Stress seit Mitternacht, Nächte mit tiefstem Wert und Mittel, Training mit Abfall je Sportart. Im Verlauf auf Jetzt zeigt Antippen Wert und Uhrzeit, Halten und Ziehen fährt durch die Werte.
 - Farben: Grau aus `src/nojo/nojo-ui.css`; Glukose im Zielbereich auf Jetzt und im Widget weiß bzw. schwarz wie Nebel, in Auswertung und Einzelheiten hellblau; Rot unter 70, Gelb über 180; Schlafphasen, Body Battery und Stress wie am PC (`src/analysis.css`).
 
+## Live-Aktivität, Widgets, Siri, Vorlesen (0.4)
+
+Entworfen in `docs/design/widget-vorschau.html`. Gezeigt werden nur Daten und Auswertungen, keine Ratschläge.
+
+- **Eine Live-Aktivität** (`LiveAttributes.swift`, `Live.swift`, Ansicht `LiveCard.swift`, im Widget `HazeWidget/LiveActivity.swift`):
+  - `mode` wechselt zwischen Training, Ketone, Basal, Nacht und Glukose. Neu starten geht nur bei offener App, danach wechselt nur der Inhalt.
+  - Es läuft die oberste eingeschaltete Ansicht, deren Bedingung zutrifft. Ketone greift ab 250 mg/dl oder bei „Krank“.
+  - Sperrbild in klein, mittel und groß. „Groß“ zeigt 3 h linear über die volle Breite.
+  - In der Dynamic Island ist links und rechts wählbar.
+  - `.small` für CarPlay und den Smart Stack der Uhr zeigt 2 h linear.
+  - Nach 15 min ohne neuen Wert ist der Wert durchgestrichen.
+- **Einstellungen › Live-Aktivitäten** (`LiveSettings.swift`): Reihenfolge am Griff, Schalter, Ansicht je Aktivität mit Vorschau.
+- **Widgets** (`HazeWidget/`):
+  - Sperrbild rund mit 5-Minuten-Ring und rechteckig mit Alter und IOB, beide mit den Zuständen „veraltet“ und „privat“;
+  - Erholung (Basalbedarf, HRV, Ruhepuls);
+  - Schlaf + Glukose (Schlafprofil wie Health, Phasen aus `shared/sync/health.mjs` `lastNight`);
+  - StandBy mit 3/6/12/24 h und etwa 36 Punkten, nachts #b8332a.
+- **Morgenmeldung** (`MorningNote.swift`, `shared/analysis/morning.mjs`):
+  - HRV, Ruhepuls, Schlaf und Insulin von gestern, je gegen den Median der 14 Tage davor;
+  - eingeklappt nur als Text, aufgezogen als vier Kacheln mit den letzten sieben Morgen (`HazeNotify/`, App-ID `de.nojo.haze.notify` mit App Group).
+  - Ausgelöst wird sie, sobald Health die Nacht liefert (Schlafende, auch erst nach dem Garmin-Sync) und Haze läuft. Ein Auslöser über den ersten Puls in Health ist nicht gebaut.
+- **Schnellwahl** (`QuickMenu.swift`, `haze://schnellwahl`): Training starten oder beenden, Basal, Krank, Nacht, Keton, Wert vorlesen.
+  - Steuerelemente fürs Kontrollzentrum und die Aktionstaste stehen in `HazeWidget/Controls.swift` und öffnen die App über `OpenHazeIntent`.
+- **Siri** (`SiriValue.swift`): „Haze-Wert“ antwortet mit Wert, Richtung und Änderung, der Ausschnitt zeigt die letzte Stunde.
+- **Vorlesen** (`Speaker.swift`):
+  - nur über Kopfhörer, AirPods oder CarPlay;
+  - mischt sich in andere Wiedergabe und macht sie kurz leiser;
+  - regelmäßig oder sofort ab ± N mg/dl.
+- **Symbole:** `node ios/icons.mjs` erzeugt `FolioIcons.swift` aus `ICONS` der Vorlage (Nojo Folio, 24er Raster, Linie 1,6).
+
+**Offen, nur auf dem iPhone prüfbar:**
+- wie oft iOS die App über den Puls weckt;
+- Ansichtswechsel im Hintergrund;
+- das Aussehen in Dynamic Island und CarPlay (das iPhone 13 hat keine Dynamic Island);
+- StandBy nachts (rendert iOS dann nicht vollfarbig?);
+- ob ♥︎ in der Mitteilung als Schriftzeichen erscheint;
+- Siri-Sätze auf Deutsch;
+- die Ansage bei gesperrtem iPhone.
+
+**Platzhalter:** die Bedingungen „Nacht am Ladekabel“ und „Training läuft“ (= Uhr verbunden).
+
+**Wartet auf Nojo:**
+- Schalter „auch in Nightscout“: braucht Schreibrechte und ist deshalb nicht gebaut.
+
 ## Daten am iPhone
 
 | Quelle | Was | Grenze |
@@ -36,7 +80,8 @@ Entworfen in `docs/design/iphone-vorschau-3.html`, Wert, Kurve, Einstellungen un
 | Apple Health (Garmin Connect) | Puls, Ruhepuls, Schritte, Schlafphasen, Trainings | keine HRV |
 | Garmin Connect direkt | HRV, Stress, Body Battery, Schlafwert, Trainingsbereitschaft | Anmeldung selbst auf Garmins Seite (Einstellungen); Haze sieht kein Passwort |
 | Widget (`HazeWidget/`) | Wert, Pfeil, 30-min-Tendenz, Belastung | holt Share selbst (Schlüsselbund in der App Group), Rest aus der Momentaufnahme der App (`Snapshot.swift`); Neuladen etwa alle 15–30 min |
-| Bluetooth (`HeartRate.swift`) | Live-Puls der Uhr (Herzfrequenz übertragen) | Sekunden; nur bei offener App; speist die Belastungs-Vorschau (`shared/analysis/effort.mjs`) |
+| Bluetooth (`HeartRate.swift`) | Live-Puls der Uhr (Herzfrequenz übertragen) | Sekunden; bleibt im Hintergrund verbunden (bluetooth-central) und weckt die App, die dann Share höchstens alle 5 min liest; speist die Belastungs-Vorschau (`shared/analysis/effort.mjs`) |
+| Ketone (`KetoneEntry.swift`) | Blut (mmol/l), Urin (negativ bis +++), Atem (ppm), selbst eingetragen | nur auf diesem iPhone; nichts geht an Nightscout |
 | Tandem Source (direkt, `Tandem.swift`) | Bolus, Kohlenhydrate, Basal mit Quelle (Profil/Control-IQ), Modus, Pause, Katheter, Kartusche | etwa stündlicher Upload der Tandem-App; inoffizielle Schnittstelle wie tconnectsync 3.0.3, übersetzt in `shared/sync/tandem-source.mjs` |
 
 ## Build und TestFlight

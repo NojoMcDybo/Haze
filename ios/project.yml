@@ -24,6 +24,7 @@ targets:
         buildPhase: resources
     dependencies:
       - target: HazeWidget
+      - target: HazeNotify
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: de.nojo.haze
@@ -87,3 +88,31 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
+  # Aufgezogene Morgenmeldung (MorningNote.swift setzt die Kategorie „morning“); App-ID im Portal angelegt (16.12.).
+  HazeNotify:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: HazeNotify
+      - path: Haze/Folio.swift
+      - path: Haze/FolioIcons.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.nojo.haze.notify
+    entitlements:
+      path: HazeNotify/HazeNotify.entitlements
+      properties:
+        com.apple.security.application-groups: [group.de.nojo.haze]
+    info:
+      path: HazeNotify/Info.plist
+      properties:
+        CFBundleDisplayName: Haze
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.content-extension
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationViewController
+          NSExtensionAttributes:
+            UNNotificationExtensionCategory: morning
+            UNNotificationExtensionInitialContentSizeRatio: 0.75
+            UNNotificationExtensionDefaultContentHidden: true

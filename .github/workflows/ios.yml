@@ -57,8 +57,11 @@ jobs:
           test -f "$APP/engine.js" || { echo "::error::engine.js fehlt im App-Paket"; exit 1; }
           WIDGET="$APP/PlugIns/HazeWidget.appex"
           test -d "$WIDGET" || { echo "::error::Widget fehlt im App-Paket"; exit 1; }
-          # von innen nach außen: erst das Widget, dann die App
+          NOTIFY="$APP/PlugIns/HazeNotify.appex"
+          test -d "$NOTIFY" || { echo "::error::Mitteilungs-Erweiterung fehlt im App-Paket"; exit 1; }
+          # von innen nach außen: erst die Erweiterungen, dann die App
           codesign --force --sign - --entitlements HazeWidget/HazeWidget.entitlements "$WIDGET"
+          codesign --force --sign - --entitlements HazeNotify/HazeNotify.entitlements "$NOTIFY"
           codesign --force --sign - --entitlements Haze/Haze.entitlements "$APP"
           codesign -d --entitlements - "$APP"
       - name: Secrets vorhanden?
