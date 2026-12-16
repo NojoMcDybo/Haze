@@ -423,18 +423,28 @@ struct NowDetail: View {
     // Erholung aus Garmin: HRV der letzten Nacht gegen das eigene Mittel, dazu die letzten Tageswerte.
     @ViewBuilder private var recovery: some View {
         if let b = model.body {
-            if let h = b.hrv {
+            if let nights = b.hrvNights, nights.count >= 3 {
+                ChartCard(caption: "HRV · \(nights.count) Nächte", unit: "ms") { HRVNights(nights: nights, base: b.hrv?.base)  } legend: { Legend(items: [(Theme.ink.opacity(0.2), "üblich (±15 %)"), (Theme.high, "deutlich darunter")]) }
+            } else if let h = b.hrv {
                 HRVBand(value: h.value, base: h.base).padding(.vertical, 4)
-                LabeledContent("HRV letzte Nacht", value: "\(h.value.whole) ms" + (h.base.map { " · Mittel \($0.whole)" } ?? ""))
-                if let base = h.base, h.value <= base * 0.85 {
-                    Text("Deutlich unter deinem Mittel der 4 Wochen davor. Wie viel Basal solche Tage brauchten, steht unter „Basalbedarf“.")
-                        .font(.caption).foregroundStyle(Ink.high)
-                }
             }
-            if let v = b.bodyBattery { LabeledContent { Text("\(v.value.whole) · \(v.time.clock)").foregroundStyle(Theme.battery) } label: { Text("Body Battery") } }
-            if let v = b.stress { LabeledContent { Text("\(v.value.whole) · \(v.time.clock)").foregroundStyle(Theme.stress) } label: { Text("Stress") } }
-            if let v = b.readiness { LabeledContent("Trainingsbereitschaft", value: v.value.whole) }
-            if let v = b.sleepScore { LabeledContent("Schlafwert", value: v.value.whole) }
+            if let s = b.batteryToday, s.count >= 2 {
+                ChartCard(caption: "Body Battery heute", unit: b.bodyBattery?.value.whole ?? "", tint: Theme.battery) { DayCurve(points: s, tint: Theme.battery, bars: false) } legend: { EmptyView() }
+            }
+            if let s = b.stressToday, !s.isEmpty {
+                ChartCard(caption: "Stress heute", unit: b.stress?.value.whole ?? "", tint: Theme.stress) { DayCurve(points: s, tint: Theme.stress, bars: true) } legend: { EmptyView() }
+            }
+            VStack(spacing: 0) {
+                if let h = b.hrv { KV("HRV letzte Nacht", "\(h.value.whole) ms" + (h.base.map { " · Mittel \($0.whole)" } ?? "")) }
+                if let v = b.bodyBattery { KV("Body Battery", "\(v.value.whole) · \(v.time.clock)", tint: Theme.battery) }
+                if let v = b.stress { KV("Stress", "\(v.value.whole) · \(v.time.clock)", tint: Theme.stress) }
+                if let v = b.readiness { KV("Trainingsbereitschaft", v.value.whole) }
+                if let v = b.sleepScore { KV("Schlafwert", v.value.whole) }
+            }
+            if let h = b.hrv, let base = h.base, h.value <= base * 0.85 {
+                Text("HRV deutlich unter deinem Mittel der 4 Wochen davor. Wie viel Basal solche Tage brauchten, steht unter „Basalbedarf“.")
+                    .font(.caption).foregroundStyle(Ink.high)
+            }
             Text("Aus Garmin Connect, so aktuell wie die letzte Synchronisierung der Uhr mit der Garmin-App.").font(.footnote).foregroundStyle(Theme.ink3)
         }
     }
@@ -483,15 +493,173 @@ struct NowDetail: View {
 
     @ViewBuilder private var pump: some View {
         if let p = model.pump {
-            if let b = p.basal, let rate = b.rate {
-                LabeledContent("Basal", value: "\(rate.units) E/h" + (b.source.map { " · \($0)" } ?? ""))
-                if let profile = b.profile, abs(profile - rate) >= 0.01 { LabeledContent("Laut Profil", value: "\(profile.units) E/h") }
+            if model.basalSteps.count >= 2 {
+                ChartCard(caption: "Basal letzte 6 h", unit: "E/h") { BasalSteps(steps: model.basalSteps, until: p.time)  } legend: { Legend(items: [(Theme.range, "mehr als Profil"), (Theme.high, "weniger")], dashed: "Profil") }
             }
-            if let m = p.mode, let text = m.text, text != "Normal" { LabeledContent("Modus", value: "\(text) seit \(m.since.clock)") }
-            if let i = p.iob, let v = i.value { LabeledContent("Aktives Insulin", value: "\(v.units) E (\(i.time.clock))") }
+            VStack(spacing: 0) {
+                if let b = p.basal, let rate = b.rate {
+                    KV("Basal jetzt", "\(rate.units) E/h" + (b.source.map { " · \($0)" } ?? ""))
+                    if let profile = b.profile, abs(profile - rate) >= 0.01 { KV("Laut Profil", "\(profile.units) E/h") }
+                }
+                if let i = p.iob, let v = i.value { KV("Insulin aktiv", "\(v.units) E · \(i.time.clock)") }
+                if let m = p.mode, let text = m.text { KV("Modus", text == "Normal" ? text : "\(text) seit \(m.since.clock)") }
+            }
             if p.closedLoop == false { Text("Control-IQ ist aus.").font(.subheadline).foregroundStyle(Ink.high) }
             Text("Stand der Pumpe: \(p.time.clock) · Tandem lädt etwa stündlich hoch").font(.footnote).foregroundStyle(Theme.ink3)
             if let e = model.tandemError { Text("Tandem: \(e)").font(.footnote).foregroundStyle(Ink.high) }
+        }
+    }
+}
+
+// Einzelheiten „Grafik zuerst“ (Vorschau 4, Variante B): Karte mit Beschriftung, Grafik und Legende, darunter die Werte als Zeilen.
+struct ChartCard<Content: View, L: View>: View {
+    let caption: String
+    var unit = ""
+    var tint: Color = Theme.ink3
+    @ViewBuilder var content: Content
+    @ViewBuilder var legend: L
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(caption.uppercased()).foregroundStyle(Theme.ink3)
+                Spacer()
+                Text(unit).foregroundStyle(tint)
+            }
+            .font(Theme.mono(9.5)).tracking(1)
+            content
+            legend
+        }
+        .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 10)
+        .background(Theme.card, in: .rect(cornerRadius: 18))
+    }
+}
+
+struct Legend: View {
+    let items: [(Color, String)]
+    var dashed: String? = nil
+
+    var body: some View {
+        HStack(spacing: 14) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, i in
+                HStack(spacing: 5) { RoundedRectangle(cornerRadius: 3).fill(i.0).frame(width: 9, height: 9); Text(i.1) }
+            }
+            if let dashed {
+                HStack(spacing: 5) {
+                    RoundedRectangle(cornerRadius: 2).strokeBorder(Theme.ink3, style: StrokeStyle(lineWidth: 1, dash: [2, 2])).frame(width: 9, height: 9)
+                    Text(dashed)
+                }
+            }
+        }
+        .font(.system(size: 11.5)).foregroundStyle(Theme.ink2)
+        .padding(.top, 2)
+    }
+}
+
+// Wert als Zeile mit feiner Linie dazwischen.
+struct KV: View {
+    let key: String, value: String
+    var tint: Color = Theme.ink
+    init(_ key: String, _ value: String, tint: Color = Theme.ink) { self.key = key; self.value = value; self.tint = tint }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(key).font(.system(size: 14)).foregroundStyle(Theme.ink)
+            Spacer(minLength: 12)
+            Text(value).font(Theme.mono(13, .medium)).foregroundStyle(tint).multilineTextAlignment(.trailing)
+        }
+        .padding(.vertical, 10).padding(.horizontal, 2)
+        .overlay(alignment: .top) { Rectangle().fill(Theme.hair).frame(height: 1) }
+    }
+}
+
+// Basal als Stufen: über dem Profil blau, darunter gelb, sonst grau; Profil gestrichelt.
+struct BasalSteps: View {
+    let steps: [Model.BasalStep]
+    let until: Double
+
+    var body: some View {
+        let end = max(Date(timeIntervalSince1970: until / 1000), steps.last.map { $0.date.addingTimeInterval(300) } ?? .now)
+        let spans = steps.enumerated().map { i, s in (s, i + 1 < steps.count ? steps[i + 1].date : end) }
+        Chart {
+            ForEach(Array(spans.enumerated()), id: \.offset) { _, p in
+                RectangleMark(xStart: .value("von", p.0.date), xEnd: .value("bis", p.1), yStart: .value("0", 0.0), yEnd: .value("E/h", p.0.rate))
+                    .foregroundStyle(Self.tint(p.0).opacity(0.85))
+                if let pr = p.0.profile {
+                    RuleMark(xStart: .value("von", p.0.date), xEnd: .value("bis", p.1), y: .value("Profil", pr))
+                        .foregroundStyle(Theme.ink2).lineStyle(StrokeStyle(lineWidth: 1.2, dash: [3, 3]))
+                }
+            }
+        }
+        .chartXAxis { AxisMarks(values: .stride(by: .hour, count: 2)) { _ in AxisValueLabel(format: .dateTime.hour()) } }
+        .chartYAxis { AxisMarks(position: .trailing) { v in AxisGridLine(); AxisValueLabel { if let d = v.as(Double.self) { Text(d.units) } } } }
+        .frame(height: 130)
+        .accessibilityLabel("Basal der letzten 6 Stunden")
+    }
+
+    static func tint(_ s: Model.BasalStep) -> Color {
+        guard let p = s.profile else { return Theme.ink3 }
+        return s.rate > p + 0.05 ? Theme.range : s.rate < p - 0.05 ? Theme.high : Theme.ink3
+    }
+}
+
+// HRV je Nacht als Balken, üblicher Bereich (±15 % ums Mittel) als Band; deutlich darunter gelb, letzte Nacht kräftig.
+struct HRVNights: View {
+    let nights: [LoadResult.Body.HRVNight]
+    let base: Double?
+
+    var body: some View {
+        Chart {
+            ForEach(Array(nights.enumerated()), id: \.offset) { i, n in
+                BarMark(x: .value("Nacht", dayLabel(n.night)), y: .value("ms", n.value), width: .ratio(0.7))
+                    .foregroundStyle((base.map { n.value < $0 * 0.85 } ?? false) ? Theme.high : Theme.ink.opacity(i == nights.count - 1 ? 1 : 0.5))
+                    .cornerRadius(3)
+            }
+        }
+        .chartXAxis(.hidden)
+        .chartYAxis { AxisMarks(position: .trailing) }
+        .yBand(base.map { $0 * 0.85 }, base.map { $0 * 1.15 }, Theme.ink.opacity(0.08))
+        .frame(height: 110)
+    }
+}
+
+// Tagesverlauf seit Mitternacht bis 24 Uhr: Body Battery als Linie, Stress als Balken je Stunde.
+struct DayCurve: View {
+    let points: [[Double]]
+    let tint: Color
+    let bars: Bool
+
+    var body: some View {
+        let start = Calendar.current.startOfDay(for: .now), end = start.addingTimeInterval(86400)
+        let pts = points.compactMap { $0.count == 2 ? (Date(timeIntervalSince1970: $0[0] / 1000), $0[1]) : nil }
+        Chart {
+            ForEach(Array(pts.enumerated()), id: \.offset) { _, p in
+                if bars {
+                    BarMark(x: .value("Stunde", p.0, unit: .hour), y: .value("Wert", p.1)).foregroundStyle(tint.opacity(0.8)).cornerRadius(2)
+                } else {
+                    LineMark(x: .value("Zeit", p.0), y: .value("Wert", p.1)).foregroundStyle(tint).lineStyle(StrokeStyle(lineWidth: 2.2, lineCap: .round))
+                        .interpolationMethod(.monotone)
+                }
+            }
+        }
+        .chartXScale(domain: start...end)
+        .chartYScale(domain: 0...100)
+        .chartXAxis { AxisMarks(values: .stride(by: .hour, count: 6)) { _ in AxisGridLine(); AxisValueLabel(format: .dateTime.hour()) } }
+        .chartYAxis(.hidden)
+        .frame(height: bars ? 56 : 70)
+    }
+}
+
+extension View {
+    // Waagrechtes Band über die ganze Zeichenfläche (Zielbereich, üblicher Bereich), hinter den Marken.
+    func yBand(_ lo: Double?, _ hi: Double?, _ color: Color) -> some View {
+        chartBackground { proxy in
+            GeometryReader { g in
+                if let lo, let hi, let f = proxy.plotFrame, let a = proxy.position(forY: hi), let b = proxy.position(forY: lo) {
+                    let r = g[f]
+                    Rectangle().fill(color).frame(width: r.width, height: max(0, b - a)).position(x: r.midX, y: r.minY + (a + b) / 2)
+                }
+            }
         }
     }
 }

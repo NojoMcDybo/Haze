@@ -284,6 +284,10 @@ private struct NightsDetail: View {
 
     var body: some View {
         let shown = Array(nights.suffix(7).reversed()), low = nights.filter { ($0.hypos ?? 0) > 0 }.count
+        let recent = Array(nights.suffix(14))
+        if recent.contains(where: { $0.mean != nil }) {
+            ChartCard(caption: "\(recent.count) Nächte · Tiefster Wert und Mittel", unit: "mg/dL") { NightChart(nights: recent)  } legend: { Legend(items: [(Theme.range, "Mittel"), (Theme.low, "Tief unter 70"), (Theme.range.opacity(0.25), "70–180")]) }
+        }
         Text("\(low) von \(nights.count) Nächten mit Tief. Ohne Schlafdaten zählt die Konsens-Nacht von 0 bis 6 Uhr.").font(.subheadline).foregroundStyle(Theme.ink2)
         Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 7) {
             GridRow { head("Nacht"); head("Schlaf"); head("Dauer"); head("Bereich"); head("Min."); head("Tiefs") }
@@ -310,6 +314,7 @@ private struct TrainingDetail: View {
         if types.isEmpty {
             Text("Trainings kommen aus Apple Health (Garmin Connect schreibt sie dorthin).").font(.subheadline).foregroundStyle(Theme.ink2)
         } else {
+            ChartCard(caption: "Abfall je Training", unit: "mg/dL") { DropBars(types: types)  } legend: { Legend(items: [(Theme.ink, "mittlerer Abfall"), (Theme.low, "später tief")]) }
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 7) {
                 GridRow { head("Sportart"); head("n"); head("Start"); head("Abfall"); head("Tief"); head("später") }
                 ForEach(types, id: \.type) { t in
@@ -335,6 +340,59 @@ private struct TrainingDetail: View {
             }
             Text("Beschreibt nur, keine Empfehlung.").font(.caption).foregroundStyle(Theme.ink3)
         }
+    }
+}
+
+// Je Nacht eine Linie vom tiefsten Wert zum Mittel, Mittel blau, Tief rot; Zielbereich als Band.
+private struct NightChart: View {
+    let nights: [Analysis.Night]
+
+    var body: some View {
+        Chart {
+            ForEach(nights, id: \.night) { n in
+                let day = dayLabel(n.night)
+                if let lo = n.min, let m = n.mean {
+                    RuleMark(x: .value("Nacht", day), yStart: .value("min", lo), yEnd: .value("Mittel", m))
+                        .foregroundStyle(Theme.ink3.opacity(0.5)).lineStyle(StrokeStyle(lineWidth: 5, lineCap: .round))
+                }
+                if let lo = n.min, lo < 70 {
+                    PointMark(x: .value("Nacht", day), y: .value("min", lo)).foregroundStyle(Theme.low).symbolSize(42)
+                }
+                if let m = n.mean {
+                    PointMark(x: .value("Nacht", day), y: .value("Mittel", m)).foregroundStyle(Theme.range).symbolSize(54)
+                }
+            }
+        }
+        .chartXAxis(.hidden)
+        .chartYScale(domain: 40...260)
+        .chartYAxis { AxisMarks(position: .trailing, values: [70.0, 180]) }
+        .yBand(70, 180, Theme.range.opacity(0.17))
+        .frame(height: 150)
+    }
+}
+
+// Mittlerer Abfall je Sportart als waagrechte Balken, roter Punkt, wenn es später ein Tief gab.
+private struct DropBars: View {
+    let types: [Analysis.Activity]
+
+    var body: some View {
+        let shown = types.filter { $0.drop != nil }.sorted { ($0.drop ?? 0) > ($1.drop ?? 0) }
+        Chart {
+            ForEach(shown, id: \.type) { t in
+                BarMark(x: .value("Abfall", t.drop ?? 0), y: .value("Sport", "\(sport(t.type)) · \(t.n)×"), height: .ratio(0.55))
+                    .foregroundStyle(Theme.ink.opacity(0.8)).cornerRadius(3)
+                    .annotation(position: .trailing, alignment: .leading, spacing: 6) {
+                        Text("−\((t.drop ?? 0).whole)").font(Theme.mono(11)).foregroundStyle(Theme.ink2)
+                    }
+                if (t.withLateHypo ?? 0) > 0 {
+                    PointMark(x: .value("Abfall", t.drop ?? 0), y: .value("Sport", "\(sport(t.type)) · \(t.n)×"))
+                        .foregroundStyle(Theme.low).symbolSize(48)
+                }
+            }
+        }
+        .chartXAxis(.hidden)
+        .chartYAxis { AxisMarks(position: .leading) { _ in AxisValueLabel() } }
+        .frame(height: CGFloat(max(shown.count, 1)) * 30 + 8)
     }
 }
 

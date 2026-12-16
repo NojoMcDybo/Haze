@@ -24,6 +24,7 @@ Entworfen in `docs/design/iphone-vorschau-3.html`, Wert, Kurve, Einstellungen un
 - `NowView.swift`: Wert mittig mit gedrehtem Pfeil und Differenz, Verlauf als Punkte (logarithmisch 40–400, Zielband, 70/180/250, Dunst rechts vom letzten Wert). Der Zeitraum 3/6/12/24 h gleitet. Darunter Pumpe, Insulin aktiv, Control-IQ, Belastung, Erholung und Basalbedarf als Zeilen oder Kacheln.
 - `AnalysisView.swift`: Satz, Zeitraum 14/30/90 Tage, Zeit im Bereich, dann die Karten vom PC (Tagesprofil, Nächte, Training, Bewegung, Katheter, Wochen und Monate, Was sich wiederholt, Schlaf und Tag, Auffällig, Grenzen), ebenfalls als Zeilen oder Kacheln. Seite Körper: HRV, Schlafphasen, Basalbedarf.
 - `SettingsView.swift`: Quellen mit Stand (Ring mit Haken, Leiste „x von 4“). Beim Verbinden schließt sich der Ring, die Leiste leuchtet, eine Meldung kommt. Prognose erst nach Zustimmung, sonst bleibt rechts nur der Dunst.
+- Einzelheiten als Blatt, Grafik zuerst (`docs/design/iphone-vorschau-4.html`, Variante B): Pumpe mit Basal der letzten 6 h gegen das Profil, Erholung mit HRV über 14 Nächte sowie Body Battery und Stress seit Mitternacht, Nächte mit tiefstem Wert und Mittel, Training mit Abfall je Sportart. Im Verlauf auf Jetzt zeigt Antippen Wert und Uhrzeit, Halten und Ziehen fährt durch die Werte.
 - Farben: Grau aus `src/nojo/nojo-ui.css`; Glukose hellblau im Zielbereich, Rot unter 70, Gelb über 180; Schlafphasen, Body Battery und Stress wie am PC (`src/analysis.css`).
 
 ## Daten am iPhone

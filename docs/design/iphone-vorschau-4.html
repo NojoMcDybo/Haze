@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Haze iPhone – Vorschau 4: Einzelheiten</title>
+<style>
+/* Einzelheiten als Blatt: zwei Varianten für die Werte (A Zahlen mit kleiner Grafik, B Grafik zuerst) und das neue Auf- und Zufahren.
+   Farben wie Vorschau 3 und src/analysis.css. Alle Werte simuliert. */
+:root{--paper:#1c1c1e;--card:#242426;--sink:#2c2c2e;--ink:#f5f5f7;--ink2:#a1a1a6;--ink3:#7c7c82;--hair:rgba(255,255,255,.12);--low:#ff7971;--high:#edbc56;--range:#75b8ff;
+ --battery:#9085e9;--stress:#d95926;--deep:#199e70;--light:#3987e5;--rem:#d55181;--awake:#c98500;--scrim:rgba(0,0,0,.42);
+ --spring:cubic-bezier(.22,.9,.24,1);--sheetIn:cubic-bezier(.2,1.12,.3,1);--mono:ui-monospace,"SF Mono","DM Mono","Cascadia Code",Menlo,monospace;
+ font-family:-apple-system,system-ui,"Segoe UI Variable Text","Segoe UI",sans-serif;color:var(--ink);background:#0b0b0c}
+:root[data-theme=light]{--paper:#f2f2f4;--card:#fff;--sink:#ebebee;--ink:#1c1c1e;--ink2:#6e6e73;--ink3:#6e6e73;--hair:rgba(0,0,0,.1);--low:#c33a31;--high:#9a6a00;--range:#3a8fe0;
+ --battery:#4a3aa7;--stress:#eb6834;--deep:#1baf7a;--light:#2a78d6;--rem:#e87ba4;--awake:#eda100;--scrim:rgba(0,0,0,.2);background:#d8d8dc}
+*{box-sizing:border-box}body{margin:0}button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+.wrap{display:grid;grid-template-columns:minmax(330px,420px) 1fr;gap:36px;max-width:1180px;margin:0 auto;padding:28px 20px 60px;align-items:start}
+@media(max-width:860px){.wrap{grid-template-columns:1fr}.phoneCol{justify-self:center}}
+h1{font-size:24px;letter-spacing:-.5px;margin:0 0 6px}h2{font-size:17px;margin:24px 0 6px}p,li{color:var(--ink2);line-height:1.55;font-size:14.5px}
+.pick{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 2px}.pick button{padding:8px 12px;border-radius:12px;background:var(--card);box-shadow:inset 0 0 0 1px var(--hair);font-size:13.5px}
+.pick button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+.note{font-size:13px;color:var(--ink3)}
+.phoneCol{position:sticky;top:20px}
+.phone{width:390px;height:844px;border-radius:54px;background:#000;position:relative;overflow:hidden;box-shadow:0 0 0 10px #000,0 30px 80px rgba(0,0,0,.45)}
+@media(max-width:430px){.phone{transform:scale(.86);transform-origin:top center;margin-bottom:-118px}}
+.island{position:absolute;top:11px;left:50%;width:120px;height:34px;margin-left:-60px;border-radius:20px;background:#000;z-index:90}
+/* Seite dahinter: rückt zurück */
+.behind{position:absolute;inset:0;background:var(--paper);padding:62px 20px;transition:transform .52s var(--sheetIn),border-radius .52s var(--sheetIn)}
+.open .behind{transform:scale(.94);border-radius:30px}
+.behind .ttl{font-size:19px;font-weight:800;letter-spacing:-.035em}
+.behind .big{font-size:88px;font-weight:800;letter-spacing:-.06em;text-align:center;color:var(--range);margin:30px 0 10px}
+.behind .rows{background:var(--card);border-radius:18px;margin-top:150px}
+.behind .row{display:flex;justify-content:space-between;padding:13px 15px;border-top:1px solid var(--hair);font-size:14.5px;font-weight:600}
+.behind .row:first-child{border:0}.behind .row span{font-family:var(--mono);font-weight:400}
+.scrim{position:absolute;inset:0;background:var(--scrim);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);opacity:0;pointer-events:none;transition:opacity .34s var(--spring)}
+.open .scrim{opacity:1;pointer-events:auto}
+.sheet{position:absolute;left:0;right:0;bottom:0;max-height:86%;background:var(--paper);border-radius:26px 26px 0 0;padding:12px 20px 40px;transform:translateY(104%);
+ transition:transform .34s var(--spring);overflow-y:auto;scrollbar-width:none;box-shadow:0 -4px 24px rgba(0,0,0,.18)}
+.open .sheet{transform:none;transition:transform .52s var(--sheetIn)}
+.grab{width:38px;height:4px;border-radius:9px;background:var(--ink3);opacity:.5;margin:0 auto 16px}
+.content{opacity:0;transform:translateY(22px);transition:opacity .3s,transform .3s}
+.open .content{opacity:1;transform:none;transition:opacity .5s var(--spring) .07s,transform .5s var(--spring) .07s}
+.sheet h3{font-size:22px;font-weight:800;letter-spacing:-.03em;margin:0 0 14px}
+.lead{font-size:15px;font-weight:600;margin:0 0 12px;color:var(--ink)}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tile{background:var(--card);border-radius:16px;padding:12px;min-height:92px;display:flex;flex-direction:column}
+.tile .lb{font-family:var(--mono);font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink3)}
+.tile .v{font-size:26px;font-weight:800;letter-spacing:-1px;margin-top:auto;font-variant-numeric:tabular-nums}
+.tile .s{font-size:11.5px;color:var(--ink2);margin-top:2px}
+.tile svg{margin-top:6px}
+.chart{background:var(--card);border-radius:18px;padding:12px 12px 8px;margin-bottom:8px}
+.chart .cap{font-family:var(--mono);font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink3);margin-bottom:6px;display:flex;justify-content:space-between}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--ink2);margin:6px 2px 10px}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.kv{display:flex;justify-content:space-between;padding:10px 2px;border-top:1px solid var(--hair);font-size:14px}.kv b{font-family:var(--mono);font-weight:500}
+.foot{font-size:11.5px;color:var(--ink3);margin-top:10px;line-height:1.45}
+.mono{font-family:var(--mono)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="phoneCol">
+    <div class="phone" id="phone">
+      <div class="island"></div>
+      <div class="behind">
+        <div class="ttl">haze.</div>
+        <div class="big">124</div>
+        <div class="rows">
+          <div class="row">Pumpe <span>0,85 E/h</span></div>
+          <div class="row">Erholung <span>normal</span></div>
+          <div class="row">Basalbedarf heute <span>+8 %</span></div>
+        </div>
+      </div>
+      <div class="scrim" id="scrim"></div>
+      <div class="sheet" id="sheet"><div class="grab"></div><div class="content" id="content"></div></div>
+    </div>
+  </div>
+  <div>
+    <h1>Einzelheiten: Werte als Grafik</h1>
+    <p>Dein Wunsch aus der Notiz: Auf- und Zufahren der Einzelheiten überarbeiten und die Werte sichtbar machen. Die Animation unten ist schon so gebaut (Build 0.3.x), die Grafiken noch nicht.</p>
+    <h2>Variante</h2>
+    <div class="pick" id="variant">
+      <button data-v="A" aria-pressed="true">A · Zahlen mit kleiner Grafik</button>
+      <button data-v="B" aria-pressed="false">B · Grafik zuerst</button>
+    </div>
+    <p class="note">A: oben Kacheln mit dem Wert und einer Mini-Grafik, darunter der Text. B: oben eine große Grafik über Stunden oder Tage, die Werte als Legende darunter.</p>
+    <h2>Einzelheit</h2>
+    <div class="pick" id="detail">
+      <button data-d="pump" aria-pressed="true">Pumpe</button>
+      <button data-d="recovery" aria-pressed="false">Erholung</button>
+      <button data-d="nights" aria-pressed="false">Nächte</button>
+      <button data-d="training" aria-pressed="false">Training</button>
+    </div>
+    <h2>Auf- und Zufahren</h2>
+    <div class="pick">
+      <button id="toggle">Blatt schließen</button>
+      <button id="theme">Hell / Dunkel</button>
+    </div>
+    <ul>
+      <li>Auf: Blatt mit leichter Feder, die Seite dahinter rückt zurück (94 %, runde Ecken), der Inhalt kommt 70 ms später von unten.</li>
+      <li>Zu: schneller und ohne Nachschwingen.</li>
+      <li>Wegwischen überall, wenn der Inhalt oben steht; 30 % oder schnell schließt, sonst federt es zurück.</li>
+    </ul>
+    <p class="note">Beispieldaten, simuliert.</p>
+  </div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+let V='A',D='pump';
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+// Kleiner SVG-Helfer
+const svg=(w,h,body)=>`<svg width="100%" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="display:block;height:${h}px">${body}</svg>`;
+const rnd=(s=>()=>((s=Math.imul(s^s>>>15,1|s)+0x6d2b79f5|0)>>>0)/4294967296)(7);
+// Simulierte Daten
+const basal=Array.from({length:72},(_,i)=>{const t=i/72;return Math.max(0,+(0.7+0.35*Math.sin(t*9)+(t>.55&&t<.7?-.7:0)+(rnd()-.5)*.15).toFixed(2))});
+const profile=basal.map((_,i)=>i<36?0.7:0.75);
+const hrv=Array.from({length:14},(_,i)=>Math.round(52+8*Math.sin(i*.9)+(i===9?-14:0)+(rnd()-.5)*6)),hrvBase=52;
+const battery=Array.from({length:48},(_,i)=>Math.round(Math.max(8,i<14?20+i*5:Math.min(95,90-(i-14)*2.1))));
+const stress=Array.from({length:24},(_,i)=>Math.round(15+30*Math.max(0,Math.sin((i-7)/3))+rnd()*18));
+const nights=Array.from({length:14},(_,i)=>{const m=118+Math.round((rnd()-.5)*30);return {min:m-18-Math.round(rnd()*12)-(i===4||i===10?48:0),mean:m,max:m+40+Math.round(rnd()*40)}});
+const lows=nights.filter(n=>n.min<70).length;
+const sports=[["Laufen",14,-38,3],["Radfahren",6,-24,1],["Krafttraining",5,-9,0],["Gehen",9,-14,0]];
+function stepPath(vals,w,h,max){let d='';vals.forEach((v,i)=>{const x=i/vals.length*w,x2=(i+1)/vals.length*w,y=h-v/max*h;d+=(i?`L${x},${y}`:`M${x},${y}`)+`L${x2},${y}`});return d}
+function line(vals,w,h,lo,hi){return vals.map((v,i)=>`${i?'L':'M'}${(i/(vals.length-1)*w).toFixed(1)},${(h-(v-lo)/(hi-lo)*h).toFixed(1)}`).join('')}
+function ring(v,col){const r=15,c=2*Math.PI*r;return `<svg width="38" height="38" viewBox="0 0 38 38"><circle cx="19" cy="19" r="${r}" fill="none" stroke="var(--sink)" stroke-width="5"/><circle cx="19" cy="19" r="${r}" fill="none" stroke="${col}" stroke-width="5" stroke-linecap="round" stroke-dasharray="${c*v/100} ${c}" transform="rotate(-90 19 19)"/></svg>`}
+function hrvBand(v){const lo=hrvBase*.7,hi=hrvBase*1.3,x=t=>((t-lo)/(hi-lo)*100).toFixed(1);return svg(100,14,`<rect x="0" y="4" width="100" height="6" rx="3" fill="var(--sink)"/><rect x="${x(hrvBase*.85)}" y="4" width="${x(hrvBase*1.15)-x(hrvBase*.85)}" height="6" fill="var(--ink)" opacity=".22"/><circle cx="${x(v)}" cy="7" r="5" fill="var(--ink)" stroke="var(--card)" stroke-width="2"/>`)}
+const D_={
+ pump:{title:'Pumpe',
+  A:()=>`<div class="tiles">
+   <div class="tile"><div class="lb">Basal jetzt</div><div class="v">0,85</div><div class="s">E/h · Control-IQ · Profil 0,70</div>${svg(150,26,`<path d="${stepPath(basal.slice(-24),150,26,1.4)}" fill="none" stroke="var(--ink)" stroke-width="1.6"/>`)}</div>
+   <div class="tile"><div class="lb">Insulin aktiv</div><div class="v">1,4 E</div><div class="s">Stand 14:32</div>${svg(150,26,`<path d="${line([2.6,2.3,2.0,1.8,1.6,1.4],150,22,0,3)}" fill="none" stroke="var(--range)" stroke-width="2"/>`)}</div>
+   <div class="tile"><div class="lb">Modus</div><div class="v">Normal</div><div class="s">Control-IQ an</div></div>
+   <div class="tile"><div class="lb">Letzte 6 h</div><div class="v">+12 %</div><div class="s">mehr als Profil</div></div></div>
+   <p class="foot">Stand der Pumpe 14:32 · Tandem lädt etwa stündlich hoch.</p>`,
+  B:()=>`<div class="chart"><div class="cap"><span>Basal letzte 6 h</span><span>E/h</span></div>${svg(330,120,
+     `<line x1="0" x2="330" y1="${120-0.7/1.4*120}" y2="${120-0.7/1.4*120}" stroke="var(--ink3)" stroke-dasharray="4 4"/>`+
+     basal.map((v,i)=>{const w=330/72,x=i*w,y=120-v/1.4*120,c=v>profile[i]+.05?'var(--range)':v<profile[i]-.05?'var(--high)':'var(--ink3)';return `<rect x="${x+.3}" y="${y}" width="${w-.6}" height="${120-y}" rx="1" fill="${c}" opacity=".85"/>`}).join('')
+   )}<div class="legend"><span><i style="background:var(--range)"></i>mehr als Profil</span><span><i style="background:var(--high)"></i>weniger</span><span><i style="border:1px dashed var(--ink3)"></i>Profil</span></div></div>
+   <div class="kv">Basal jetzt <b>0,85 E/h · Control-IQ</b></div><div class="kv">Insulin aktiv <b>1,4 E</b></div><div class="kv">Modus <b>Normal</b></div>
+   <p class="foot">Stand der Pumpe 14:32 · Tandem lädt etwa stündlich hoch.</p>`},
+ recovery:{title:'Erholung',
+  A:()=>`<div class="tiles">
+   <div class="tile"><div class="lb">HRV letzte Nacht</div><div class="v">${hrv.at(-1)} ms</div><div class="s">Mittel ${hrvBase} · üblich ±15 %</div>${hrvBand(hrv.at(-1))}</div>
+   <div class="tile"><div class="lb">Body Battery</div><div style="display:flex;align-items:end;justify-content:space-between;margin-top:auto"><div class="v" style="color:var(--battery)">62</div>${ring(62,'var(--battery)')}</div><div class="s">Stand 14:10</div></div>
+   <div class="tile"><div class="lb">Stress</div><div style="display:flex;align-items:end;justify-content:space-between;margin-top:auto"><div class="v" style="color:var(--stress)">31</div>${ring(31,'var(--stress)')}</div><div class="s">niedrig</div></div>
+   <div class="tile"><div class="lb">Schlafwert</div><div class="v">78</div><div class="s">Bereitschaft 64</div></div></div>
+   <p class="foot">Aus Garmin Connect, so aktuell wie die letzte Synchronisierung.</p>`,
+  B:()=>`<div class="chart"><div class="cap"><span>HRV · 14 Nächte</span><span>ms</span></div>${svg(330,96,
+     `<rect x="0" y="${96-(hrvBase*1.15-30)/40*96}" width="330" height="${(hrvBase*.3)/40*96}" fill="var(--ink)" opacity=".08"/>`+
+     hrv.map((v,i)=>{const w=330/14,y=96-(v-30)/40*96;return `<rect x="${i*w+3}" y="${y}" width="${w-6}" height="${96-y}" rx="3" fill="${v<hrvBase*.85?'var(--high)':'var(--ink)'}" opacity="${i===13?1:.55}"/>`}).join(''))}
+   <div class="legend"><span><i style="background:var(--ink);opacity:.2"></i>üblich (±15 %)</span><span><i style="background:var(--high)"></i>deutlich darunter</span></div></div>
+   <div class="chart"><div class="cap"><span>Body Battery heute</span><span style="color:var(--battery)">62</span></div>${svg(330,60,`<path d="${line(battery.slice(0,30),198,56,0,100)}" fill="none" stroke="var(--battery)" stroke-width="2.2"/>`)}</div>
+   <div class="chart"><div class="cap"><span>Stress heute</span><span style="color:var(--stress)">31</span></div>${svg(330,40,stress.slice(0,15).map((v,i)=>`<rect x="${i*22+2}" y="${40-v/100*40}" width="18" height="${v/100*40}" rx="2" fill="var(--stress)" opacity=".8"/>`).join(''))}</div>`},
+ nights:{title:'Nächte',
+  A:()=>`<div class="tiles">
+   <div class="tile"><div class="lb">Mittel nachts</div><div class="v" style="color:var(--range)">121</div><div class="s">mg/dL · 0–6 Uhr</div>${svg(150,24,nights.map((n,i)=>`<circle cx="${i*10.5+5}" cy="${24-(n.mean-70)/110*24}" r="2.6" fill="var(--range)"/>`).join(''))}</div>
+   <div class="tile"><div class="lb">Mit Tief</div><div class="v" style="color:var(--low)">${lows} / 14</div><div class="s">unter 70</div>${svg(150,14,nights.map((n,i)=>`<rect x="${i*10.7}" y="2" width="8.5" height="10" rx="2" fill="${n.min<70?'var(--low)':'var(--sink)'}"/>`).join(''))}</div>
+   <div class="tile"><div class="lb">Tiefster Wert</div><div class="v">${Math.min(...nights.map(n=>n.min))}</div><div class="s">mg/dL</div></div>
+   <div class="tile"><div class="lb">Über 180</div><div class="v" style="color:var(--high)">9 %</div><div class="s">der Nachtzeit</div></div></div>`,
+  B:()=>`<div class="chart"><div class="cap"><span>14 Nächte · Spanne und Mittel</span><span>mg/dL</span></div>${svg(330,150,(()=>{const y=v=>150-(Math.log(Math.max(40,v)/40)/Math.log(10))*150;
+     return `<rect x="0" y="${y(180)}" width="330" height="${y(70)-y(180)}" fill="var(--range)" opacity=".17"/>`+nights.map((n,i)=>{const x=i*330/14+11.8;return `<line x1="${x}" x2="${x}" y1="${y(n.max)}" y2="${y(n.min)}" stroke="var(--ink3)" stroke-width="5" stroke-linecap="round" opacity=".45"/>${n.min<70?`<circle cx="${x}" cy="${y(n.min)}" r="3.4" fill="var(--low)"/>`:''}<circle cx="${x}" cy="${y(n.mean)}" r="4" fill="var(--range)" stroke="var(--card)" stroke-width="1.5"/>`}).join('')})())}
+   <div class="legend"><span><i style="background:var(--range)"></i>Mittel</span><span><i style="background:var(--low)"></i>Tief</span><span><i style="background:var(--range);opacity:.25"></i>70–180</span></div></div>
+   <div class="kv">Mittel nachts <b>121 mg/dL</b></div><div class="kv">Nächte mit Tief <b>${lows} von 14</b></div>`},
+ training:{title:'Training',
+  A:()=>`<div class="tiles">${sports.map(s=>`<div class="tile"><div class="lb">${s[0]}</div><div class="v">${s[2]}</div><div class="s">mg/dL je Training · ${s[1]}×</div>${svg(150,8,`<rect x="0" y="1" width="150" height="6" rx="3" fill="var(--sink)"/><rect x="0" y="1" width="${-s[2]/40*150}" height="6" rx="3" fill="var(--ink)"/>`)}</div>`).join('')}</div>
+   <p class="foot">Später tief (bis 12 h danach): ${sports.reduce((a,s)=>a+s[3],0)} Trainings.</p>`,
+  B:()=>`<div class="chart"><div class="cap"><span>Abfall je Training</span><span>mg/dL</span></div>${sports.map(s=>`<div style="display:grid;grid-template-columns:96px 1fr 44px;align-items:center;gap:8px;margin:7px 0;font-size:13px"><span>${s[0]}</span>${svg(180,12,`<rect x="0" y="2" width="${-s[2]/40*180}" height="8" rx="3" fill="var(--ink)" opacity=".8"/>${s[3]?`<circle cx="${-s[2]/40*180+8}" cy="6" r="4" fill="var(--low)"/>`:''}`)}<span class="mono" style="text-align:right">${s[2]}</span></div>`).join('')}
+   <div class="legend"><span><i style="background:var(--ink)"></i>mittlerer Abfall</span><span><i style="background:var(--low);border-radius:9px"></i>später tief</span></div></div>
+   <div class="kv">Trainings <b>${sports.reduce((a,s)=>a+s[1],0)}</b></div><div class="kv">später tief <b>${sports.reduce((a,s)=>a+s[3],0)}</b></div>`},
+};
+function render(){const d=D_[D];$('content').innerHTML=`<h3>${d.title}</h3>`+d[V]();}
+function pick(group,attr,set){$(group).querySelectorAll('button').forEach(b=>b.onclick=()=>{$(group).querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));set(b.dataset[attr]);replay();});}
+function replay(){const p=$('phone');p.classList.remove('open');render();setTimeout(()=>p.classList.add('open'),380);$('toggle').textContent='Blatt schließen';}
+pick('variant','v',v=>V=v);pick('detail','d',d=>D=d);
+$('toggle').onclick=()=>{const p=$('phone'),o=p.classList.toggle('open');$('toggle').textContent=o?'Blatt schließen':'Blatt öffnen';};
+$('scrim').onclick=()=>{$('phone').classList.remove('open');$('toggle').textContent='Blatt öffnen';};
+$('theme').onclick=()=>{const r=document.documentElement;r.dataset.theme=r.dataset.theme==='light'?'':'light';render();};
+render();setTimeout(()=>$('phone').classList.add('open'),300);
+</script>
+</body>
+</html>

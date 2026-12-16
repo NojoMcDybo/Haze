@@ -13,6 +13,16 @@ struct LoadResult: Decodable {
         struct Sample: Decodable { let value: Double, time: Double }
         struct Mark: Decodable { let value: Double }
         let hrv: HRV?, bodyBattery: Sample?, stress: Sample?, readiness: Mark?, sleepScore: Mark?
+        // [Nacht, ms] und [Zeit ms, Wert]; fehlen ohne Garmin.
+        let hrvNights: [HRVNight]?, batteryToday: [[Double]]?, stressToday: [[Double]]?
+        struct HRVNight: Decodable {
+            let night: String, value: Double
+            init(from d: Decoder) throws {
+                var c = try d.unkeyedContainer()
+                night = try c.decode(String.self)
+                value = try c.decode(Double.self)
+            }
+        }
     }
     struct Counts: Decodable { let treatments: Int, glucose: Int, hr: Int, sleeps: Int, activities: Int, days: Int }
     // Letzter Stand der Pumpe aus Tandem Source (shared/sync/tandem-source.mjs); Zeiten in ms.
@@ -24,6 +34,8 @@ struct LoadResult: Decodable {
     }
     let current: Current?
     let pump: Pump?
+    // Basal der letzten 6 h: [Zeit ms, Rate, Profil oder null].
+    let basal: [[Double?]]?
     let body: Body?
     let recent: [[Double]]
     let counts: Counts

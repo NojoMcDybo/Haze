@@ -78,6 +78,12 @@ test('Bündel: Entwicklermodus liefert alle Karten ohne Konten',async()=>{
  const r=JSON.parse(E.demo(JSON.stringify({zone:tz,now})));
  assert.equal(r.current.source,'simulation');assert.ok(now-r.current.time<=5*M);assert.ok(r.current.arrow);
  assert.equal(r.pump.basal.source==='Control-IQ'||r.pump.basal.source==='Pause',true);assert.equal(r.counts.days,98);
+ // Grafiken: Basal-Stufen der letzten 6 h (aufsteigend, ohne doppelte Stufen), HRV 14 Nächte, Body Battery und Stress seit Mitternacht.
+ assert.ok(r.basal.length>=2&&r.basal.every((x,i)=>x.length===3&&x[0]>=now-6*60*M&&(!i||x[0]>r.basal[i-1][0])));
+ assert.ok(r.basal.every((x,i)=>!i||x[1]!==r.basal[i-1][1]||x[2]!==r.basal[i-1][2]));
+ assert.equal(r.body.hrvNights.length,14);assert.ok(r.body.hrvNights.every(([n,v])=>/^\d{4}-\d\d-\d\d$/.test(n)&&v>0));
+ assert.ok(r.body.batteryToday.length>0&&r.body.batteryToday.every(([t])=>t<=now));
+ assert.ok(r.body.stressToday.length>0&&r.body.stressToday.length<=24);
  await new Promise(x=>setTimeout(x,0));
  const c=JSON.parse(E.controlIq(JSON.stringify({now})));assert.ok(c.check.shown);assert.ok(c.check.agreement<1);
  const o=JSON.parse(E.outlook(JSON.stringify({hr:140,glucose:150})));assert.ok(o.horizons[1].change<0);

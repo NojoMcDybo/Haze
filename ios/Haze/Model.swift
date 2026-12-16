@@ -29,6 +29,9 @@ final class Model {
     var controlIQ: ControlIQ?
     var basalNeed: BasalNeed?
     var body: LoadResult.Body?
+    struct BasalStep: Identifiable { let date: Date, rate: Double, profile: Double?; var id: Date { date } }
+    // Basal der letzten 6 Stunden als Stufen, für die Grafik unter „Pumpe“.
+    var basalSteps: [BasalStep] = []
     var longterm: Longterm?
     var loadingLong = false
     var bodyDay: BodyDay?
@@ -107,6 +110,10 @@ final class Model {
         current = result.current
         pump = result.pump
         body = result.body
+        basalSteps = (result.basal ?? []).compactMap { r in
+            guard r.count == 3, let t = r[0], let v = r[1] else { return nil }
+            return BasalStep(date: Date(timeIntervalSince1970: t / 1000), rate: v, profile: r[2])
+        }
         counts = result.counts
         recent = result.recent.compactMap { $0.count == 2 ? Point(date: Date(timeIntervalSince1970: $0[0] / 1000), value: $0[1]) : nil }
         outlookAt = nil
