@@ -127,6 +127,7 @@ struct HazeWidgets: WidgetBundle {
     var body: some Widget {
         HazeWidget()
         HazeRecovery()
+        HazeSleep()
         HazeLiveWidget()
     }
 }

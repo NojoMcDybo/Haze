@@ -45,6 +45,8 @@ struct Dots: View {
     var fog = true
     var lin: ClosedRange<Double>?
     var ketones: [(x: Double, v: Double)] = []
+    var outline: Color?          // Rand um jeden Punkt (Schlaf, StandBy nachts)
+    var mono: Color?             // alles in einer Farbe (StandBy nachts)
 
     var body: some View {
         Canvas { ctx, size in
@@ -58,16 +60,18 @@ struct Dots: View {
             }
             let slot = n > 1 ? (w - r) / CGFloat(fog ? n : n - 1) : 0
             func x(_ i: Int) -> CGFloat { r + CGFloat(i) * slot }
-            let now = x(max(n - 1, 0))
-            ctx.fill(Path(CGRect(x: 0, y: y(180), width: now + 3, height: y(70) - y(180))), with: .color(Tone.ink.opacity(0.07)))
-            ctx.stroke(Path { $0.move(to: CGPoint(x: 0, y: y(70))); $0.addLine(to: CGPoint(x: w, y: y(70))) }, with: .color(Tone.low.opacity(0.9)), lineWidth: 1)
-            ctx.stroke(Path { $0.move(to: CGPoint(x: 0, y: y(180))); $0.addLine(to: CGPoint(x: w, y: y(180))) }, with: .color(Tone.high.opacity(0.78)), lineWidth: 1)
+            let now = n > 1 ? x(n - 1) : w
+            ctx.fill(Path(CGRect(x: 0, y: y(180), width: now + 3, height: y(70) - y(180))), with: .color(mono?.opacity(0.1) ?? Tone.ink.opacity(0.07)))
+            ctx.stroke(Path { $0.move(to: CGPoint(x: 0, y: y(70))); $0.addLine(to: CGPoint(x: w, y: y(70))) }, with: .color(mono?.opacity(0.35) ?? Tone.low.opacity(0.9)), lineWidth: 1)
+            ctx.stroke(Path { $0.move(to: CGPoint(x: 0, y: y(180))); $0.addLine(to: CGPoint(x: w, y: y(180))) }, with: .color(mono?.opacity(0.35) ?? Tone.high.opacity(0.78)), lineWidth: 1)
             if fog {
                 ctx.stroke(Path { $0.move(to: CGPoint(x: now, y: 0)); $0.addLine(to: CGPoint(x: now, y: h)) },
                            with: .color(Tone.ink.opacity(0.22)), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
             }
             for (i, v) in values.enumerated() {
-                ctx.fill(Path(ellipseIn: CGRect(x: x(i) - r, y: y(v) - r, width: 2 * r, height: 2 * r)), with: .color(Tone.of(v)))
+                let dot = Path(ellipseIn: CGRect(x: x(i) - r, y: y(v) - r, width: 2 * r, height: 2 * r))
+                if let outline { ctx.stroke(dot, with: .color(outline), lineWidth: mono == nil ? 1.6 : 3) }
+                ctx.fill(dot, with: .color(mono ?? Tone.of(v)))
             }
             guard !ketones.isEmpty else { return }
             func kp(_ k: (x: Double, v: Double)) -> CGPoint { CGPoint(x: 3 + k.x * (w - 6), y: h - 6 - min(k.v, 1.5) / 1.5 * (h - 14)) }
