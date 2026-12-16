@@ -163,11 +163,11 @@ struct NowView: View {
                 .chartYScale(domain: 40...top)
                 .chartYAxis { AxisMarks(values: [70.0, 180, 250]) }
                 .frame(height: 220)
+                .animation(.smooth, value: hours)
                 if let f = model.forecast, !ahead.isEmpty {
                     Text("Gestrichelt: Prognose bis 60 min (\(f.label), rückwärts \(Int(f.gain * 100)) % besser als Fortschreiben). Kennt weder Insulin noch Essen, nicht belastbar.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                .animation(.smooth, value: hours)
             }
         }
     }
