@@ -13,6 +13,16 @@ struct LoadResult: Decodable {
         struct Sample: Decodable { let value: Double, time: Double }
         struct Mark: Decodable { let value: Double }
         let hrv: HRV?, bodyBattery: Sample?, stress: Sample?, readiness: Mark?, sleepScore: Mark?
+        // [Nacht, ms] und [Zeit ms, Wert]; fehlen ohne Garmin.
+        let hrvNights: [HRVNight]?, batteryToday: [[Double]]?, stressToday: [[Double]]?
+        struct HRVNight: Decodable {
+            let night: String, value: Double
+            init(from d: Decoder) throws {
+                var c = try d.unkeyedContainer()
+                night = try c.decode(String.self)
+                value = try c.decode(Double.self)
+            }
+        }
     }
     struct Counts: Decodable { let treatments: Int, glucose: Int, hr: Int, sleeps: Int, activities: Int, days: Int }
     // Letzter Stand der Pumpe aus Tandem Source (shared/sync/tandem-source.mjs); Zeiten in ms.
@@ -24,6 +34,8 @@ struct LoadResult: Decodable {
     }
     let current: Current?
     let pump: Pump?
+    // Basal der letzten 6 h: [Zeit ms, Rate, Profil oder null].
+    let basal: [[Double?]]?
     let body: Body?
     let recent: [[Double]]
     let counts: Counts
@@ -43,12 +55,58 @@ struct Analysis: Decodable {
     struct Finding: Decodable, Identifiable { let id: String, strength: String, text: String }
     struct Insights: Decodable { let found: [Finding]? }
 
+    // Nächte, Training, Sportmodus und Katheter-Alter wie am PC (src/Analysis.tsx).
+    struct Night: Decodable { let night: String, source: String?, hours: Double?, score: Double?, tir: Double?, min: Double?, mean: Double?, hypos: Int?, compression: Int?, alarms: Int? }
+    struct Activity: Decodable { let type: String, n: Int, minutes: Double?, startValue: Double?, drop: Double?, hypoDuring: Int?, withLateHypo: Int? }
+    struct ModeGroup: Decodable { let n: Int, drop: Double?, hypoShare: Double?, lateShare: Double? }
+    struct Modes: Decodable { let with: ModeGroup, without: ModeGroup }
+    struct SiteAge: Decodable { let age: Int, n: Int, mean: Double?, tir: Double?, tar: Double? }
+
     let period: Period
     let summary: Summary
     let agp: [AGP]
     let movement: Movement
     let insights: Insights
     let caveats: [String]
+    let nights: [Night]?
+    let activityTypes: [Activity]?
+    let activityModes: Modes?
+    let siteAges: [SiteAge]?
+}
+
+// Wochen und Monate, Vergleiche, Wendepunkte und Muster (shared/analysis/longterm.mjs) über alles Geladene.
+struct Longterm: Decodable {
+    struct Metric: Decodable { let label: String, unit: String }
+    struct Period: Decodable { let key: String, label: String?, enough: Bool?, partial: Bool?, tir: Double?, mean: Double?, tbr: Double? }
+    struct Diff: Decodable { let key: String, a: Double?, b: Double?, diff: Double?, status: String? }
+    struct Comparison: Decodable { let id: String, label: String, metrics: [Diff] }
+    struct Shift: Decodable { let key: String, before: Double?, after: Double?, diff: Double? }
+    struct Change: Decodable { let date: String, shifts: [Shift] }
+    struct Peak: Decodable { let hour: Int, value: Double?, window: String? }
+    struct DayType: Decodable { let letter: String, name: String?, n: Int, share: Double?, mean: Double?, tir: Double?, peak: Peak?, profile: [Double?]? }
+    struct DayTypes: Decodable { let status: String, types: [DayType]? }
+    struct Rule: Decodable { let id: String, text: String, confirmation: String? }
+    struct Rules: Decodable { let found: [Rule]? }
+    struct Hit: Decodable { let label: String, unit: String?, value: Double?, usual: Double? }
+    struct Unusual: Decodable { let date: String, hits: [Hit] }
+    struct Patterns: Decodable { let dayTypes: DayTypes?, rules: Rules?, unusual: [Unusual]? }
+    let weeks: [Period], months: [Period], comparisons: [Comparison], changes: [Change]
+    let metrics: [String: Metric]?
+    let patterns: Patterns?
+}
+
+// Schlaf und Tag (shared/analysis/body.mjs): letzte Nacht und heute gegen die 14 Tage davor.
+struct BodyDay: Decodable {
+    struct GSum: Decodable { let tir: Double?, mean: Double?, min: Double?, lows: Int? }
+    struct Night: Decodable { let night: String, hours: Double?, score: Double?, deep: Double?, light: Double?, rem: Double?, awake: Double?, hrv: Double?, rhr: Double?, glucoseSummary: GSum? }
+    struct Daily: Decodable { let steps: Double?, stressAvg: Double?, bbMax: Double?, bbMin: Double?, readiness: Double? }
+    struct Today: Decodable { let daily: Daily?, glucoseSummary: GSum? }
+    struct Metrics: Decodable { let score: Double?, hours: Double?, deep: Double?, light: Double?, rem: Double?, awake: Double?, hrv: Double?, rhr: Double?, steps: Double?, stressAvg: Double?, bbMax: Double?, bbMin: Double?, readiness: Double? }
+    struct Part: Decodable { let metrics: Metrics? }
+    struct Usual: Decodable { let days: Int, night: Part?, day: Part?, glucoseSummary: GSum? }
+    struct Range: Decodable { let median: Double?, lo: Double?, hi: Double? }
+    struct Trend: Decodable { let key: String, label: String, unit: String, value: Double?, usual: Range?, status: String? }
+    let day: String?, days: [String], night: Night?, today: Today?, usual: Usual?, trends: [Trend]?
 }
 
 // Belastungs-Vorschau (shared/analysis/effort.mjs): Änderungen in mg/dL, Rückwärtsprüfung als mittlerer Fehler.

@@ -1,5 +1,7 @@
 // Einstieg für JavaScriptCore: load() nimmt Health-, Share- und Tandem-Daten, analyze() rechnet einen Zeitraum. Ein- und Ausgabe als JSON-Text.
 import {analyze as run} from '../shared/analysis/index.mjs';
+import {longterm as runLongterm} from '../shared/analysis/longterm.mjs';
+import {bodyDay,bodyDays,bodyTrends,bodyAverage} from '../shared/analysis/body.mjs';
 import {merge} from '../shared/analysis/glucose.mjs';
 import {DAY,MIN} from '../shared/analysis/time.mjs';
 import {fromHealth} from '../shared/sync/health.mjs';
@@ -37,6 +39,7 @@ function publish(d,status,now){
   current:last?{time:last.time,value:last.value,source:last.source,arrow:arrows[last.trend]??null,status:statusText(last.value),category:category(last.value),age:f.text,stale:f.stale,delta:delta(glucose,'mg/dL')}:null,
   recent:glucose.filter(e=>e.time>=now-24*60*MIN).map(e=>[e.time,Math.round(e.value)]),
   pump:status,
+  basal:basalSteps(now),
   body:bodyNow(now),
   counts:{treatments:data.treatments.length,glucose:glucose.length,hr:data.hr.length,sleeps:data.sleeps.length,activities:data.activities.length,days:data.daily.length},
  });
@@ -102,6 +105,21 @@ function withGarmin(d,garmin){
  d.daily=[...daily.values()].sort((a,b)=>a.date<b.date?-1:1);d.sleeps=[...sleeps.values()].sort((a,b)=>a.start-b.start);
  d.series=[...(d.series||[]),...(garmin.series||[]).flatMap(t=>{try{return JSON.parse(t);}catch{return [];}})].sort((a,b)=>a.time-b.time);
 }
+// Basal der letzten 6 Stunden als Stufen [Zeit, Rate, Profil] für die Grafik unter „Pumpe“; Stufen gleicher Rate zusammengefasst.
+function basalSteps(now){
+ const from=now-6*60*MIN,all=data.treatments.filter(t=>t.type==='basal'&&t.rate!=null&&t.time<=now).sort((a,b)=>a.time-b.time);
+ const before=all.filter(t=>t.time<from).at(-1),out=[];
+ for(const t of [...(before?[{...before,time:from}]:[]),...all.filter(t=>t.time>=from)]){
+  const prev=out.at(-1);if(prev&&prev[1]===t.rate&&prev[2]===(t.profile??null))continue;
+  out.push([t.time,t.rate,t.profile??null]);
+ }
+ return out;
+}
+// Mittel je Zeitfenster (ms) für Tageskurven: ein Punkt je Fenster statt Rohwerte alle paar Minuten.
+function buckets(points,size){
+ const m=new Map();for(const p of points){const k=Math.floor(p.time/size)*size,b=m.get(k)??[0,0];b[0]+=p.value;b[1]++;m.set(k,b);}
+ return [...m].sort((a,b)=>a[0]-b[0]).map(([t,[s,n]])=>[t,Math.round(s/n)]);
+}
 // Körper jetzt: HRV der letzten Nacht gegen den Median der 28 Nächte davor, letzter Body-Battery- und Stresswert, Bereitschaft.
 function bodyNow(now){
  const nights=data.sleeps.filter(s=>s.hrv>0),last=nights.at(-1);
@@ -110,5 +128,22 @@ function bodyNow(now){
  const today=data.daily.filter(x=>x.readiness!=null).at(-1),sleep=data.sleeps.at(-1);
  const out={hrv:last?{value:last.hrv,base:base??null,night:last.night}:null,bodyBattery:latest('body_battery'),stress:latest('stress'),
   readiness:today?{value:today.readiness,date:today.date}:null,sleepScore:sleep?.score!=null?{value:sleep.score,night:sleep.night}:null};
+ // Für die Grafiken unter „Erholung“: HRV der letzten 14 Nächte, Body Battery (15 min) und Stress (je Stunde) seit Mitternacht.
+ const midnight=dayStart(dayKey(now,tz),tz),since=k=>(data.series||[]).filter(s=>s.kind===k&&s.time>=midnight&&s.time<=now);
+ if(out.hrv||out.bodyBattery||out.stress)Object.assign(out,{hrvNights:nights.slice(-14).map(s=>[s.night,s.hrv]),
+  batteryToday:buckets(since('body_battery'),15*MIN),stressToday:buckets(since('stress'),60*MIN)});
  return Object.values(out).some(Boolean)?out:null;
+}
+// Wochen und Monate, Vergleiche, Wendepunkte, Muster (Tagestypen, Regeln, ungewöhnliche Tage) über alles Geladene, wie am Desktop.
+export function longterm(input){
+ if(!data?.glucose.length)return JSON.stringify(null);
+ const {permutations=199}=JSON.parse(input||'{}'),to=data.glucose.at(-1).time+5*MIN,from=data.glucose[0].time;
+ return JSON.stringify(runLongterm(data,{from,to,tz,permutations}));
+}
+// Schlaf und Tag: ein Tag (sonst der neueste mit Schlafdaten) mit „üblich“ = Durchschnitt der 14 Tage davor.
+export function body(input){
+ if(!data)return JSON.stringify(null);
+ const {day,now=Date.now()}=JSON.parse(input||'{}'),days=bodyDays(data,tz),d=days.includes(day)?day:days[0];
+ if(!d)return JSON.stringify({days:[]});
+ return JSON.stringify({days,...bodyDay(data,{day:d,tz,now}),usual:bodyAverage(data,{days:days.filter(k=>k<d&&k>=addDays(d,-14)),tz}),trends:bodyTrends(data,{day:d,tz})});
 }

@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Haze iPhone – Vorschau Design und Bedienung</title>
+<style>
+/* Haze-Farben (src/style.css), Bewegung und Blätter wie Nebel (docs/UI-ENTSCHEIDUNGEN.md). Beispieldaten, simuliert. */
+:root{--bg:#0e1414;--card:#191f20;--sink:#232b2c;--border:#2b3334;--text:#e8efef;--muted:#a4afaf;--faint:#6f7b7b;--high:#e6b547;--low:#ff6b61;
+ --rgb-bg:14,20,20;--rgb-text:232,239,239;--glass:rgba(40,48,49,.62);--spring:cubic-bezier(.22,.9,.24,1);--mono:ui-monospace,"SF Mono","Cascadia Code",Menlo,monospace;
+ font-family:-apple-system,system-ui,"Segoe UI",Inter,sans-serif;color:var(--text);background:#070a0a}
+:root[data-theme=light]{--bg:#f1f4f4;--card:#fff;--sink:#e4eaea;--border:#d5dede;--text:#172020;--muted:#566565;--faint:#8a9696;--high:#8a6200;--low:#b83229;
+ --rgb-bg:241,244,244;--rgb-text:23,32,32;--glass:rgba(255,255,255,.66);background:#d9dfdf}
+*{box-sizing:border-box}body{margin:0}button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+.wrap{display:grid;grid-template-columns:minmax(330px,420px) 1fr;gap:36px;max-width:1180px;margin:0 auto;padding:28px 20px 60px;align-items:start}
+@media(max-width:860px){.wrap{grid-template-columns:1fr}.phoneCol{justify-self:center}}
+h1{font-size:24px;letter-spacing:-.5px;margin:0 0 6px}h2{font-size:17px;margin:26px 0 8px;letter-spacing:-.3px}p,li{color:var(--muted);line-height:1.55;font-size:14.5px}
+.eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--faint)}
+.pick{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 4px}.pick button{padding:8px 12px;border-radius:12px;background:var(--card);border:1px solid var(--border);font-size:13.5px}
+.pick button[aria-pressed=true]{background:var(--text);color:var(--bg);border-color:var(--text)}
+.note{font-size:13px;color:var(--faint)}
+/* Telefon */
+.phoneCol{position:sticky;top:20px}
+.phone{width:390px;height:844px;border-radius:54px;background:var(--bg);position:relative;overflow:hidden;box-shadow:0 0 0 10px #000,0 30px 80px rgba(0,0,0,.45);transform-origin:top center}
+@media(max-width:430px){.phone{transform:scale(.86);margin-bottom:-118px}}
+.island{position:absolute;top:11px;left:50%;width:120px;height:34px;margin-left:-60px;border-radius:20px;background:#000;z-index:90}
+.status{position:absolute;top:16px;left:34px;right:30px;display:flex;justify-content:space-between;font-size:15px;font-weight:600;z-index:80}
+.pager{position:absolute;inset:0;touch-action:pan-y}
+.page{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;padding:60px 18px 140px;background:var(--bg);scrollbar-width:none}
+.page::-webkit-scrollbar{display:none}
+.page.snap{transition:transform .56s var(--spring),filter .56s var(--spring),opacity .56s var(--spring)}
+.page.over{border-radius:26px 0 0 26px;box-shadow:-18px 0 40px rgba(0,0,0,.28)}
+.top{display:flex;justify-content:space-between;align-items:baseline;margin:8px 2px 2px}
+.top b{font-size:28px;letter-spacing:-.6px}.top span{font-family:var(--mono);font-size:11px;color:var(--faint)}
+/* Wert */
+.hero{display:flex;align-items:flex-end;gap:12px;margin:14px 2px 6px}
+.hero .v{font-size:76px;font-weight:700;letter-spacing:-3px;line-height:.9;font-variant-numeric:tabular-nums}
+.hero .arrow{font-size:34px;margin-bottom:6px}.hero .meta{margin-bottom:8px;font-size:13px;color:var(--muted);line-height:1.35}
+.hero .meta b{display:block;color:var(--text);font-weight:600;font-size:14px}
+.seg{display:flex;background:var(--sink);border-radius:11px;padding:2px;margin:10px 0 6px}.seg button{flex:1;padding:6px 0;border-radius:9px;font-size:12.5px;font-weight:600;color:var(--muted)}
+.seg button[aria-pressed=true]{background:var(--card);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.15)}
+.chart{display:block;width:100%;height:auto;overflow:visible}
+.cap{font-family:var(--mono);font-size:10.5px;color:var(--faint);margin:2px 2px 0}
+/* Zeilen und Kacheln */
+.rows{background:var(--card);border-radius:18px;margin-top:16px;overflow:hidden}
+.row{display:grid;grid-template-columns:22px 1fr auto 14px;align-items:center;gap:10px;padding:12px 14px;border-top:1px solid var(--border);transition:background .2s}
+.row:first-child{border-top:0}.row:active{background:var(--sink)}
+.row .k{font-size:14px}.row .k small{display:block;color:var(--faint);font-size:11.5px;margin-top:1px}
+.row .val{font-family:var(--mono);font-size:13.5px;text-align:right;white-space:nowrap}.row .chev{color:var(--faint);font-size:15px}
+.row svg{display:block}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:16px}
+.tile{background:var(--card);border-radius:18px;padding:12px 13px 11px;min-height:104px;display:flex;flex-direction:column;justify-content:space-between;transition:transform .3s var(--spring)}
+.tile:active{transform:scale(.97)}.tile .l{font-size:11px;font-family:var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}
+.tile .n{font-size:22px;font-weight:700;letter-spacing:-.5px;font-variant-numeric:tabular-nums}.tile .s{font-size:11.5px;color:var(--muted)}
+.card{background:var(--card);border-radius:18px;padding:15px 15px 14px;margin-top:12px}
+.card h3{margin:0 0 3px;font-size:16px;letter-spacing:-.3px}.card .sub{font-size:12.5px;color:var(--muted);margin:0 0 10px}
+.say{font-size:19px;line-height:1.35;letter-spacing:-.3px;margin:14px 2px 6px;font-weight:600}.say em{font-style:normal;color:var(--muted);font-weight:500}
+.tir{display:flex;gap:2px;height:14px;border-radius:7px;overflow:hidden;margin:10px 0 6px}.tir i{display:block}
+.legend{display:flex;justify-content:space-between;font-family:var(--mono);font-size:11px;color:var(--muted)}
+/* Navigation */
+.navA .dots{position:absolute;left:0;right:0;bottom:0;height:96px;display:flex;justify-content:center;align-items:center;gap:9px;padding-bottom:18px;
+ background:linear-gradient(to top,var(--bg) 46%,rgba(var(--rgb-bg),0));z-index:40;pointer-events:none}
+.dots button{pointer-events:auto;padding:12px 6px}.dots i{display:block;height:5px;width:5px;border-radius:9px;background:var(--faint);transition:width .45s var(--spring),background .45s var(--spring)}
+.dots button[aria-current=true] i{width:22px;background:var(--text)}
+.fab{position:absolute;right:22px;bottom:34px;width:58px;height:58px;border-radius:29px;background:var(--glass);backdrop-filter:blur(18px) saturate(1.6);-webkit-backdrop-filter:blur(18px) saturate(1.6);
+ box-shadow:0 0 0 1px rgba(var(--rgb-text),.1),0 8px 24px rgba(0,0,0,.3);display:grid;place-items:center;z-index:50;transition:transform .3s var(--spring)}
+.fab:active{transform:scale(.92)}
+.dock{position:absolute;right:16px;bottom:30px;display:flex;gap:4px;padding:5px;border-radius:30px;background:var(--glass);backdrop-filter:blur(18px) saturate(1.6);-webkit-backdrop-filter:blur(18px) saturate(1.6);
+ box-shadow:0 0 0 1px rgba(var(--rgb-text),.1),0 8px 24px rgba(0,0,0,.3);z-index:50}
+.dock button{width:52px;height:50px;border-radius:25px;display:grid;place-items:center;color:var(--muted);transition:background .35s var(--spring),color .35s}
+.dock button[aria-current=true]{background:rgba(var(--rgb-text),.13);color:var(--text)}
+.dock2{position:absolute;right:16px;bottom:96px;width:50px;height:50px}
+.tabbar{position:absolute;left:16px;right:84px;bottom:30px;height:60px;border-radius:30px;display:flex;padding:5px;background:var(--glass);backdrop-filter:blur(18px) saturate(1.6);-webkit-backdrop-filter:blur(18px) saturate(1.6);box-shadow:0 0 0 1px rgba(var(--rgb-text),.1),0 8px 24px rgba(0,0,0,.3);z-index:50}
+.tabbar button{flex:1;border-radius:25px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:10.5px;font-weight:600;color:var(--muted)}
+.tabbar button[aria-current=true]{background:rgba(var(--rgb-text),.13);color:var(--text)}
+.tabC{position:absolute;right:16px;bottom:30px;width:60px;height:60px;border-radius:30px}
+.bottomfade{position:absolute;left:0;right:0;bottom:0;height:120px;background:linear-gradient(to top,var(--bg) 30%,rgba(var(--rgb-bg),0));z-index:39;pointer-events:none}
+/* Blatt */
+.sheet{position:absolute;inset:0;z-index:70;background:rgba(0,0,0,0);pointer-events:none;transition:background .34s var(--spring)}
+.sheet.on{background:rgba(0,0,0,.4);pointer-events:auto}
+.panel{position:absolute;left:0;right:0;bottom:0;background:var(--bg);border-radius:30px 30px 0 0;padding:12px 18px 40px;transform:translateY(103%);transition:transform .44s var(--spring);max-height:80%;overflow:auto}
+.sheet.on .panel{transform:none}.grab{width:38px;height:4px;border-radius:9px;background:var(--faint);opacity:.6;margin:0 auto 14px}
+.panel h4{font-size:21px;margin:0 0 12px;letter-spacing:-.4px}
+.act{display:flex;justify-content:space-between;align-items:center;padding:14px 15px;background:var(--card);border-radius:15px;margin-top:8px;font-size:15px}
+.act.primary{background:var(--text);color:var(--bg);font-weight:700}
+.toast{position:absolute;top:54px;left:50%;transform:translate(-50%,-30px);opacity:0;z-index:95;background:var(--glass);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+ padding:7px 13px;border-radius:15px;font-size:12px;font-family:var(--mono);white-space:nowrap;transition:transform .4s var(--spring),opacity .3s;box-shadow:0 0 0 1px rgba(var(--rgb-text),.1)}
+.toast.on{transform:translate(-50%,0);opacity:1}
+.reach{position:absolute;inset:0;pointer-events:none;z-index:85;opacity:0;transition:opacity .3s;background:radial-gradient(circle at 92% 100%,rgba(92,196,142,.30) 0,rgba(92,196,142,.16) 34%,rgba(230,181,71,.10) 56%,rgba(255,107,97,.12) 80%)}
+.reach.on{opacity:1}
+table{border-collapse:collapse;width:100%;font-size:13.5px;margin-top:6px}td,th{text-align:left;padding:7px 8px;border-top:1px solid var(--border);vertical-align:top;color:var(--muted)}th{color:var(--text);font-weight:600}
+.k2{font-family:var(--mono);font-size:12px;color:var(--text)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+ <div class="phoneCol">
+  <div class="phone" id="phone">
+   <div class="island"></div><div class="status"><span>9:41</span><span>●●● ▮</span></div>
+   <div class="pager" id="pager"></div>
+   <div class="bottomfade"></div>
+   <div id="nav"></div>
+   <div class="sheet" id="sheet"><div class="panel" id="panel"></div></div>
+   <div class="toast" id="toast"></div>
+   <div class="reach" id="reach"></div>
+  </div>
+  <p class="note" style="text-align:center;margin-top:14px">Wischen oder tippen. Beispieldaten, simuliert.</p>
+ </div>
+
+ <div>
+  <div class="eyebrow">Haze iPhone · Vorschau, noch nicht gebaut</div>
+  <h1>Bedienung, Darstellung, Bewegung</h1>
+  <p>Grundlage ist die Sprache, die Haze am Desktop schon aus Nebel übernommen hat (<span class="k2">docs/UI-ENTSCHEIDUNGEN.md</span>): unbunt, Farbe nur unter 70 und über 180, Seiten als aufgelegte Blätter, Federkurve, Eingaben als Blätter von unten. Neu fürs iPhone: Alles, was man antippt, liegt im Daumenbereich unten rechts.</p>
+
+  <h2>1 · Navigation</h2>
+  <div class="pick" id="pickNav">
+   <button data-v="A" aria-pressed="true">A · Punkte + Daumenknopf</button>
+   <button data-v="B">B · Daumenleiste rechts</button>
+   <button data-v="C">C · System-Tabs</button>
+  </div>
+  <p id="navText"></p>
+  <div class="pick"><button id="btnReach" aria-pressed="false">Daumenbereich zeigen</button></div>
+
+  <h2>2 · „Jetzt“ auf einen Blick</h2>
+  <div class="pick" id="pickNow">
+   <button data-v="1" aria-pressed="true">1 · Kurve + Zeilen</button>
+   <button data-v="2">2 · Kurve + Kacheln</button>
+  </div>
+  <p id="nowText"></p>
+
+  <h2>3 · Darstellung der Daten</h2>
+  <ul>
+   <li><b>Ein Satz zuerst.</b> Oben auf jeder Seite steht in Klartext, was zählt; Zahlen und Diagramme folgen.</li>
+   <li><b>Kurve wie in Nebel:</b> logarithmische Glukoseachse (Tiefs bekommen mehr Platz), Zielband grau, 70 rot, 180 gelb, 250 gestrichelt, Werte rechts in Mono. Die Linie bleibt Tinte und färbt sich nur außerhalb des Bereichs. Rechts vom letzten Wert liegt die Prognose als Schleier mit gestrichelter Mitte, die Unsicherheit wird breiter.</li>
+   <li><b>Jede Zahl hat ihren Vergleich im selben Element:</b> HRV als Punkt im üblichen Band, Basal als Balken um die Nulllinie, Zeit im Bereich als ein geteilter Balken statt fünf Kacheln.</li>
+   <li><b>Rot und Gelb</b> sind für Farbsehschwäche im hellen Modus schwer zu trennen (geprüft, Abstand 1,4). Deshalb tragen sie nie allein: Lage (unter / über), Beschriftung und dickere Linie kommen immer dazu.</li>
+   <li><b>Details als Blatt</b> statt neuer Seite: Tipp auf eine Zeile hebt sie von unten herein, Zug nach unten schließt.</li>
+  </ul>
+
+  <h2>4 · Bewegung und Rückmeldung</h2>
+  <table>
+   <tr><th>Moment</th><th>Bewegung</th><th>Haptik</th></tr>
+   <tr><td>Seite wechseln</td><td>neues Blatt schiebt sich über das alte, das alte wird blasser und unscharf; 0,56 s Feder, Gummiband am Rand</td><td>Auswahl-Klick beim Einrasten</td></tr>
+   <tr><td>Knopf, Zeile, Kachel</td><td>drückt sich leicht ein (97 %)</td><td>leichter Tipp</td></tr>
+   <tr><td>Blatt öffnen / schließen</td><td>gleitet von unten, Hintergrund dunkelt ab</td><td>weicher Tipp</td></tr>
+   <tr><td>Neuer Messwert</td><td>Zahl zählt zum neuen Wert, Punkt springt herein und sendet einen Ring</td><td>nichts (kommt alle 5 min)</td></tr>
+   <tr><td>Wert unter 70 / über 180</td><td>Linie färbt sich und wird dicker</td><td>tief: drei harte Schläge, hoch: zwei lange, nur einmal je Ereignis</td></tr>
+   <tr><td>Zeitraum 3/6/12/24</td><td>Achsen gleiten, Kurve morpht</td><td>Auswahl-Klick je Stufe</td></tr>
+   <tr><td>Laden</td><td>schimmernde Platzhalter in der Form der Karten</td><td>–</td></tr>
+  </table>
+  <p class="note">„Bewegung reduzieren“ in iOS schaltet Bewegung ab, Haptik folgt der Systemeinstellung.</p>
+
+  <h2>5 · Was die Auswertung dazubekommt (fehlende PC-Karten)</h2>
+  <p>Nächte, Trainings, Katheter-Alter, Wochen und Monate (Vergleiche, Wendepunkte), Was sich wiederholt (Tagestypen, Regeln, ungewöhnliche Tage) und Schlaf und Tag. Die Engine rechnet sie am iPhone schon (Langzeit ohne JIT etwa 2,7 s, deshalb erst beim Öffnen). In der Vorschau stehen sie als Zeilen mit Mini-Bild auf „Auswertung“.</p>
+
+  <h2>Hell / Dunkel</h2>
+  <div class="pick" id="pickTheme"><button data-v="dark" aria-pressed="true">Dunkel</button><button data-v="light">Hell</button></div>
+ </div>
+</div>
+
+<script>
+const $=s=>document.querySelector(s),S={nav:'A',now:'1',page:0,hours:6};
+const NAVTEXT={
+ A:'Wie Nebel: wischen zwischen drei Blättern, Punkte unten zeigen die Lage. Ein runder Glasknopf unten rechts öffnet ein Blatt mit dem, was man auf dieser Seite tun kann (Zeitraum, Einstellungen, Simulation). Am ruhigsten, aber die Seiten muss man durchs Wischen entdecken.',
+ B:'Drei Seiten als Glasleiste unten rechts, im Bogen des Daumens; darüber ein Knopf für Einstellungen. Wischen geht weiterhin. Jede Seite ist mit einem Tipp erreichbar, links bleibt der Inhalt frei.',
+ C:'iOS-26-Standard: Glas-Tableiste über die Breite, Einstellungen als eigener Kreis rechts daneben. Am vertrautesten und mit VoiceOver ohne Zusatzarbeit, links liegt aber „Jetzt“ außerhalb des bequemen Daumenbereichs.'};
+const NOWTEXT={
+ '1':'Unter der Kurve eine ruhige Liste: je Zeile ein Mini-Bild, ein Wert, ein Vergleich. Kurz, gut lesbar, alles mit einem Daumen. Tipp öffnet das Detail als Blatt.',
+ '2':'Vier Kacheln mit großer Zahl und Mini-Bild. Bildlicher, aber höher und mit weniger Platz für den Vergleich; Pumpe und Control-IQ teilen sich eine Kachel.'};
+
+// Beispieldaten: 24 h + Prognose 60 min, ein Tief am Morgen, ein Hoch nach dem Mittag
+const now=Date.now(),pts=[];let g=128;
+for(let m=24*60;m>=0;m-=5){const t=now-m*60000,h=new Date(t).getHours()+new Date(t).getMinutes()/60;
+ const a=m/60;g=122+18*Math.sin(a/5)+(a>1.6&&a<4.6?105*Math.sin((4.6-a)/3*Math.PI):0)-(a>8&&a<10.4?68*Math.sin((a-8)/2.4*Math.PI):0)+(a<1.6?-22*(1.6-a)/1.6:0)+6*Math.sin(m/23);pts.push([t,Math.max(48,g)]);}
+const last=pts.at(-1)[1],slope=(last-pts.at(-4)[1])/15,fc=[];for(let k=5;k<=60;k+=5)fc.push([now+k*60000,last+slope*k*.7,6+k*.45]);
+
+function curve(w,h,hours){
+ const padL=4,padR=30,padT=10,padB=18,t0=now-hours*3600e3,t1=now+3600e3,lo=40,hi=400;
+ const X=t=>padL+(t-t0)/(t1-t0)*(w-padL-padR),Y=v=>h-padB-Math.log(v/lo)/Math.log(hi/lo)*(h-padT-padB);
+ const vis=pts.filter(p=>p[0]>=t0),seg=[];let cur=null;
+ const band=v=>v<70?'low':v>180?'high':'in';
+ for(const p of vis){const b=band(p[1]);if(!cur||cur.b!==b){if(cur)cur.p.push(p);cur={b,p:cur?[cur.p.at(-1),p]:[p]};seg.push(cur);}else cur.p.push(p);}
+ const d=a=>a.map((p,i)=>(i?'L':'M')+X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1)).join('');
+ const xn=X(now),xe=X(t1);
+ let s=`<svg class="chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="Glukoseverlauf ${hours} Stunden mit Prognose">`;
+ s+=`<defs><linearGradient id="fog" x1="0" x2="1"><stop offset="0" stop-color="var(--bg)" stop-opacity="0"/><stop offset=".35" stop-color="var(--bg)" stop-opacity=".55"/><stop offset="1" stop-color="var(--bg)" stop-opacity=".9"/></linearGradient></defs>`;
+ s+=`<rect x="${padL}" y="${Y(180)}" width="${w-padL-padR}" height="${Y(70)-Y(180)}" fill="rgba(var(--rgb-text),.06)"/>`;
+ for(const [v,c,dash,o] of [[70,'var(--low)','',.9],[180,'var(--high)','',.8],[250,'var(--high)','3 4',.35]])
+  s+=`<line x1="${padL}" x2="${w-padR}" y1="${Y(v)}" y2="${Y(v)}" stroke="${c}" stroke-opacity="${o}" stroke-dasharray="${dash}"/><text x="${w-padR+6}" y="${Y(v)+3.5}" font-family="var(--mono)" font-size="9.5" fill="${c}">${v}</text>`;
+ const hrs=hours<=6?1:hours<=12?3:6;
+ for(let t=Math.ceil(t0/(hrs*3600e3))*hrs*3600e3;t<now;t+=hrs*3600e3)s+=`<text x="${X(t)}" y="${h-3}" font-family="var(--mono)" font-size="9.5" fill="var(--faint)" text-anchor="middle">${new Date(t).getHours()}</text>`;
+ const up=fc.map(p=>[p[0],p[1]+p[2]]),dn=fc.map(p=>[p[0],p[1]-p[2]]).reverse();
+ s+=`<path d="${d([[now,last],...up])}L${dn.map(p=>X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1)).join('L')}Z" fill="rgba(var(--rgb-text),.10)"/>`;
+ s+=`<path d="${d([[now,last],...fc])}" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="3 3"/>`;
+ s+=`<rect x="${xn}" y="${padT-6}" width="${xe-xn}" height="${h-padT-padB+6}" fill="url(#fog)"/>`;
+ s+=`<line x1="${xn}" x2="${xn}" y1="${padT-6}" y2="${h-padB}" stroke="rgba(var(--rgb-text),.25)" stroke-dasharray="2 3"/>`;
+ s+=`<text x="${(xn+xe)/2}" y="${padT+2}" font-family="var(--mono)" font-size="8.5" fill="var(--faint)" text-anchor="middle" letter-spacing="2">PROGNOSE</text>`;
+ for(const q of seg){const c=q.b==='low'?'var(--low)':q.b==='high'?'var(--high)':'var(--text)';s+=`<path d="${d(q.p)}" fill="none" stroke="${c}" stroke-width="${q.b==='in'?2:3}" stroke-linejoin="round" stroke-linecap="round"/>`;}
+ s+=`<circle cx="${xn}" cy="${Y(last)}" r="5" fill="var(--text)" stroke="var(--bg)" stroke-width="2"><animate attributeName="r" values="5;7;5" dur="2.4s" repeatCount="indefinite"/></circle>`;
+ return s+'</svg>';
+}
+// Mini-Bilder für Zeilen
+const mini={
+ pump:()=>`<svg width="22" height="22" viewBox="0 0 22 22"><rect x="2" y="12" width="4" height="8" rx="1.5" fill="var(--faint)"/><rect x="9" y="7" width="4" height="13" rx="1.5" fill="var(--text)"/><rect x="16" y="10" width="4" height="10" rx="1.5" fill="var(--faint)"/></svg>`,
+ effort:()=>`<svg width="22" height="22" viewBox="0 0 22 22"><path d="M2 6 C8 6 10 14 20 17" fill="none" stroke="var(--text)" stroke-width="2" stroke-linecap="round"/><circle cx="20" cy="17" r="2.4" fill="var(--text)"/></svg>`,
+ hrv:()=>`<svg width="22" height="22" viewBox="0 0 22 22"><rect x="2" y="8" width="18" height="6" rx="3" fill="rgba(var(--rgb-text),.14)"/><circle cx="12" cy="11" r="3.4" fill="var(--text)"/></svg>`,
+ basal:()=>`<svg width="22" height="22" viewBox="0 0 22 22"><line x1="1" x2="21" y1="12" y2="12" stroke="var(--faint)"/>${[5,-3,8,2,-6,9].map((v,i)=>`<rect x="${2+i*3.3}" y="${v>0?12-v:12}" width="2.2" height="${Math.abs(v)}" fill="var(--text)" rx=".8"/>`).join('')}</svg>`,
+ ciq:()=>`<svg width="22" height="22" viewBox="0 0 22 22"><circle cx="11" cy="11" r="8" fill="none" stroke="rgba(var(--rgb-text),.2)" stroke-width="3"/><path d="M11 3 A8 8 0 0 1 18.4 14" fill="none" stroke="var(--text)" stroke-width="3" stroke-linecap="round"/></svg>`,
+ night:()=>`<svg width="22" height="22" viewBox="0 0 22 22"><path d="M15 3a8 8 0 1 0 4 13A7 7 0 0 1 15 3z" fill="var(--text)"/></svg>`,
+ run:()=>`<svg width="22" height="22" viewBox="0 0 22 22"><path d="M2 16 L7 9 L11 13 L20 4" fill="none" stroke="var(--text)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+ site:()=>`<svg width="22" height="22" viewBox="0 0 22 22">${[0,1,2].map(i=>`<rect x="${2+i*7}" y="${14-i*4}" width="5" height="${6+i*4}" rx="1.5" fill="${i==2?'var(--text)':'var(--faint)'}"/>`).join('')}</svg>`,
+ weeks:()=>`<svg width="22" height="22" viewBox="0 0 22 22"><path d="M1 14 L5 12 L9 13 L13 9 L17 10 L21 6" fill="none" stroke="var(--text)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+ repeat:()=>`<svg width="22" height="22" viewBox="0 0 22 22">${[0,1,2].map(i=>`<path d="M${1+i*7} 15 q2.5 -8 5 0" fill="none" stroke="${i==1?'var(--text)':'var(--faint)'}" stroke-width="2" stroke-linecap="round"/>`).join('')}</svg>`,
+ sleep:()=>`<svg width="22" height="22" viewBox="0 0 22 22">${[[1,4,'var(--faint)'],[5,6,'var(--text)'],[11,3,'var(--faint)'],[14,7,'var(--text)']].map(([x,w,c])=>`<rect x="${x}" y="9" width="${w}" height="5" fill="${c}"/>`).join('')}</svg>`,
+};
+const row=(ic,k,sub,val,detail)=>`<div class="row" role="button" tabindex="0" data-detail="${detail}">${mini[ic]()}<div class="k">${k}<small>${sub}</small></div><div class="val">${val}</div><div class="chev">›</div></div>`;
+const tile=(l,n,s,ic,detail)=>`<div class="tile" role="button" tabindex="0" data-detail="${detail}"><div class="l">${l}</div><div style="display:flex;justify-content:space-between;align-items:flex-end"><div class="n">${n}</div>${mini[ic]()}</div><div class="s">${s}</div></div>`;
+
+function pageNow(){
+ const arrow=slope>1?'↗':slope<-1?'↘':'→';
+ return `<div class="top"><b>Jetzt</b><span>LIVE · VOR 1 MIN</span></div>
+ <div class="hero"><div class="v" id="bg">${Math.round(last)}</div><div class="arrow">${arrow}</div><div class="meta"><b>${slope>=0?'+':'−'}${Math.abs(Math.round(slope*5))} in 5 min</b>mg/dL · im Bereich</div></div>
+ <div class="seg" id="hours">${[3,6,12,24].map(h=>`<button data-h="${h}" aria-pressed="${h===S.hours}">${h} Std</button>`).join('')}</div>
+ <div id="curve">${curve(354,200,S.hours)}</div>
+ <div class="cap">Gestrichelt: Prognose 60 min, rückwärts 8 % besser als Fortschreiben</div>
+ ${S.now==='1'?`<div class="rows">
+  ${row('pump','Pumpe','Control-IQ · vor 12 min','0,80 E/h','pump')}
+  ${row('ciq','Control-IQ vermutlich','trifft rückwärts 88 %','Profil','ciq')}
+  ${row('effort','Belastung','Puls 138 · zügig','−27 in 30′','effort')}
+  ${row('hrv','Erholung','HRV 54 ms · Ø 53','normal','hrv')}
+  ${row('basal','Basalbedarf heute','normaler Tag · bisher','+18 %','basal')}
+ </div>`:`<div class="tiles">
+  ${tile('Pumpe','0,80','E/h · CIQ Profil · 88 %','pump','pump')}
+  ${tile('Belastung','−27','in 30 min bei Puls 138','effort','effort')}
+  ${tile('Erholung','54','ms HRV · Ø 53','hrv','hrv')}
+  ${tile('Basal heute','+18 %','normaler Tag','basal','basal')}
+ </div>`}`;
+}
+function pageAnalysis(){
+ const t=[['var(--low)',2.1,'unter 70'],['var(--text)',71,'im Bereich'],['var(--high)',22.4,'über 180'],['var(--high)',4.5,'über 250']];
+ return `<div class="top"><b>Auswertung</b><span>14 TAGE</span></div>
+ <div class="say">71 % im Bereich, <em>4 Punkte besser als die zwei Wochen davor. Tiefs fast nur morgens zwischen 4 und 6 Uhr.</em></div>
+ <div class="card"><div class="tir" role="img" aria-label="Zeit im Bereich">${t.map(([c,v],i)=>`<i style="flex:${v};background:${c};opacity:${i==3?.55:1}"></i>`).join('')}</div>
+ <div class="legend"><span style="color:var(--low)">▾ 2 % unter</span><span>71 % im Bereich</span><span style="color:var(--high)">27 % über ▴</span></div></div>
+ <div class="card"><h3>Tagesprofil</h3><div class="sub">Median und mittlere Hälfte je Uhrzeit</div>${agp()}</div>
+ <div class="rows">
+  ${row('night','Nächte','2 mit Tief, 1 Kompression','Ø 118','nights')}
+  ${row('run','Training','danach öfter tief (3 von 9)','−38','runs')}
+  ${row('site','Katheter','Tag 3 im Mittel höher','+9','site')}
+  ${row('weeks','Wochen und Monate','Wendepunkt am 14. Nov.','+6 %','weeks')}
+  ${row('repeat','Was sich wiederholt','2 Tagestypen, 2 Regeln','','repeat')}
+  ${row('sleep','Schlaf und Tag','letzte Nacht 7:12 h','80','sleep')}
+ </div>`;
+}
+function agp(){const w=354,h=120,padB=16;const Y=v=>h-padB-Math.log(v/40)/Math.log(10)*(h-padB-6),X=i=>i/23*(w-30);
+ const med=Array.from({length:24},(_,i)=>125+35*Math.sin(i/24*Math.PI*2-1.2)+(i>=12&&i<=15?50:0)-(i>=4&&i<=5?25:0)),spread=med.map((m,i)=>18+(i>11&&i<17?24:0));
+ const top=med.map((m,i)=>[X(i),Y(m+spread[i])]),bot=med.map((m,i)=>[X(i),Y(m-spread[i])]).reverse();
+ return `<svg class="chart" viewBox="0 0 ${w} ${h}"><rect x="0" y="${Y(180)}" width="${w-30}" height="${Y(70)-Y(180)}" fill="rgba(var(--rgb-text),.06)"/>
+ <line x1="0" x2="${w-30}" y1="${Y(70)}" y2="${Y(70)}" stroke="var(--low)" stroke-opacity=".9"/><line x1="0" x2="${w-30}" y1="${Y(180)}" y2="${Y(180)}" stroke="var(--high)" stroke-opacity=".8"/>
+ <text x="${w-24}" y="${Y(70)+3}" font-size="9.5" font-family="var(--mono)" fill="var(--low)">70</text><text x="${w-24}" y="${Y(180)+3}" font-size="9.5" font-family="var(--mono)" fill="var(--high)">180</text>
+ <path d="M${top.map(p=>p.join(' ')).join('L')}L${bot.map(p=>p.join(' ')).join('L')}Z" fill="rgba(var(--rgb-text),.16)"/>
+ <path d="M${med.map((m,i)=>X(i)+' '+Y(m)).join('L')}" fill="none" stroke="var(--text)" stroke-width="2"/>
+ ${[0,6,12,18].map(i=>`<text x="${X(i)}" y="${h-2}" font-size="9.5" font-family="var(--mono)" fill="var(--faint)">${i}</text>`).join('')}</svg>`;}
+function pageBody(){
+ const bars=[12,8,22,-6,18,-14,4,30,26,10,-9,15,20,18];
+ return `<div class="top"><b>Körper</b><span>GARMIN · PUMPE</span></div>
+ <div class="say">Erholt wie üblich. <em>An Tagen nach langem Training brauchte Control-IQ etwa 12 % weniger Basal, meist 1 bis 5 Uhr.</em></div>
+ <div class="card"><h3>HRV letzte Nacht</h3><div class="sub">54 ms · üblicher Bereich der 4 Wochen davor</div>
+  <svg class="chart" viewBox="0 0 354 34"><rect x="0" y="12" width="354" height="10" rx="5" fill="var(--sink)"/><rect x="120" y="12" width="120" height="10" rx="5" fill="rgba(var(--rgb-text),.22)"/><line x1="176" x2="176" y1="8" y2="26" stroke="var(--faint)" stroke-dasharray="2 2"/><circle cx="184" cy="17" r="7" fill="var(--text)" stroke="var(--card)" stroke-width="2"/>
+  <text x="0" y="33" font-size="9.5" font-family="var(--mono)" fill="var(--faint)">35</text><text x="340" y="33" font-size="9.5" font-family="var(--mono)" fill="var(--faint)">75</text></svg></div>
+ <div class="card"><h3>Basalbedarf</h3><div class="sub">gegeben gegen Profil, letzte 14 Tage</div>
+  <svg class="chart" viewBox="0 0 354 110"><line x1="0" x2="354" y1="62" y2="62" stroke="var(--faint)"/>${bars.map((v,i)=>`<rect x="${i*25+3}" y="${v>0?62-v*1.6:62}" width="19" height="${Math.abs(v)*1.6}" rx="3" fill="${i==7||i==8?'var(--text)':'rgba(var(--rgb-text),.38)'}"><title>${v>0?'+':''}${v} %</title></rect>`).join('')}
+  <text x="${7*25+3}" y="${62-30*1.6-5}" font-size="9.5" font-family="var(--mono)" fill="var(--text)">Ruhepuls +6</text><text x="0" y="104" font-size="9.5" font-family="var(--mono)" fill="var(--faint)">0 % = Profil</text></svg></div>
+ <div class="rows">${row('sleep','Schlaf','7:12 h · Wert 80 · Ø 76','80','sleep')}${row('hrv','Body Battery','jetzt 64 · Stress 22','64','hrv')}</div>`;
+}
+const DETAIL={
+ pump:['Pumpe','<div class="act">Basal<span class="k2">0,80 E/h · Control-IQ</span></div><div class="act">Aktives Insulin<span class="k2">2,0 E</span></div><div class="act">Modus<span class="k2">Normal</span></div>'],
+ ciq:['Control-IQ vermutlich','<p>Vorhersage in 30 min 132 mg/dL, Ziel 112,5–160: Basal laut Profil.</p><div class="act">Rückwärts geprüft<span class="k2">88 % · 2.806 Fälle</span></div>'],
+ effort:['Belastung','<p>Bei Puls um 138 und Glukose zwischen 120 und 180 fiel dein Zucker meist um 14 in 15, 27 in 30 und 36 in 45 Minuten (17 Fälle).</p>'],
+ hrv:['Erholung','<div class="act">HRV letzte Nacht<span class="k2">54 ms · Ø 53</span></div><div class="act">Body Battery<span class="k2">64</span></div><div class="act">Stress<span class="k2">22</span></div>'],
+ basal:['Basalbedarf','<p>Heute bisher +18 % zum Profil, ein normaler Tag. An Tagen mit erhöhtem Ruhepuls meist +46 %, vor allem 7–19 Uhr.</p>'],
+ menu:['Diese Seite','<div class="act" data-act="range">Zeitraum<span class="k2">6 Std ›</span></div><div class="act" data-act="sim">Simulierte Daten<span class="k2">an</span></div><div class="act">Einstellungen<span class="k2">›</span></div><div class="act primary">Neu laden</div>'],
+ settings:['Einstellungen','<div class="act">Dexcom Share<span class="k2">verbunden</span></div><div class="act">Tandem Source<span class="k2">verbunden</span></div><div class="act">Garmin Connect<span class="k2">anmelden ›</span></div><div class="act">Entwicklermodus<span class="k2">an</span></div>'],
+};
+['nights','runs','site','weeks','repeat','sleep'].forEach(k=>DETAIL[k]=[{nights:'Nächte',runs:'Training',site:'Katheter',weeks:'Wochen und Monate',repeat:'Was sich wiederholt',sleep:'Schlaf und Tag'}[k],'<p>Die PC-Karte, aufs Handy verdichtet: oben ein Satz, darunter ein Bild, die Tabelle aufklappbar.</p>']);
+
+const PAGES=[['Jetzt',pageNow,'M4 13h3l2-6 4 12 2-6h5'],['Auswertung',pageAnalysis,'M4 20V10M10 20V4M16 20v-7M22 20H2'],['Körper',pageBody,'M12 21s-8-5.2-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.8-8 11-8 11z']];
+const icon=(d,s=22)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+const GEAR='M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z';
+const DOTS='M5 12h.01M12 12h.01M19 12h.01';
+
+function render(){
+ $('#pager').innerHTML=PAGES.map(([n,f],i)=>`<section class="page" data-i="${i}" aria-label="${n}">${f()}</section>`).join('');
+ const nav=$('#nav');nav.className='nav'+S.nav;
+ if(S.nav==='A')nav.innerHTML=`<div class="dots">${PAGES.map(([n],i)=>`<button data-go="${i}" aria-label="${n}"><i></i></button>`).join('')}</div><button class="fab" data-open="menu" aria-label="Aktionen">${icon(DOTS,26)}</button>`;
+ if(S.nav==='B')nav.innerHTML=`<button class="fab dock2" data-open="settings" aria-label="Einstellungen" style="right:16px;bottom:96px;width:50px;height:50px">${icon(GEAR,20)}</button><div class="dock">${PAGES.map(([n,,d],i)=>`<button data-go="${i}" aria-label="${n}">${icon(d)}</button>`).join('')}</div>`;
+ if(S.nav==='C')nav.innerHTML=`<div class="tabbar">${PAGES.map(([n,,d],i)=>`<button data-go="${i}">${icon(d,20)}${n}</button>`).join('')}</div><button class="fab tabC" data-open="settings" aria-label="Einstellungen">${icon(GEAR,22)}</button>`;
+ $('#navText').textContent=NAVTEXT[S.nav];$('#nowText').textContent=NOWTEXT[S.now];
+ place(false);
+}
+function place(anim,dx=0){
+ const W=$('#phone').clientWidth;
+ document.querySelectorAll('.page').forEach(p=>{const i=+p.dataset.i;p.classList.toggle('snap',anim);
+  let x=i<=S.page?0:W;if(i===S.page+1&&dx<0)x=W+dx;if(i===S.page&&dx>0&&i>0)x=dx;
+  const covered=i<S.page||(i===S.page&&dx<0);const f=covered?(i<S.page?1:Math.min(1,-dx/W)):0;
+  p.style.transform=`translateX(${x}px)`;p.style.zIndex=i;p.style.filter=f?`blur(${9*f}px)`:'';p.style.opacity=1-.26*f;p.classList.toggle('over',i>0);});
+ document.querySelectorAll('[data-go]').forEach(b=>b.setAttribute('aria-current',+b.dataset.go===S.page));
+}
+let toastT;function hap(t){const e=$('#toast');e.textContent='Haptik: '+t;e.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>e.classList.remove('on'),900);}
+function go(i){i=Math.max(0,Math.min(PAGES.length-1,i));if(i!==S.page){S.page=i;hap('Auswahl-Klick');}place(true);}
+function open(k){const [t,b]=DETAIL[k];$('#panel').innerHTML=`<div class="grab"></div><h4>${t}</h4>${b}`;$('#sheet').classList.add('on');hap('weicher Tipp');}
+$('#sheet').addEventListener('click',e=>{if(e.target.id==='sheet')$('#sheet').classList.remove('on');});
+$('#phone').addEventListener('click',e=>{
+ const g=e.target.closest('[data-go]');if(g)return go(+g.dataset.go);
+ const o=e.target.closest('[data-open]');if(o)return open(o.dataset.open);
+ const d=e.target.closest('[data-detail]');if(d)return open(d.dataset.detail);
+ const h=e.target.closest('[data-h]');if(h){S.hours=+h.dataset.h;document.querySelectorAll('#hours button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.h===S.hours));
+  const c=$('#curve');c.style.transition='opacity .25s';c.style.opacity=.3;setTimeout(()=>{c.innerHTML=curve(354,200,S.hours);c.style.opacity=1;},180);hap('Auswahl-Klick');return;}
+ if(e.target.closest('.act'))hap('leichter Tipp');
+});
+// Wischen mit Gummiband und Schwung
+let sx=null,sy,st,lock;const pager=$('#pager');
+pager.addEventListener('pointerdown',e=>{if(e.target.closest('button,[data-detail]'))return;sx=e.clientX;sy=e.clientY;st=performance.now();lock=null;});
+addEventListener('pointermove',e=>{if(sx==null)return;let dx=e.clientX-sx;const dy=e.clientY-sy;if(lock==null&&Math.abs(dx)+Math.abs(dy)>8)lock=Math.abs(dx)>Math.abs(dy);if(!lock)return;
+ if((S.page===0&&dx>0)||(S.page===PAGES.length-1&&dx<0))dx*=.32;place(false,dx);});
+addEventListener('pointerup',e=>{if(sx==null)return;const dx=e.clientX-sx,v=dx/(performance.now()-st);sx=null;if(!lock)return;
+ const W=$('#phone').clientWidth;if(dx<-W/2||v<-.45)go(S.page+1);else if(dx>W/2||v>.45)go(S.page-1);else place(true);});
+function pick(id,key,cb){document.querySelectorAll(id+' button').forEach(b=>b.onclick=()=>{document.querySelectorAll(id+' button').forEach(x=>x.setAttribute('aria-pressed',x===b));S[key]=b.dataset.v;cb?cb():render();});}
+pick('#pickNav','nav');pick('#pickNow','now');pick('#pickTheme','theme',()=>{document.documentElement.dataset.theme=S.theme==='light'?'light':'';render();});
+$('#btnReach').onclick=e=>{const on=e.target.getAttribute('aria-pressed')!=='true';e.target.setAttribute('aria-pressed',on);$('#reach').classList.toggle('on',on);};
+render();
+</script>
+</body>
+</html>

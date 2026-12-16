@@ -78,6 +78,12 @@ test('Bündel: Entwicklermodus liefert alle Karten ohne Konten',async()=>{
  const r=JSON.parse(E.demo(JSON.stringify({zone:tz,now})));
  assert.equal(r.current.source,'simulation');assert.ok(now-r.current.time<=5*M);assert.ok(r.current.arrow);
  assert.equal(r.pump.basal.source==='Control-IQ'||r.pump.basal.source==='Pause',true);assert.equal(r.counts.days,98);
+ // Grafiken: Basal-Stufen der letzten 6 h (aufsteigend, ohne doppelte Stufen), HRV 14 Nächte, Body Battery und Stress seit Mitternacht.
+ assert.ok(r.basal.length>=2&&r.basal.every((x,i)=>x.length===3&&x[0]>=now-6*60*M&&(!i||x[0]>r.basal[i-1][0])));
+ assert.ok(r.basal.every((x,i)=>!i||x[1]!==r.basal[i-1][1]||x[2]!==r.basal[i-1][2]));
+ assert.equal(r.body.hrvNights.length,14);assert.ok(r.body.hrvNights.every(([n,v])=>/^\d{4}-\d\d-\d\d$/.test(n)&&v>0));
+ assert.ok(r.body.batteryToday.length>0&&r.body.batteryToday.every(([t])=>t<=now));
+ assert.ok(r.body.stressToday.length>0&&r.body.stressToday.length<=24);
  await new Promise(x=>setTimeout(x,0));
  const c=JSON.parse(E.controlIq(JSON.stringify({now})));assert.ok(c.check.shown);assert.ok(c.check.agreement<1);
  const o=JSON.parse(E.outlook(JSON.stringify({hr:140,glucose:150})));assert.ok(o.horizons[1].change<0);
@@ -107,4 +113,14 @@ test('Bündel: Garmin-Plan, Tagesaufbereitung und Zusammenführung mit Health',a
   garmin:{rows:[day.rows],series:[day.series]}})));
  assert.deepEqual([r.body.hrv.value,r.body.bodyBattery.value,r.body.stress.value,r.body.sleepScore.value],[44,71,20,77]);
  assert.equal(r.counts.sleeps,1);
+});
+test('Bündel: Wochen und Monate, Muster sowie Schlaf und Tag aus der Simulation',async()=>{
+ const ctx=vm.createContext({});vm.runInContext(await bundle(),ctx);
+ const E=vm.runInContext('HazeEngine',ctx),now=Date.UTC(2026,11,16,15,2);
+ assert.equal(JSON.parse(E.longterm('{}')),null);assert.equal(JSON.parse(E.body('{}')),null);
+ E.demo(JSON.stringify({zone:tz,now}));
+ const l=JSON.parse(E.longterm(JSON.stringify({permutations:19})));
+ assert.ok(l.weeks.length>=13);assert.ok(l.months.length>=3);assert.ok(l.comparisons.length);assert.equal(l.patterns.dayTypes.status,'gefunden');
+ const b=JSON.parse(E.body(JSON.stringify({now})));
+ assert.equal(b.day,b.days[0]);assert.ok(b.night.hours>0);assert.equal(b.usual.days,14);assert.ok(b.trends.some(t=>t.key==='sleepScore'));
 });

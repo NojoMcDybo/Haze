@@ -48,6 +48,18 @@ final class Engine: @unchecked Sendable {
         return try JSONDecoder().decode(BasalNeed.self, from: data)
     }
 
+    func longterm() async throws -> Longterm? {
+        let data = try await run { try self.call("longterm", ["permutations": 199]) }
+        if data == Data("null".utf8) { return nil }
+        return try JSONDecoder().decode(Longterm.self, from: data)
+    }
+
+    func body(now: Date = .now) async throws -> BodyDay? {
+        let data = try await run { try self.call("body", ["now": now.timeIntervalSince1970 * 1000]) }
+        if data == Data("null".utf8) { return nil }
+        return try JSONDecoder().decode(BodyDay.self, from: data)
+    }
+
     struct GarminPlan: Decodable { let date: String, paths: [String: String] }
     struct GarminRows: Decodable { let rows: String, series: String }
 
@@ -70,8 +82,9 @@ final class Engine: @unchecked Sendable {
     }
 
     // Weniger Permutationen bei 90 Tagen: ohne JIT rechnet JavaScriptCore etwa viermal langsamer als Node.
-    func analyze(days: Int) async throws -> Analysis? {
-        let data = try await run { try self.call("analyze", ["days": days, "permutations": days > 14 ? 199 : 999]) }
+    // Ohne Permutationen etwa achtmal schneller, dann aber ohne geprüfte Zusammenhänge (insights.found leer).
+    func analyze(days: Int, quick: Bool = false) async throws -> Analysis? {
+        let data = try await run { try self.call("analyze", ["days": days, "permutations": quick ? 0 : days > 14 ? 199 : 999]) }
         if data == Data("null".utf8) { return nil }
         return try JSONDecoder().decode(Analysis.self, from: data)
     }

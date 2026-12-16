@@ -12,6 +12,8 @@ final class Model {
     var counts: LoadResult.Counts?
     var analyses: [Int: Analysis] = [:]
     var analyzing: Set<Int> = []
+    // Zeiträume, deren Zusammenhänge schon mit Permutationen geprüft sind; vorher steht die schnelle Rechnung.
+    var checked: Set<Int> = []
     var loading = false
     var error: String?
     var shareError: String?
@@ -27,6 +29,14 @@ final class Model {
     var controlIQ: ControlIQ?
     var basalNeed: BasalNeed?
     var body: LoadResult.Body?
+    struct BasalStep: Identifiable { let date: Date, rate: Double, profile: Double?; var id: Date { date } }
+    // Basal der letzten 6 Stunden als Stufen, für die Grafik unter „Pumpe“.
+    var basalSteps: [BasalStep] = []
+    var longterm: Longterm?
+    var loadingLong = false
+    var bodyDay: BodyDay?
+    // Zählt jedes Verwerfen der Auswertungen; die Seiten rechnen dann neu.
+    var generation = 0
     let garmin = GarminClient()
     private(set) var garminName = UserDefaults.standard.string(forKey: "garminName")
     var garminError: String?
@@ -68,7 +78,7 @@ final class Model {
         do {
             if simulate {
                 await apply(try await engine.demo())
-                if readHealth { analyses = [:] }
+                if readHealth { resetAnalyses() }
                 error = nil
                 return
             }
@@ -88,9 +98,9 @@ final class Model {
                 } catch { tandemError = error.localizedDescription }
             } else { tandemEvents = [:] }
             await apply(try await engine.load(health: health, share: shareData, tandem: Array(tandemEvents.values), garmin: garminInput()))
-            if readHealth { analyses = [:] }
+            if readHealth { resetAnalyses() }
             error = nil
-            Task { if await syncGarmin() { await refresh(health: false); analyses = [:] } }
+            Task { if await syncGarmin() { await refresh(health: false); resetAnalyses() } }
         } catch {
             self.error = error.localizedDescription
         }
@@ -100,6 +110,10 @@ final class Model {
         current = result.current
         pump = result.pump
         body = result.body
+        basalSteps = (result.basal ?? []).compactMap { r in
+            guard r.count == 3, let t = r[0], let v = r[1] else { return nil }
+            return BasalStep(date: Date(timeIntervalSince1970: t / 1000), rate: v, profile: r[2])
+        }
         counts = result.counts
         recent = result.recent.compactMap { $0.count == 2 ? Point(date: Date(timeIntervalSince1970: $0[0] / 1000), value: $0[1]) : nil }
         outlookAt = nil
@@ -117,7 +131,7 @@ final class Model {
         let effort = outlook.flatMap { o in o.horizons.first { $0.minutes == 30 }?.change.map { "\(o.zone): in 30 min meist \($0 > 0 ? "+" : "")\(Int($0))" } }
         Snapshot(time: c.date, value: c.value, arrow: c.arrow, delta: c.delta, source: c.source,
                  recent: recent.filter { $0.date > c.date.addingTimeInterval(-3 * 3600) }.map { Snapshot.Point(time: $0.date, value: $0.value) },
-                 forecast: forecast?.points.map { Snapshot.Point(time: ms($0.time), value: $0.value, lo: $0.lo, hi: $0.hi) },
+                 forecast: !UserDefaults.standard.bool(forKey: "forecast") ? nil : forecast?.points.map { Snapshot.Point(time: ms($0.time), value: $0.value, lo: $0.lo, hi: $0.hi) },
                  effort: effort).save()
         if widgetValueAt != c.time { widgetValueAt = c.time; WidgetCenter.shared.reloadAllTimelines() }
     }
@@ -130,11 +144,46 @@ final class Model {
         outlook = try? await engine.outlook(hr: hr, glucose: g)
     }
 
+    // Wochen und Monate (alles Geladene) und Schlaf und Tag: einmal je Datenstand, erst wenn die Auswertung sichtbar wird.
+    func loadLongterm() async {
+        guard longterm == nil, !loadingLong, current != nil else { return }
+        loadingLong = true
+        defer { loadingLong = false }
+        longterm = try? await engine.longterm()
+    }
+
+    func loadBodyDay() async {
+        guard bodyDay == nil, current != nil else { return }
+        bodyDay = try? await engine.body()
+    }
+
+    func resetAnalyses() {
+        generation += 1
+        analyses = [:]
+        checked = []
+        longterm = nil
+        bodyDay = nil
+    }
+
+    // Schrittweise: erst schnell ohne Tests (Zeit im Bereich, Profil, Karten), später prüft check() die Zusammenhänge.
     func analysis(days: Int) async {
         guard analyses[days] == nil, !analyzing.contains(days), current != nil else { return }
         analyzing.insert(days)
         defer { analyzing.remove(days) }
-        do { analyses[days] = try await engine.analyze(days: days) } catch { self.error = error.localizedDescription }
+        let gen = generation
+        do {
+            let a = try await engine.analyze(days: days, quick: true)
+            if gen == generation, analyses[days] == nil { analyses[days] = a }
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func check(days: Int) async {
+        guard !checked.contains(days), analyses[days] != nil, current != nil else { return }
+        let gen = generation
+        if let a = try? await engine.analyze(days: days), gen == generation {
+            analyses[days] = a
+            checked.insert(days)
+        }
     }
 
     func saveShare(_ c: ShareCredentials) async {
@@ -161,7 +210,7 @@ final class Model {
             tandemEvents = [:]
             await tandem.reset()
             await refresh(health: false)
-            analyses = [:]
+            resetAnalyses()
         } catch { tandemError = error.localizedDescription }
     }
 
@@ -171,7 +220,7 @@ final class Model {
         tandemError = nil
         await tandem.reset()
         await refresh(health: false)
-        analyses = [:]
+        resetAnalyses()
     }
 }
 
@@ -180,7 +229,7 @@ extension Model {
         UserDefaults.standard.set(on, forKey: "simulate")
         simulate = on
         if on { heart.simulate() } else { heart.stop() }
-        analyses = [:]
+        resetAnalyses()
         await refresh(health: true)
     }
 }
@@ -240,7 +289,7 @@ extension Model {
         garminName = name
         garminError = nil
         garminSyncedAt = nil
-        Task { if await syncGarmin() { await refresh(health: false); analyses = [:] } }
+        Task { if await syncGarmin() { await refresh(health: false); resetAnalyses() } }
     }
 
     func removeGarmin() async {
@@ -251,6 +300,6 @@ extension Model {
         GarminStore.clear()
         garminDays = [:]
         await refresh(health: false)
-        analyses = [:]
+        resetAnalyses()
     }
 }
