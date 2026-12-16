@@ -3,6 +3,8 @@
 name: Haze
 options:
   bundleIdPrefix: de.nojo
+  # Deutsch als Grundsprache: Siri-Sätze (SiriValue.swift) und Systemtexte
+  developmentLanguage: de
   deploymentTarget:
     iOS: "26.0"
 settings:
@@ -44,7 +46,8 @@ targets:
         # Pflicht wegen der HealthKit-Berechtigung, auch wenn nie geschrieben wird (sonst lehnt der Upload ab)
         NSHealthUpdateUsageDescription: Haze schreibt nichts in Health.
         # Puls der Uhr weckt die App im Hintergrund (HeartRate.swift), dann liest sie Dexcom Share (höchstens alle 5 min).
-        UIBackgroundModes: [bluetooth-central]
+        # audio: Ansagen über Kopfhörer und CarPlay, auch gesperrt (Speaker.swift)
+        UIBackgroundModes: [bluetooth-central, audio]
         # eine Live-Aktivität, deren Ansicht Haze wechselt (Live.swift); häufige Updates fürs Training
         NSSupportsLiveActivities: true
         NSSupportsLiveActivitiesFrequentUpdates: true
