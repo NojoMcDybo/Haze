@@ -64,7 +64,8 @@ Entworfen in `docs/design/widget-vorschau.html`. Gezeigt werden nur Daten und Au
 - StandBy nachts (rendert iOS dann nicht vollfarbig?);
 - ob ♥︎ in der Mitteilung als Schriftzeichen erscheint;
 - Siri-Sätze auf Deutsch;
-- die Ansage bei gesperrtem iPhone.
+- die Ansage bei gesperrtem iPhone;
+- G7 direkt: ob Haze sich an die Verbindung hängt, alle 5 min geweckt wird und ob die Alarme der Dexcom-App unverändert kommen; ob die Werte zu Share passen (Zeile unter dem Schalter).
 
 **Platzhalter:** die Bedingungen „Nacht am Ladekabel“ und „Training läuft“ (= Uhr verbunden).
 
@@ -81,6 +82,7 @@ Entworfen in `docs/design/widget-vorschau.html`. Gezeigt werden nur Daten und Au
 | Garmin Connect direkt | HRV, Stress, Body Battery, Schlafwert, Trainingsbereitschaft | Anmeldung selbst auf Garmins Seite (Einstellungen); Haze sieht kein Passwort |
 | Widget (`HazeWidget/`) | Wert, Pfeil, 30-min-Tendenz, Belastung | holt Share selbst (Schlüsselbund in der App Group), Rest aus der Momentaufnahme der App (`Snapshot.swift`); Neuladen etwa alle 15–30 min |
 | Bluetooth (`HeartRate.swift`) | Live-Puls der Uhr (Herzfrequenz übertragen) | Sekunden; bleibt im Hintergrund verbunden (bluetooth-central) und weckt die App, die dann Share höchstens alle 5 min liest; speist die Belastungs-Vorschau (`shared/analysis/effort.mjs`) |
+| G7 direkt (`DexcomBLE.swift`, Schalter in den Einstellungen) | Wert und Trend direkt vom Sensor, etwa alle 5 min | liest nur mit, solange die Dexcom-App gekoppelt ist (wie G7SensorKit von LoopKit, MIT, und Gluroo); Haze schreibt nichts an den Sensor. Meldung wird in `DexcomG7Message.swift` gelesen (im CI mit Beispielen aus G7SensorKit geprüft, `ios/Checks`). Abgleich mit Share in `shared/sync/dexcom-g7.mjs`: weicht ein Wert um mehr als 10 mg/dl und 10 % ab, zeigt Haze 2 h nur Share. Share hat beim Zusammenführen Vorrang; der Sensorwert gilt, bis Share nachzieht. Werte nur im Speicher |
 | Ketone (`KetoneEntry.swift`) | Blut (mmol/l), Urin (negativ bis +++), Atem (ppm), selbst eingetragen | nur auf diesem iPhone; nichts geht an Nightscout |
 | Tandem Source (direkt, `Tandem.swift`) | Bolus, Kohlenhydrate, Basal mit Quelle (Profil/Control-IQ), Modus, Pause, Katheter, Kartusche | etwa stündlicher Upload der Tandem-App; inoffizielle Schnittstelle wie tconnectsync 3.0.3, übersetzt in `shared/sync/tandem-source.mjs` |
 

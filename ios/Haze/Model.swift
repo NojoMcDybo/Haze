@@ -27,6 +27,8 @@ final class Model {
     let heart = HeartRate()
     let live = Live()
     let speaker = Speaker()
+    let g7 = DexcomBLE()
+    private(set) var g7Check: LoadResult.G7Check?
     var outlook: Outlook?
     var forecast: Forecast?
     var controlIQ: ControlIQ?
@@ -51,6 +53,8 @@ final class Model {
     @ObservationIgnored private var health: [String: Any] = [:]
     @ObservationIgnored private var healthRead: Date?
     @ObservationIgnored private var shareData: Any = []
+    // G7 per Bluetooth: [Zeit ms, mg/dl, Trend], nur im Speicher, letzte 24 h.
+    @ObservationIgnored private var g7Data: [[Double?]] = []
     @ObservationIgnored private var outlookAt: Date?
     @ObservationIgnored private var refreshedAt: Date?
     @ObservationIgnored private var widgetValueAt: Double?
@@ -68,6 +72,8 @@ final class Model {
         // Einträge aus v0.1 liegen noch außerhalb der App Group: einmal neu speichern, dann sieht sie auch das Widget.
         if let c = credentials { try? Keychain.share.save(c) }
         live.model = self
+        g7.onReading = { [weak self] value, time, trend in Task { await self?.g7Reading(value, time, trend) } }
+        if DexcomBLE.wanted, !simulate { g7.start() }
         heart.onSample = { [weak self] in Task { await self?.updateOutlook(); await self?.liveTick(); await self?.live.heartbeat() } }
         if Health.available { try? await Health.authorize() }
         await refresh(health: true)
@@ -82,6 +88,16 @@ final class Model {
         guard !simulate, !loading, credentials != nil else { return }
         if let refreshedAt, Date.now.timeIntervalSince(refreshedAt) < 300 { return }
         let task = UIApplication.shared.beginBackgroundTask(withName: "haze.live")
+        await refresh(health: false)
+        UIApplication.shared.endBackgroundTask(task)
+    }
+
+    // Jede G7-Meldung (etwa alle 5 min) weckt Haze, auch gesperrt: Wert sofort zeigen, Share dabei mitlesen.
+    func g7Reading(_ value: Double, _ time: Date, _ trend: Double?) async {
+        let t = time.timeIntervalSince1970 * 1000
+        g7Data = g7Data.filter { ($0[0] ?? 0) > t - 86_400_000 } + [[t, value, trend]]
+        guard !simulate, !loading else { return }
+        let task = UIApplication.shared.beginBackgroundTask(withName: "haze.g7")
         await refresh(health: false)
         UIApplication.shared.endBackgroundTask(task)
     }
@@ -112,7 +128,7 @@ final class Model {
                     tandemError = nil
                 } catch { tandemError = error.localizedDescription }
             } else { tandemEvents = [:] }
-            await apply(try await engine.load(health: health, share: shareData, tandem: Array(tandemEvents.values), garmin: garminInput()))
+            await apply(try await engine.load(health: health, share: shareData, tandem: Array(tandemEvents.values), garmin: garminInput(), g7: g7Data))
             if readHealth { resetAnalyses(); await notifyMorning() }
             error = nil
             // Garmin läuft über ein Web-Fenster: nur im Vordergrund.
@@ -126,6 +142,7 @@ final class Model {
 
     private func apply(_ result: LoadResult) async {
         current = result.current
+        g7Check = result.g7
         pump = result.pump
         body = result.body
         basalSteps = (result.basal ?? []).compactMap { r in

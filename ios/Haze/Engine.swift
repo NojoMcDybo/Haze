@@ -18,9 +18,9 @@ final class Engine: @unchecked Sendable {
     private var context: JSContext?
     private var lastError: String?
 
-    func load(health: [String: Any], share: Any, tandem: [Any], garmin: [String: Any], now: Date = .now) async throws -> LoadResult {
+    func load(health: [String: Any], share: Any, tandem: [Any], garmin: [String: Any], g7: [[Double?]] = [], now: Date = .now) async throws -> LoadResult {
         let data = try await run {
-            try self.call("load", ["health": health, "share": share, "tandem": tandem, "garmin": garmin, "zone": TimeZone.current.identifier, "now": now.timeIntervalSince1970 * 1000])
+            try self.call("load", ["health": health, "share": share, "tandem": tandem, "garmin": garmin, "g7": g7, "zone": TimeZone.current.identifier, "now": now.timeIntervalSince1970 * 1000])
         }
         return try JSONDecoder().decode(LoadResult.self, from: data)
     }

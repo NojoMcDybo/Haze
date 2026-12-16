@@ -17,6 +17,7 @@ struct SettingsPanel: View {
     @Environment(UI.self) private var ui
     @AppStorage("forecast") private var forecastOn = false
     @AppStorage(Model.morningKey) private var morningOn = false
+    @AppStorage(DexcomBLE.wantedKey) private var g7On = false
     @State private var open: String?
     // Gerade verbunden: kurz noch als „aus“ zeigen, dann sieht man Ring, Haken und Leiste angehen.
     @State private var pending: String?
@@ -64,6 +65,13 @@ struct SettingsPanel: View {
                     SourceRow(source: s, on: shown[i], open: { withAnimation(Theme.spring) { open = s.id } }, connect: { connect(s) })
                         .padding(.top, 8)
                 }
+                option("G7 direkt per Bluetooth") {
+                    Toggle("G7 direkt per Bluetooth", isOn: Binding(get: { g7On }, set: { on in
+                        g7On = on
+                        if on { model.g7.start(); ui.say("G7 direkt an") } else { model.g7.stop(); ui.say("G7 direkt aus") }
+                    })).labelsHidden()
+                }
+                Text(g7Text).font(.caption).foregroundStyle(model.g7Check?.mismatch != nil ? Theme.high : Theme.ink3).padding(.top, 6).padding(.horizontal, 2)
                 label("Anzeige")
                 option("Prognose") {
                     Toggle("Prognose", isOn: Binding(get: { forecastOn }, set: { on in
@@ -128,6 +136,25 @@ struct SettingsPanel: View {
             }
             .padding(.horizontal, 20)
         }
+    }
+
+    // Stand des Mitlesens und des Abgleichs mit Share; Messwerte decodiert Haze selbst, darum steht die Abweichung hier offen.
+    private var g7Text: String {
+        let base = "Liest den Wert direkt vom Sensor, sobald er sendet, auch ohne Netz. Die Dexcom-App muss installiert und gekoppelt bleiben; ihre Alarme kommen weiter von ihr. Mit Netz gleicht Haze jeden Wert mit Share ab."
+        guard g7On else { return base }
+        if let m = model.g7Check?.mismatch {
+            let t = Date(timeIntervalSince1970: m.time / 1000).formatted(date: .omitted, time: .shortened)
+            return "Abweichung um \(t): Sensor \(Int(m.g7)), Share \(Int(m.share)) mg/dL. Haze zeigt 2 h lang nur Share-Werte."
+        }
+        let state: String = switch model.g7.state {
+        case .off: "aus"
+        case .searching: "sucht den Sensor"
+        case .listening(let name): "liest mit (\(name))"
+        case .unavailable(let why): why
+        }
+        let last = model.g7.lastReading.map { " · letzter Wert \($0.formatted(date: .omitted, time: .shortened))" } ?? ""
+        let check = (model.g7Check?.matched ?? 0) > 0 ? " · \(model.g7Check!.matched) mit Share bestätigt" : ""
+        return state + last + check
     }
 
     private func label(_ s: String) -> some View {

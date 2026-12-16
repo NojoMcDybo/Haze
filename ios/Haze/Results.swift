@@ -47,6 +47,12 @@ struct LoadResult: Decodable {
     }
     let current: Current?
     let pump: Pump?
+    // Abgleich G7 per Bluetooth mit Share (shared/sync/dexcom-g7.mjs); fehlt ohne G7-Werte nicht, ist dann matched 0.
+    struct G7Check: Decodable {
+        struct Mismatch: Decodable { let time: Double, g7: Double, share: Double }
+        let matched: Int, mismatch: Mismatch?
+    }
+    let g7: G7Check?
     // Basal der letzten 6 h: [Zeit ms, Rate, Profil oder null].
     let basal: [[Double?]]?
     let body: Body?

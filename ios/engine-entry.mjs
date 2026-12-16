@@ -6,6 +6,7 @@ import {merge} from '../shared/analysis/glucose.mjs';
 import {DAY,HOUR,MIN} from '../shared/analysis/time.mjs';
 import {fromHealth,lastNight} from '../shared/sync/health.mjs';
 import {shareEntries} from '../shared/sync/dexcom-share.mjs';
+import {g7Entries,checkG7} from '../shared/sync/dexcom-g7.mjs';
 import {pumpData} from '../shared/sync/tandem-source.mjs';
 import {ENDPOINTS,planFetch,normalizeDay} from '../shared/sync/garmin-connect.mjs';
 import {addDays,dayKey,dayStart} from '../shared/analysis/time.mjs';
@@ -17,18 +18,20 @@ import {ciqCheck,ciqNow} from '../shared/analysis/controliq.mjs';
 import {basalNeed} from '../shared/analysis/basal.mjs';
 import {demoData} from '../shared/analysis/demo.mjs';
 import {arrows,freshness,delta,statusText,category} from '../shared/model.mjs';
-let data=null,tz,effort=null,fc=null,ciq=null,pumpStatus=null,basal,night=null;
+let data=null,tz,effort=null,fc=null,ciq=null,pumpStatus=null,basal,night=null,g7check=null;
 export function load(input){
- const {health,share,tandem,garmin,zone,now=Date.now()}=JSON.parse(input);tz=zone||undefined;
+ const {health,share,tandem,garmin,g7,zone,now=Date.now()}=JSON.parse(input);tz=zone||undefined;
  const d=fromHealth(health,{tz}),pump=pumpData(tandem,{tz});night=lastNight(health?.sleep);
- d.treatments=pump.treatments;d.deviceEvents=pump.deviceEvents;d.glucose=merge([...d.glucose,...shareEntries(share,now)]);
+ // G7 per Bluetooth nur, soweit Share nicht widerspricht (shared/sync/dexcom-g7.mjs); Share hat beim Zusammenführen Vorrang.
+ const sh=shareEntries(share,now),c=checkG7(sh,g7Entries(g7,now),now);g7check={matched:c.matched,mismatch:c.mismatch};
+ d.treatments=pump.treatments;d.deviceEvents=pump.deviceEvents;d.glucose=merge([...d.glucose,...sh,...c.entries]);
  withGarmin(d,garmin);
  return publish(d,pump.status,now);
 }
 // Entwicklermodus: dieselben Ausgaben aus simulierten Daten (shared/analysis/demo.mjs), ohne Konten.
 export function demo(input){
  const {zone,now=Date.now()}=JSON.parse(input||'{}');tz=zone||undefined;
- const d=demoData({now,tz});night=demoNight(d.data.sleeps.at(-1));
+ const d=demoData({now,tz});night=demoNight(d.data.sleeps.at(-1));g7check=null;
  return publish(d.data,d.status,now);
 }
 // Simulation hat nur Minuten je Phase: vier Zyklen leicht → tief → leicht → REM (→ wach) über die Nacht verteilen.
@@ -47,6 +50,7 @@ function publish(d,status,now){
   current:last?{time:last.time,value:last.value,source:last.source,arrow:arrows[last.trend]??null,status:statusText(last.value),category:category(last.value),age:f.text,stale:f.stale,delta:delta(glucose,'mg/dL')}:null,
   recent:glucose.filter(e=>e.time>=now-24*60*MIN).map(e=>[e.time,Math.round(e.value)]),
   pump:status,
+  g7:g7check,
   basal:basalSteps(now),
   body:bodyNow(now),
   counts:{treatments:data.treatments.length,glucose:glucose.length,hr:data.hr.length,sleeps:data.sleeps.length,activities:data.activities.length,days:data.daily.length},

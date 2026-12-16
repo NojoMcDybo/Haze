@@ -34,6 +34,11 @@ test('Bündel: eigenständig, Share vor Health, gleiche Auswertung',async()=>{
  const share=[{WT:`Date(${last.time+60e3})`,Value:111,Trend:'Flat'}];
  const r=JSON.parse(E.load(JSON.stringify({health,share,zone:tz,now:last.time+2*M})));
  assert.equal(r.current.value,111);assert.equal(r.current.source,'share');assert.equal(r.current.arrow,'→');
+ // G7 per Bluetooth: neuer als Share → wird der aktuelle Wert; widerspricht Share → fällt weg, Abweichung gemeldet.
+ const g=JSON.parse(E.load(JSON.stringify({health,share,g7:[[last.time+60e3,112,0],[last.time+5*M,118,1.2]],zone:tz,now:last.time+6*M})));
+ assert.equal(g.current.source,'g7');assert.equal(g.current.value,118);assert.equal(g.current.arrow,'↗');assert.equal(g.g7.matched,1);
+ const b=JSON.parse(E.load(JSON.stringify({health,share,g7:[[last.time+60e3,160,0],[last.time+5*M,170,0]],zone:tz,now:last.time+6*M})));
+ assert.equal(b.current.source,'share');assert.equal(b.g7.mismatch.g7,160);
  const a=JSON.parse(E.analyze(JSON.stringify({days:14,permutations:49})));
  const to=last.time+M+5*M,direct=JSON.parse(JSON.stringify(analyze({hr:data.hr,glucose:[...data.glucose.map(g=>({...g,source:'dexcom'})),{time:last.time+M,value:111,source:'share'}]},{from:to-14*864e5,to,tz,permutations:49})));
  assert.deepEqual(a.summary,direct.summary);assert.deepEqual(a.movement,direct.movement);assert.equal(a.agp.length,96);
