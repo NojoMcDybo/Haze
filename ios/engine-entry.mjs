@@ -10,6 +10,7 @@ import {pumpData} from '../shared/sync/tandem-source.mjs';
 import {ENDPOINTS,planFetch,normalizeDay} from '../shared/sync/garmin-connect.mjs';
 import {addDays,dayKey,dayStart} from '../shared/analysis/time.mjs';
 import {median} from '../shared/analysis/stats.mjs';
+import {morning} from '../shared/analysis/morning.mjs';
 import {buildEffort,effortOutlook} from '../shared/analysis/effort.mjs';
 import {evaluate,predict} from '../shared/analysis/forecast.mjs';
 import {ciqCheck,ciqNow} from '../shared/analysis/controliq.mjs';
@@ -144,6 +145,11 @@ function bodyNow(now){
  out.rhr=lr?{value:lr.rhr,base:median(rd.slice(-29,-1).map(x=>x.rhr))??null,date:lr.date}:null;
  out.lastNight=night&&night.end>now-36*HOUR?{...night,glucose:data.glucose.filter(g=>g.time>=night.start&&g.time<=night.end).map(g=>[g.time,g.value])}:null;
  return Object.values(out).some(Boolean)?out:null;
+}
+// Morgenmeldung (Schritt 7): nur frisch nach dem Aufstehen, zum Ausprobieren auch ältere Nächte.
+export function morningNote(input){
+ const {now=Date.now(),test=false}=JSON.parse(input||'{}');
+ return JSON.stringify(data?morning(data,{tz,now,maxAge:test?30*DAY:12*HOUR}):null);
 }
 // Wochen und Monate, Vergleiche, Wendepunkte, Muster (Tagestypen, Regeln, ungewöhnliche Tage) über alles Geladene, wie am Desktop.
 export function longterm(input){

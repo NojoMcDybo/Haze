@@ -16,6 +16,7 @@ struct SettingsPanel: View {
     @Environment(Model.self) private var model
     @Environment(UI.self) private var ui
     @AppStorage("forecast") private var forecastOn = false
+    @AppStorage(Model.morningKey) private var morningOn = false
     @State private var open: String?
     // Gerade verbunden: kurz noch als „aus“ zeigen, dann sieht man Ring, Haken und Leiste angehen.
     @State private var pending: String?
@@ -81,12 +82,27 @@ struct SettingsPanel: View {
                 .buttonStyle(Press(feel: .row))
                 .foregroundStyle(Theme.ink)
                 .padding(.top, 8)
+                option("Morgenmeldung") {
+                    Toggle("Morgenmeldung", isOn: Binding(get: { morningOn }, set: { on in
+                        if !on { morningOn = false; return }
+                        Task { morningOn = await Model.allowNotes(); ui.say(morningOn ? "Morgenmeldung an" : "Mitteilungen in den iOS-Einstellungen erlauben") }
+                    })).labelsHidden()
+                }
+                Text("Nach dem Aufstehen einmal HRV, Ruhepuls, Schlaf und Insulin von gestern, je mit der Abweichung von deinen 14 Tagen davor. Kommt, sobald Health die Nacht liefert und Haze läuft.")
+                    .font(.caption).foregroundStyle(Theme.ink3).padding(.top, 6).padding(.horizontal, 2)
                 label("Entwicklermodus")
                 option("Simulierte Daten") {
                     Toggle("Simulierte Daten", isOn: Binding(get: { model.simulate }, set: { on in
                         Task { await model.setSimulation(on); ui.say(on ? "Simulierte Daten an" : "Echte Daten", .sim) }
                     })).labelsHidden()
                 }
+                Button {
+                    Task { if await Model.allowNotes() { await model.notifyMorning(test: true) } else { ui.say("Mitteilungen sind aus") } }
+                } label: {
+                    option("Morgenmeldung jetzt zeigen") { FolioIcon(icon: .chev, size: 14, color: Theme.ink3) }
+                }
+                .buttonStyle(Press(feel: .row))
+                .foregroundStyle(Theme.ink)
                 Text("Zeigt 98 erfundene Tage mit Glukose, Pumpe, Schlaf, Trainings, Garmin-Werten und einer simulierten Uhr (Puls um 140), ganz ohne Konten. Gespeicherte Zugangsdaten bleiben unberührt.")
                     .font(.caption).foregroundStyle(Theme.ink3).padding(.top, 6).padding(.horizontal, 2)
                 Text("Haze \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "")) · Beobachtungen in deinen eigenen Daten, kein Medizinprodukt und keine Therapieempfehlung.")

@@ -154,6 +154,12 @@ struct ControlIQ: Decodable {
 }
 
 // Basalbedarf je Tagesart (shared/analysis/basal.mjs): abgegebenes Basal gegen das Profil in Prozent.
+// Morgenmeldung (shared/analysis/morning.mjs): je Größe Wert, Pfeil, Abweichung, deutlich, letzte 7 Morgen 0..1.
+struct Morning: Decodable {
+    struct Row: Decodable { let key: String, text: String, unit: String, dir: String, devText: String, off: Bool, week: [Double] }
+    let night: String, rows: [Row], body: String
+}
+
 struct BasalNeed: Decodable {
     struct Day: Decodable { let date: String, ratio: Double?, type: String }
     struct Window: Decodable { let from: Int, to: Int }

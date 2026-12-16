@@ -45,7 +45,7 @@ final class Model {
     var garminSyncing = false
     var garminDayCount: Int { garminDays.count }
 
-    @ObservationIgnored private let engine = Engine()
+    @ObservationIgnored let engine = Engine()
     @ObservationIgnored private let share = ShareClient()
     @ObservationIgnored private var health: [String: Any] = [:]
     @ObservationIgnored private var healthRead: Date?
@@ -112,7 +112,7 @@ final class Model {
                 } catch { tandemError = error.localizedDescription }
             } else { tandemEvents = [:] }
             await apply(try await engine.load(health: health, share: shareData, tandem: Array(tandemEvents.values), garmin: garminInput()))
-            if readHealth { resetAnalyses() }
+            if readHealth { resetAnalyses(); await notifyMorning() }
             error = nil
             // Garmin läuft über ein Web-Fenster: nur im Vordergrund.
             if UIApplication.shared.applicationState == .active {

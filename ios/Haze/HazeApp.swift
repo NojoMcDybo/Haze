@@ -1,7 +1,16 @@
 import SwiftUI
+import UserNotifications
+
+// Mitteilungen auch zeigen, während Haze offen ist (Morgenmeldung testen).
+final class NoteDelegate: NSObject, UNUserNotificationCenterDelegate {
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .list]
+    }
+}
 
 @main
 struct HazeApp: App {
+    private let notes = NoteDelegate()
     @State private var model = Model()
     @State private var ui = UI()
     @AppStorage("theme") private var theme = ""
@@ -14,7 +23,7 @@ struct HazeApp: App {
                 .environment(ui)
                 .tint(Theme.ink)
                 .preferredColorScheme(theme == "dark" ? .dark : theme == "light" ? .light : nil)
-                .task { await model.start() }
+                .task { UNUserNotificationCenter.current().delegate = notes; await model.start() }
                 .onChange(of: phase) { _, now in
                     if now == .active, model.counts != nil { Task { await model.refresh(health: false) } }
                 }
