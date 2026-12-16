@@ -26,6 +26,12 @@ final class Model {
     var forecast: Forecast?
     var controlIQ: ControlIQ?
     var basalNeed: BasalNeed?
+    var body: LoadResult.Body?
+    let garmin = GarminClient()
+    private(set) var garminName = UserDefaults.standard.string(forKey: "garminName")
+    var garminError: String?
+    var garminSyncing = false
+    var garminDayCount: Int { garminDays.count }
 
     @ObservationIgnored private let engine = Engine()
     @ObservationIgnored private let share = ShareClient()
@@ -37,6 +43,8 @@ final class Model {
     @ObservationIgnored private let tandem = TandemClient()
     // Pumpenereignisse nach (sequenceGroup, sequenceNumber): einmal alles, danach nur die letzten 2 Tage nachladen.
     @ObservationIgnored private var tandemEvents: [String: [String: Any]] = [:]
+    private var garminDays: [String: GarminDay] = GarminStore.all()
+    @ObservationIgnored private var garminSyncedAt: Date?
 
     // 90 Tage Auswertung plus eine Woche davor (Ruhevergleich der Bewegung, Katheter-Alter).
     private let healthDays = 98
@@ -79,9 +87,10 @@ final class Model {
                     tandemError = nil
                 } catch { tandemError = error.localizedDescription }
             } else { tandemEvents = [:] }
-            await apply(try await engine.load(health: health, share: shareData, tandem: Array(tandemEvents.values)))
+            await apply(try await engine.load(health: health, share: shareData, tandem: Array(tandemEvents.values), garmin: garminInput()))
             if readHealth { analyses = [:] }
             error = nil
+            Task { if await syncGarmin() { await refresh(health: false); analyses = [:] } }
         } catch {
             self.error = error.localizedDescription
         }
@@ -90,6 +99,7 @@ final class Model {
     private func apply(_ result: LoadResult) async {
         current = result.current
         pump = result.pump
+        body = result.body
         counts = result.counts
         recent = result.recent.compactMap { $0.count == 2 ? Point(date: Date(timeIntervalSince1970: $0[0] / 1000), value: $0[1]) : nil }
         outlookAt = nil
@@ -172,5 +182,75 @@ extension Model {
         if on { heart.simulate() } else { heart.stop() }
         analyses = [:]
         await refresh(health: true)
+    }
+}
+
+// Garmin Connect: höchstens alle 15 min, je Lauf bis zu 40 Tage (das erste Auffüllen von 98 Tagen braucht drei Läufe),
+// 0,3 s Abstand je Abruf. Fehlt nur eine Datenart (HTTP-Fehler), bleibt sie offen und kommt beim nächsten Lauf.
+extension Model {
+    private static let garminBudget = 40
+
+    func syncGarmin() async -> Bool {
+        guard let name = garminName, !simulate, !garminSyncing,
+              garminSyncedAt.map({ Date.now.timeIntervalSince($0) > 900 }) ?? true else { return false }
+        garminSyncing = true
+        defer { garminSyncing = false }
+        garminSyncedAt = .now
+        do {
+            guard await garmin.ready() != nil else { throw GarminClient.Failure.auth }
+            let plan = try await engine.garminPlan(displayName: name, fetched: garminDays.mapValues(\.fetched), budget: Self.garminBudget)
+            for p in plan {
+                var day = GarminStore.read(p.date) ?? GarminDay()
+                for (kind, path) in p.paths.sorted(by: { $0.key < $1.key }) {
+                    do {
+                        day.raw[kind] = try await garmin.get(path) ?? "null"
+                        day.fetched[kind] = Date.now.timeIntervalSince1970 * 1000
+                    } catch GarminClient.Failure.http(_) { }
+                    try? await Task.sleep(for: .milliseconds(300))
+                }
+                let out = try await engine.garminDay(date: p.date, raw: day.raw)
+                day.rows = out.rows
+                day.series = out.series
+                GarminStore.write(day, p.date)
+                day.raw = [:]
+                garminDays[p.date] = day
+            }
+            // Volles Budget: es fehlt noch mehr, der nächste Lauf darf gleich starten.
+            if plan.count == Self.garminBudget { garminSyncedAt = nil }
+            garminError = nil
+            return !plan.isEmpty
+        } catch {
+            garminError = error.localizedDescription
+            return false
+        }
+    }
+
+    // Tageszeilen aller Tage, Stress und Body Battery nur der letzten 3 Tage (für „jetzt“).
+    fileprivate func garminInput() -> [String: Any] {
+        let recent = garminDays.keys.sorted().suffix(3)
+        return ["rows": garminDays.values.compactMap(\.rows), "series": recent.compactMap { garminDays[$0]?.series }]
+    }
+
+    func connectGarmin() async {
+        guard let name = await garmin.ready(timeout: 15) else {
+            garminError = "Noch nicht angemeldet. Bitte auf Garmins Seite fertig anmelden, dann „Fertig“."
+            return
+        }
+        UserDefaults.standard.set(name, forKey: "garminName")
+        garminName = name
+        garminError = nil
+        garminSyncedAt = nil
+        Task { if await syncGarmin() { await refresh(health: false); analyses = [:] } }
+    }
+
+    func removeGarmin() async {
+        await garmin.signOut()
+        UserDefaults.standard.removeObject(forKey: "garminName")
+        garminName = nil
+        garminError = nil
+        GarminStore.clear()
+        garminDays = [:]
+        await refresh(health: false)
+        analyses = [:]
     }
 }
