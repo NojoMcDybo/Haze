@@ -7,6 +7,13 @@ struct LoadResult: Decodable {
         let arrow: String?, status: String, category: String, age: String, stale: Bool, delta: String?
         var date: Date { Date(timeIntervalSince1970: time / 1000) }
     }
+    // Garmin jetzt (ios/engine-entry.mjs, bodyNow): HRV der letzten Nacht mit dem Mittel der 4 Wochen davor, letzte Tageswerte.
+    struct Body: Decodable {
+        struct HRV: Decodable { let value: Double, base: Double?, night: String }
+        struct Sample: Decodable { let value: Double, time: Double }
+        struct Mark: Decodable { let value: Double }
+        let hrv: HRV?, bodyBattery: Sample?, stress: Sample?, readiness: Mark?, sleepScore: Mark?
+    }
     struct Counts: Decodable { let treatments: Int, glucose: Int, hr: Int, sleeps: Int, activities: Int, days: Int }
     // Letzter Stand der Pumpe aus Tandem Source (shared/sync/tandem-source.mjs); Zeiten in ms.
     struct Pump: Decodable {
@@ -17,6 +24,7 @@ struct LoadResult: Decodable {
     }
     let current: Current?
     let pump: Pump?
+    let body: Body?
     let recent: [[Double]]
     let counts: Counts
 }

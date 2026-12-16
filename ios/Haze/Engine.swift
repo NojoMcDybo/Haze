@@ -18,9 +18,9 @@ final class Engine: @unchecked Sendable {
     private var context: JSContext?
     private var lastError: String?
 
-    func load(health: [String: Any], share: Any, tandem: [Any], now: Date = .now) async throws -> LoadResult {
+    func load(health: [String: Any], share: Any, tandem: [Any], garmin: [String: Any], now: Date = .now) async throws -> LoadResult {
         let data = try await run {
-            try self.call("load", ["health": health, "share": share, "tandem": tandem, "zone": TimeZone.current.identifier, "now": now.timeIntervalSince1970 * 1000])
+            try self.call("load", ["health": health, "share": share, "tandem": tandem, "garmin": garmin, "zone": TimeZone.current.identifier, "now": now.timeIntervalSince1970 * 1000])
         }
         return try JSONDecoder().decode(LoadResult.self, from: data)
     }
@@ -46,6 +46,21 @@ final class Engine: @unchecked Sendable {
         let data = try await run { try self.call("basalDays", ["now": now.timeIntervalSince1970 * 1000]) }
         if data == Data("null".utf8) { return nil }
         return try JSONDecoder().decode(BasalNeed.self, from: data)
+    }
+
+    struct GarminPlan: Decodable { let date: String, paths: [String: String] }
+    struct GarminRows: Decodable { let rows: String, series: String }
+
+    func garminPlan(displayName: String, fetched: [String: [String: Double]], budget: Int, now: Date = .now) async throws -> [GarminPlan] {
+        let data = try await run {
+            try self.call("garminPlan", ["displayName": displayName, "fetched": fetched, "budget": budget, "zone": TimeZone.current.identifier, "now": now.timeIntervalSince1970 * 1000])
+        }
+        return try JSONDecoder().decode([GarminPlan].self, from: data)
+    }
+
+    func garminDay(date: String, raw: [String: String]) async throws -> GarminRows {
+        let data = try await run { try self.call("garminDay", ["date": date, "raw": raw]) }
+        return try JSONDecoder().decode(GarminRows.self, from: data)
     }
 
     func outlook(hr: Double, glucose: Double) async throws -> Outlook? {

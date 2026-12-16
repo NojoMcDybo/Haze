@@ -2,6 +2,7 @@
 // Baut auf synthetic.mjs auf und ergänzt, was die App zusätzlich zeigt: Ruhepuls je Tag mit zwei Infekt-Phasen (Ruhepuls +6,
 // Glukose höher), Puls in Trainings, ein Spaziergang mittags (Puls um 100, Zucker sinkt leicht), Pfeile, und Basal alle 5 min
 // nach den Control-IQ-Regeln auf einem Tagesprofil, mit etwa 15 % Abweichung (die echte Pumpe rechnet mit aktivem Insulin).
+// Garmin-Werte wie aus Garmin Connect: HRV je Nacht (Infekt −12, nach langem Training −9), Stress und Body Battery der letzten 3 Tage.
 // Keine echten Messwerte.
 import {synthetic} from './synthetic.mjs';
 import {MIN,HOUR,dayKey,dayStart,minuteOfDay} from './time.mjs';
@@ -39,5 +40,8 @@ export function demoData({now=Date.now(),tz='Europe/Berlin',days=98,seed=42}={})
  const b=treatments.filter(t=>t.type==='basal').at(-1),m=modeAt(now);
  const status={time:b.time,iob:{value:Math.round((iob+1.1)*10)/10,time:b.time-40*MIN},basal:{rate:b.rate,profile:b.profile,source:b.notes,time:b.time},
   mode:{text:{sleep:'Schlaf',exercise:'Sport'}[m]??'Normal',since:now-2*HOUR},closedLoop:true};
- return {data:{glucose,hr,daily,sleeps:s.sleeps,activities:s.activities,treatments,deviceEvents:s.deviceEvents},status,sick:[...sick]};
+ const sport=new Set(s.activities.filter(a=>a.end-a.start>=60*MIN).map(a=>dayKey(a.start,tz)));
+ const sleeps=s.sleeps.map((x,i)=>{const prev=keys[keys.indexOf(x.night)-1];return {...x,source:'garmin',hrv:Math.round(55+((i*13)%7-3)-(sick.has(x.night)?12:0)-(sport.has(prev)?9:0))};});
+ const series=s.series.filter(x=>(x.kind==='stress'||x.kind==='body_battery')&&x.time>=now-3*24*HOUR&&x.time<=now);
+ return {data:{glucose,hr,daily,sleeps,series,activities:s.activities,treatments,deviceEvents:s.deviceEvents},status,sick:[...sick]};
 }

@@ -5,6 +5,9 @@ import {DAY,MIN} from '../shared/analysis/time.mjs';
 import {fromHealth} from '../shared/sync/health.mjs';
 import {shareEntries} from '../shared/sync/dexcom-share.mjs';
 import {pumpData} from '../shared/sync/tandem-source.mjs';
+import {ENDPOINTS,planFetch,normalizeDay} from '../shared/sync/garmin-connect.mjs';
+import {addDays,dayKey,dayStart} from '../shared/analysis/time.mjs';
+import {median} from '../shared/analysis/stats.mjs';
 import {buildEffort,effortOutlook} from '../shared/analysis/effort.mjs';
 import {evaluate,predict} from '../shared/analysis/forecast.mjs';
 import {ciqCheck,ciqNow} from '../shared/analysis/controliq.mjs';
@@ -13,9 +16,10 @@ import {demoData} from '../shared/analysis/demo.mjs';
 import {arrows,freshness,delta,statusText,category} from '../shared/model.mjs';
 let data=null,tz,effort=null,fc=null,ciq=null,pumpStatus=null,basal;
 export function load(input){
- const {health,share,tandem,zone,now=Date.now()}=JSON.parse(input);tz=zone||undefined;
+ const {health,share,tandem,garmin,zone,now=Date.now()}=JSON.parse(input);tz=zone||undefined;
  const d=fromHealth(health,{tz}),pump=pumpData(tandem,{tz});
  d.treatments=pump.treatments;d.deviceEvents=pump.deviceEvents;d.glucose=merge([...d.glucose,...shareEntries(share,now)]);
+ withGarmin(d,garmin);
  return publish(d,pump.status,now);
 }
 // Entwicklermodus: dieselben Ausgaben aus simulierten Daten (shared/analysis/demo.mjs), ohne Konten.
@@ -33,6 +37,7 @@ function publish(d,status,now){
   current:last?{time:last.time,value:last.value,source:last.source,arrow:arrows[last.trend]??null,status:statusText(last.value),category:category(last.value),age:f.text,stale:f.stale,delta:delta(glucose,'mg/dL')}:null,
   recent:glucose.filter(e=>e.time>=now-24*60*MIN).map(e=>[e.time,Math.round(e.value)]),
   pump:status,
+  body:bodyNow(now),
   counts:{treatments:data.treatments.length,glucose:glucose.length,hr:data.hr.length,sleeps:data.sleeps.length,activities:data.activities.length,days:data.daily.length},
  });
 }
@@ -66,4 +71,44 @@ export function controlIq(input){
 export function basalDays(input){
  const {now=Date.now()}=JSON.parse(input||'{}');if(!data)return JSON.stringify(null);
  basal??=basalNeed(data,{tz,now});return JSON.stringify(basal);
+}
+
+// Garmin Connect (HRV, Stress, Body Battery, Schlafwert, Bereitschaft): Garmin gibt das nicht an Apple Health weiter.
+// Die App ruft die Web-API im angemeldeten Web-Fenster ab (ios/Haze/Garmin.swift); Plan und Aufbereitung kommen von hier,
+// dieselben Funktionen wie am Desktop (shared/sync/garmin-connect.mjs). Puls, Schritte und Trainings kommen weiter aus Health.
+export const GARMIN_KINDS=['daily','sleep','stress','hrv','readiness','trainingStatus'];
+export function garminPlan(input){
+ const {now=Date.now(),zone,fetched={},displayName,days=98,budget=10}=JSON.parse(input),z=zone||undefined;
+ if(!displayName)return JSON.stringify([]);
+ return JSON.stringify(planFetch({today:dayKey(now,z),backfillDays:days,overlap:2,budget,addDays,kinds:GARMIN_KINDS,fetched:(k,d)=>fetched[d]?.[k]??null,settledAt:d=>dayStart(addDays(d,3),z)})
+  .map(p=>({date:p.date,paths:Object.fromEntries(p.kinds.map(k=>[k,ENDPOINTS[k](encodeURIComponent(displayName),p.date)]))})));
+}
+// Rohantworten eines Tages (Text je Art) → Tageszeile und Schlaf; Stress und Body Battery getrennt, die App reicht nur die letzten Tage weiter.
+export function garminDay(input){
+ const {date,raw={}}=JSON.parse(input),parsed={};
+ for(const [k,t] of Object.entries(raw)){try{parsed[k]=t==null?null:JSON.parse(t);}catch{parsed[k]=null;}}
+ const r=normalizeDay(date,parsed);
+ return JSON.stringify({rows:JSON.stringify({daily:r.daily,sleep:r.sleep}),series:JSON.stringify(r.series.filter(s=>s.kind==='stress'||s.kind==='body_battery'))});
+}
+// Garmin-Tage in die Health-Daten: Tageswerte feldweise (Garmin gewinnt), Schlaf je Nacht ersetzt, Stress/Body Battery dazu.
+function withGarmin(d,garmin){
+ if(!garmin)return;
+ const rows=(garmin.rows||[]).map(t=>{try{return JSON.parse(t);}catch{return null;}}).filter(Boolean);
+ const daily=new Map(d.daily.map(x=>[x.date,x])),sleeps=new Map(d.sleeps.map(s=>[s.night,s]));
+ for(const r of rows){
+  for(const x of r.daily||[])daily.set(x.date,{...daily.get(x.date),...Object.fromEntries(Object.entries(x).filter(([,v])=>v!=null))});
+  for(const s of r.sleep||[])sleeps.set(s.night,s);
+ }
+ d.daily=[...daily.values()].sort((a,b)=>a.date<b.date?-1:1);d.sleeps=[...sleeps.values()].sort((a,b)=>a.start-b.start);
+ d.series=[...(d.series||[]),...(garmin.series||[]).flatMap(t=>{try{return JSON.parse(t);}catch{return [];}})].sort((a,b)=>a.time-b.time);
+}
+// Körper jetzt: HRV der letzten Nacht gegen den Median der 28 Nächte davor, letzter Body-Battery- und Stresswert, Bereitschaft.
+function bodyNow(now){
+ const nights=data.sleeps.filter(s=>s.hrv>0),last=nights.at(-1);
+ const base=last?median(nights.filter(s=>s.night<last.night&&s.night>=addDays(last.night,-28)).map(s=>s.hrv)):null;
+ const latest=k=>{const x=(data.series||[]).filter(s=>s.kind===k&&s.time<=now).at(-1);return x?{value:x.value,time:x.time}:null;};
+ const today=data.daily.filter(x=>x.readiness!=null).at(-1),sleep=data.sleeps.at(-1);
+ const out={hrv:last?{value:last.hrv,base:base??null,night:last.night}:null,bodyBattery:latest('body_battery'),stress:latest('stress'),
+  readiness:today?{value:today.readiness,date:today.date}:null,sleepScore:sleep?.score!=null?{value:sleep.score,night:sleep.night}:null};
+ return Object.values(out).some(Boolean)?out:null;
 }

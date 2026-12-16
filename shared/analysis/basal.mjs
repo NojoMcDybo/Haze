@@ -1,10 +1,10 @@
 // Basalbedarf je Tagesart: Wie viel Basal hat Control-IQ tatsächlich gegeben, gemessen am Profil? Getrennt nach Tagen mit
-// erhöhtem Ruhepuls (Infekt, schlechte Erholung), Sporttagen, Tagen nach Sport und normalen Tagen, mit der Tageszeit, in der
+// erhöhtem Ruhepuls (Infekt, schlechte Erholung), niedriger HRV der Nacht davor (Garmin), Sporttagen, Tagen nach Sport und normalen Tagen, mit der Tageszeit, in der
 // der Unterschied liegt, und den Wechseln (ab wann mehr, ab wann wieder weniger). Beschreibt, empfiehlt keine Profiländerung.
 import {MIN,dayKey,addDays,minuteOfDay} from './time.mjs';
 import {median,quantile} from './stats.mjs';
-export const BASAL={rhr:4,sport:30,after:45,minHours:20,minDays:5,minRows:14,step:.15,windowPP:.1,baseline:14};
-export const TYPES={rhr:'Ruhepuls erhöht',sport:'Sporttag',after:'Tag nach Sport',normal:'Normal'};
+export const BASAL={rhr:4,hrv:.85,sport:30,after:45,minHours:20,minDays:5,minRows:14,step:.15,windowPP:.1,baseline:14};
+export const TYPES={rhr:'Ruhepuls erhöht',hrv:'HRV niedrig',sport:'Sporttag',after:'Tag nach Sport',normal:'Normal'};
 const pct=x=>x==null||!Number.isFinite(x)?null:Math.round(x*100);
 
 // shortcut: ein Basal-Ereignis zählt ganz zur Stunde seines Beginns; Tandem schreibt etwa alle 5 min, länger laufende Raten verschieben sich leicht.
@@ -19,15 +19,18 @@ export function basalDays(treatments,tz){
  return [...days.values()].sort((a,b)=>a.date<b.date?-1:1)
   .map(d=>({date:d.date,minutes:d.minutes,ratio:d.given/d.profile-1,hours:d.hp.map((p,h)=>p>0?d.hg[h]/p-1:null)}));
 }
-// Tagesart aus Ruhepuls (gegen den Median der 28 Tage davor) und Trainingsminuten.
-export function classify(rows,{daily=[],activities=[],tz}={}){
+// Tagesart aus Ruhepuls (gegen den Median der 28 Tage davor), HRV der Nacht (höchstens 85 % des Medians der 28 Nächte davor) und Trainingsminuten.
+export function classify(rows,{daily=[],activities=[],sleeps=[],tz}={}){
+ const hrv=new Map(sleeps.filter(s=>s.hrv>0).map(s=>[s.night,s.hrv])),nights=[...hrv.keys()].sort();
  const rhr=new Map(daily.filter(d=>d.rhr>0).map(d=>[d.date,d.rhr])),dates=[...rhr.keys()].sort(),sport=new Map();
  for(const a of activities){const k=dayKey(a.start,tz);sport.set(k,(sport.get(k)||0)+(a.end-a.start)/MIN);}
  return rows.map(d=>{
   const prev=dates.filter(x=>x<d.date&&x>=addDays(d.date,-28)).map(x=>rhr.get(x)),base=prev.length>=7?median(prev):null;
   const rhrDelta=rhr.has(d.date)&&base!=null?rhr.get(d.date)-base:null,min=Math.round(sport.get(d.date)||0),before=Math.round(sport.get(addDays(d.date,-1))||0);
-  const type=rhrDelta!=null&&rhrDelta>=BASAL.rhr?'rhr':min>=BASAL.sport?'sport':before>=BASAL.after?'after':'normal';
-  return {...d,rhrDelta,sport:min,type};
+  const hb=nights.filter(x=>x<d.date&&x>=addDays(d.date,-28)).map(x=>hrv.get(x)),hrvBase=hb.length>=7?median(hb):null;
+  const hrvRatio=hrv.has(d.date)&&hrvBase?hrv.get(d.date)/hrvBase:null;
+  const type=rhrDelta!=null&&rhrDelta>=BASAL.rhr?'rhr':hrvRatio!=null&&hrvRatio<=BASAL.hrv?'hrv':min>=BASAL.sport?'sport':before>=BASAL.after?'after':'normal';
+  return {...d,rhrDelta,hrvRatio,sport:min,type};
  });
 }
 // Längster Stundenblock, in dem die Tagesart mindestens 10 Prozentpunkte in Richtung ihres Unterschieds vom Normalen abweicht.
@@ -53,8 +56,8 @@ export function switches(rows){
  });
  close();return out;
 }
-export function basalNeed({treatments=[],daily=[],activities=[]},{tz,now=Date.now()}={}){
- const all=classify(basalDays(treatments,tz),{daily,activities,tz}),todayKey=dayKey(now,tz);
+export function basalNeed({treatments=[],daily=[],activities=[],sleeps=[]},{tz,now=Date.now()}={}){
+ const all=classify(basalDays(treatments,tz),{daily,activities,sleeps,tz}),todayKey=dayKey(now,tz);
  const rows=all.filter(d=>d.minutes>=BASAL.minHours*60&&d.date!==todayKey);if(rows.length<BASAL.minRows)return null;
  const sum=list=>{const r=list.map(d=>d.ratio);return {n:list.length,median:median(r),low:quantile(r,.25),high:quantile(r,.75),
   hours:Array.from({length:24},(_,h)=>median(list.map(d=>d.hours[h]).filter(v=>v!=null)))};};

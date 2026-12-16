@@ -12,6 +12,7 @@ struct NowView: View {
                     if let error = model.error { Card { Label(error, systemImage: "exclamationmark.triangle").font(.footnote) } }
                     value
                     effort
+                    recovery
                     pump
                     controlIQ
                     basal
@@ -132,10 +133,30 @@ struct NowView: View {
         }
     }
 
+    // Erholung aus Garmin: HRV der letzten Nacht gegen das eigene Mittel, dazu die letzten Tageswerte.
+    @ViewBuilder private var recovery: some View {
+        if let b = model.body {
+            Card(title: "Erholung (Garmin)") {
+                if let h = b.hrv {
+                    LabeledContent("HRV letzte Nacht", value: "\(h.value.whole) ms" + (h.base.map { " · Mittel \($0.whole)" } ?? ""))
+                    if let base = h.base, h.value <= base * 0.85 {
+                        Text("Deutlich unter deinem Mittel der 4 Wochen davor. Wie viel Basal solche Tage brauchten, steht unter „Basalbedarf“.")
+                            .font(.caption).foregroundStyle(Ink.high)
+                    }
+                }
+                if let v = b.bodyBattery { LabeledContent("Body Battery", value: "\(v.value.whole) · \(v.time.clock)") }
+                if let v = b.stress { LabeledContent("Stress", value: "\(v.value.whole) · \(v.time.clock)") }
+                if let v = b.readiness { LabeledContent("Trainingsbereitschaft", value: v.value.whole) }
+                if let v = b.sleepScore { LabeledContent("Schlafwert", value: v.value.whole) }
+                Text("Aus Garmin Connect, so aktuell wie die letzte Synchronisierung der Uhr mit der Garmin-App.").font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+
     // Basalbedarf je Tagesart: wie viel Control-IQ gegenüber dem Profil gegeben hat. Beschreibt, empfiehlt nichts.
     @ViewBuilder private var basal: some View {
         if let b = model.basalNeed {
-            let tint: [String: Color] = ["rhr": Ink.high, "sport": Ink.low, "after": .teal, "normal": .secondary]
+            let tint: [String: Color] = ["rhr": Ink.high, "hrv": .purple, "sport": Ink.low, "after": .teal, "normal": .secondary]
             let recent = b.days.suffix(42).filter { $0.ratio != nil }
             Card(title: "Basalbedarf") {
                 if let t = b.today {
@@ -179,7 +200,7 @@ struct NowView: View {
                             .font(.caption)
                     }
                 }
-                Text("Abgegebenes Basal gegen dein Profil je Tag, Klammer = Unterschied zu normalen Tagen. Ruhepuls erhöht = mindestens 4 über deinem Mittel der 28 Tage davor (Infekt, schlechte Erholung). Beschreibt nur, keine Empfehlung fürs Profil.")
+                Text("Abgegebenes Basal gegen dein Profil je Tag, Klammer = Unterschied zu normalen Tagen. Ruhepuls erhöht = mindestens 4 über deinem Mittel der 28 Tage davor (Infekt, schlechte Erholung), HRV niedrig = Nacht davor höchstens 85 % deines Mittels (Garmin). Beschreibt nur, keine Empfehlung fürs Profil.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

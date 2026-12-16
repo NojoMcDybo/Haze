@@ -91,3 +91,20 @@ test('Bündel: Basalbedarf aus der Simulation erkennt Ruhepuls-Tage und Wechsel'
  assert.ok(by.rhr.diff>10);assert.ok(by.sport.diff<0);
  assert.ok(b.switches.some(s=>s.direction==='up'&&s.types.rhr>=2));assert.ok(b.today);
 });
+test('Bündel: Garmin-Plan, Tagesaufbereitung und Zusammenführung mit Health',async()=>{
+ const ctx=vm.createContext({});vm.runInContext(await bundle(),ctx);
+ const E=vm.runInContext('HazeEngine',ctx),now=Date.UTC(2026,11,16,9);
+ assert.deepEqual(JSON.parse(E.garminPlan(JSON.stringify({now,zone:tz}))),[]);
+ const plan=JSON.parse(E.garminPlan(JSON.stringify({now,zone:tz,displayName:'a b',budget:7,fetched:{'2026-12-10':{daily:now,sleep:now,stress:now,hrv:now,readiness:now,trainingStatus:now}}})));
+ assert.deepEqual(plan.map(p=>p.date),['2026-12-16','2026-12-15','2026-12-14','2026-12-13','2026-12-12','2026-12-11','2026-12-09']);// 10. nach Abschluss abgerufen
+ assert.equal(plan[0].paths.daily,'usersummary-service/usersummary/daily/a%20b?calendarDate=2026-12-16');
+ const T=Date.UTC(2026,11,16,5),raw={daily:JSON.stringify({calendarDate:'2026-12-16',restingHeartRate:51,averageStressLevel:28,bodyBatteryHighestValue:90}),
+  sleep:JSON.stringify({dailySleepDTO:{calendarDate:'2026-12-16',sleepStartTimestampGMT:T-7*H,sleepEndTimestampGMT:T,deepSleepSeconds:3600,sleepScores:{overall:{value:77}}}}),
+  hrv:JSON.stringify({hrvSummary:{lastNightAvg:44}}),stress:JSON.stringify({stressValuesArray:[[T,20]],bodyBatteryValuesArray:[[T,'MEASURED',71,2]]}),readiness:'kaputt'};
+ const day=JSON.parse(E.garminDay(JSON.stringify({date:'2026-12-16',raw})));
+ assert.equal(JSON.parse(day.rows).sleep[0].hrv,44);assert.equal(JSON.parse(day.series).length,2);
+ const r=JSON.parse(E.load(JSON.stringify({health:{glucose:[[now-10*M,120]],rhr:[[Date.UTC(2026,11,15,23),55]]},share:[],zone:tz,now,
+  garmin:{rows:[day.rows],series:[day.series]}})));
+ assert.deepEqual([r.body.hrv.value,r.body.bodyBattery.value,r.body.stress.value,r.body.sleepScore.value],[44,71,20,77]);
+ assert.equal(r.counts.sleeps,1);
+});

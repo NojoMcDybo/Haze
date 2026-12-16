@@ -33,3 +33,9 @@ test('Heute zählt nicht in die Statistik, aber mit Art und bisherigem Stand',()
  assert.equal(basalNeed({treatments:d.treatments.slice(0,288*10)},{tz}),null);
  assert.deepEqual(switches([]),[]);
 });
+test('Niedrige HRV der Nacht wird eigene Tagesart, Ruhepuls geht vor',()=>{
+ const d=data(),sleeps=d.daily.map((x,i)=>({night:x.date,hrv:i===30||i===21?40:55}));
+ const r=basalNeed({...d,sleeps},{tz,now:dayStart(addDays(first,40),tz)});
+ assert.equal(r.days.find(x=>x.date===addDays(first,30)).type,'hrv');
+ assert.equal(r.days.find(x=>x.date===addDays(first,21)).type,'rhr');
+});
