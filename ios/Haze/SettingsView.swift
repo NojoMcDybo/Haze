@@ -95,10 +95,10 @@ struct SettingsPanel: View {
                 .padding(.top, 8)
                 Button { withAnimation(Theme.spring) { open = "speak" } } label: {
                     HStack(spacing: 10) {
-                        FolioIcon(icon: .volume, size: 18, color: Theme.ink)
-                        Text("Vorlesen").font(.system(size: 15))
+                        FolioIcon(icon: .head, size: 18, color: Theme.ink)
+                        Text("Siri und AirPods").font(.system(size: 15))
                         Spacer()
-                        Text(UserDefaults.standard.bool(forKey: "speakOn") ? "an" : "aus").font(Theme.mono(11)).foregroundStyle(Theme.ink2)
+                        Text(UserDefaults.standard.bool(forKey: "speakOn") ? "Vorlesen an" : "Vorlesen aus").font(Theme.mono(11)).foregroundStyle(Theme.ink2)
                         FolioIcon(icon: .chev, size: 14, color: Theme.ink3)
                     }
                     .padding(.horizontal, 15).padding(.vertical, 12)

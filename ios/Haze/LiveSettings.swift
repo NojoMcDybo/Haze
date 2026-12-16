@@ -208,10 +208,22 @@ private struct LiveDetail: View {
                 cap("DYNAMIC ISLAND · LINKS")
                 Seg(options: HazeLive.Left.allCases.map { ($0.title, $0) }, value: Binding(get: { item.left }, set: { live.items[i].left = $0 }))
                 cap("DYNAMIC ISLAND · RECHTS")
-                ScrollView(.horizontal) {
-                    Seg(options: HazeLive.Right.allCases.map { ($0.title, $0) }, value: Binding(get: { item.right }, set: { live.items[i].right = $0 }))
+                // Sechs Möglichkeiten passen nicht in eine Zeile: zwei Reihen zu je drei, so breit wie die Seite.
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+                    ForEach(HazeLive.Right.allCases, id: \.self) { r in
+                        let on = item.right == r
+                        Button { withAnimation(Theme.bounce) { live.items[i].right = r } } label: {
+                            Text(r.title).font(Theme.mono(11.5)).lineLimit(1).minimumScaleFactor(0.8)
+                                .foregroundStyle(on ? Theme.paper : Theme.ink2)
+                                .frame(maxWidth: .infinity, minHeight: 32)
+                                .background(on ? Theme.ink : Theme.sink, in: .capsule)
+                                .contentShape(.capsule)
+                        }
+                        .buttonStyle(Press(feel: .none))
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                    }
                 }
-                .scrollIndicators(.hidden)
+                .sensoryFeedback(.selection, trigger: item.right)
                 VStack(spacing: 0) {
                     HStack {
                         Text("Anzeigen").font(.system(size: 15))

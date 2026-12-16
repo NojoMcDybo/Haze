@@ -185,24 +185,32 @@ struct RootView: View {
     // Blatt wie Nebel: am Griff oder, wenn der Inhalt oben steht, überall nach unten wegwischen; 30 % oder schnell
     // schließt, sonst federt es zurück. Der Inhalt kommt kurz nach dem Blatt.
     private func panel(_ p: UI.Panel, height: CGFloat) -> some View {
-        let drag = DragGesture(minimumDistance: 8)
+        // Global gemessen: das Blatt wandert mit, lokal gemessen würde die Strecke springen.
+        let settle = { (v: DragGesture.Value) in
+            if panelDrag > 0 && (panelDrag > height * 0.3 || v.predictedEndTranslation.height > height * 0.55) {
+                ui.close()
+                withAnimation(Theme.sheetOut) { panelDrag = 0 }
+            } else {
+                withAnimation(Theme.bounce) { panelDrag = 0 }
+            }
+        }
+        let drag = DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .onChanged { v in
                 guard ui.panelAtTop || panelDrag != 0, abs(v.translation.height) > abs(v.translation.width) || panelDrag != 0 else { return }
                 // Nur nach unten; nach oben scrollt der Inhalt.
                 panelDrag = max(0, v.translation.height)
             }
-            .onEnded { v in
-                if panelDrag > 0 && (panelDrag > height * 0.3 || v.predictedEndTranslation.height > height * 0.55) {
-                    ui.close()
-                    withAnimation(Theme.sheetOut) { panelDrag = 0 }
-                } else {
-                    withAnimation(Theme.bounce) { panelDrag = 0 }
-                }
-            }
+            .onEnded(settle)
+        // Am Balken immer, egal wo der Inhalt gerade steht.
+        let grab = DragGesture(minimumDistance: 0, coordinateSpace: .global)
+            .onChanged { v in panelDrag = max(0, v.translation.height) }
+            .onEnded { v in abs(v.translation.height) < 4 ? ui.close() : settle(v) }
         return VStack(spacing: 0) {
             Capsule().fill(Theme.ink3.opacity(0.5)).frame(width: panelDrag > 0 ? 46 : 38, height: 4)
                 .frame(maxWidth: .infinity).padding(.top, 12).padding(.bottom, 14)
                 .contentShape(.rect)
+                .highPriorityGesture(grab)
+                .accessibilityLabel("Schließen").accessibilityAddTraits(.isButton).accessibilityAction { ui.close() }
                 .animation(Theme.spring, value: panelDrag > 0)
             PanelContent(id: p) {
                 switch p {

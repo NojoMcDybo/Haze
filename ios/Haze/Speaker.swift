@@ -1,5 +1,6 @@
 import AVFoundation
 import Observation
+import AppIntents
 import SwiftUI
 
 // Haze spricht selbst, ohne Mitteilung und ohne Vibration: nur über Kopfhörer, AirPods oder CarPlay, mischt sich in andere
@@ -96,7 +97,17 @@ struct SpeakSettings: View {
                     Label("Einstellungen", systemImage: "chevron.left").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink2)
                 }
                 .buttonStyle(Press())
-                Text("Vorlesen").font(.system(size: 22, weight: .heavy)).kerning(-0.6).padding(.top, 10)
+                Text("Siri und AirPods").font(.system(size: 22, weight: .heavy)).kerning(-0.6).padding(.top, 10)
+                head("SIRI")
+                group {
+                    ForEach(["Hey Siri, Haze-Wert", "Hey Siri, wie ist mein Haze-Wert", "Hey Siri, Haze Zucker"], id: \.self) { p in
+                        row(p, icon: p == "Hey Siri, Haze-Wert" ? .drop : nil) { EmptyView() }
+                        if p != "Hey Siri, Haze Zucker" { Divider() }
+                    }
+                }
+                cap("Siri sagt Wert, Pfeil und Änderung und zeigt die letzte Stunde. Geht auch gesperrt und mit AirPods. Ob Siri die Sätze auf Deutsch erkennt, ist noch nicht geprüft.")
+                ShortcutsLink().shortcutsLinkStyle(.automaticOutline).padding(.top, 12)
+                head("VORLESEN ÜBER AIRPODS")
                 group {
                     row("Werte vorlesen") { Toggle("Werte vorlesen", isOn: $on).labelsHidden() }
                     Divider()
