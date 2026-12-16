@@ -18,6 +18,8 @@ final class Model {
     var credentials: ShareCredentials? = Keychain.share.load(ShareCredentials.self)
     var tandemCredentials: TandemCredentials? = Keychain.tandem.load(TandemCredentials.self)
     var tandemError: String?
+    // Entwicklermodus: simulierte Daten statt Health, Share, Tandem und Uhr (shared/analysis/demo.mjs).
+    private(set) var simulate = UserDefaults.standard.bool(forKey: "simulate")
     var pump: LoadResult.Pump?
     let heart = HeartRate()
     var outlook: Outlook?
@@ -39,6 +41,7 @@ final class Model {
     private let healthDays = 98
 
     func start() async {
+        if simulate { heart.simulate() }
         // Einträge aus v0.1 liegen noch außerhalb der App Group: einmal neu speichern, dann sieht sie auch das Widget.
         if let c = credentials { try? Keychain.share.save(c) }
         heart.onSample = { [weak self] in Task { await self?.updateOutlook() } }
@@ -54,6 +57,12 @@ final class Model {
         loading = true
         defer { loading = false }
         do {
+            if simulate {
+                await apply(try await engine.demo())
+                if readHealth { analyses = [:] }
+                error = nil
+                return
+            }
             if readHealth, Health.available {
                 health = try await Health.load(days: healthDays)
                 healthRead = .now
@@ -69,21 +78,24 @@ final class Model {
                     tandemError = nil
                 } catch { tandemError = error.localizedDescription }
             } else { tandemEvents = [:] }
-            let result = try await engine.load(health: health, share: shareData, tandem: Array(tandemEvents.values))
-            current = result.current
-            pump = result.pump
-            outlookAt = nil
-            await updateOutlook()
-            forecast = try? await engine.forecast()
-            controlIQ = try? await engine.controlIQ()
-            writeSnapshot()
-            counts = result.counts
-            recent = result.recent.compactMap { $0.count == 2 ? Point(date: Date(timeIntervalSince1970: $0[0] / 1000), value: $0[1]) : nil }
+            await apply(try await engine.load(health: health, share: shareData, tandem: Array(tandemEvents.values)))
             if readHealth { analyses = [:] }
             error = nil
         } catch {
             self.error = error.localizedDescription
         }
+    }
+
+    private func apply(_ result: LoadResult) async {
+        current = result.current
+        pump = result.pump
+        counts = result.counts
+        recent = result.recent.compactMap { $0.count == 2 ? Point(date: Date(timeIntervalSince1970: $0[0] / 1000), value: $0[1]) : nil }
+        outlookAt = nil
+        await updateOutlook()
+        forecast = try? await engine.forecast()
+        controlIQ = try? await engine.controlIQ()
+        writeSnapshot()
     }
 
     // Momentaufnahme fürs Widget; neu geladen wird es nur bei einem neuen Messwert.
@@ -148,5 +160,15 @@ final class Model {
         await tandem.reset()
         await refresh(health: false)
         analyses = [:]
+    }
+}
+
+extension Model {
+    func setSimulation(_ on: Bool) async {
+        UserDefaults.standard.set(on, forKey: "simulate")
+        simulate = on
+        if on { heart.simulate() } else { heart.stop() }
+        analyses = [:]
+        await refresh(health: true)
     }
 }

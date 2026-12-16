@@ -12,6 +12,7 @@ final class HeartRate: NSObject {
     @ObservationIgnored private var samples: [(date: Date, bpm: Int)] = []
     @ObservationIgnored private var central: CBCentralManager?
     @ObservationIgnored private var peripheral: CBPeripheral?
+    @ObservationIgnored private var simulation: Task<Void, Never>?
     private static let service = CBUUID(string: "180D"), measurement = CBUUID(string: "2A37")
 
     func start() {
@@ -19,7 +20,22 @@ final class HeartRate: NSObject {
         if central == nil { central = CBCentralManager(delegate: self, queue: .main) } else { scan() }
     }
 
+    // Entwicklermodus: Puls um 140 wie bei einem zügigen Lauf, die letzten 10 min schon vorhanden.
+    func simulate() {
+        stop()
+        state = .connected("Simulation")
+        samples = (0..<600).map { (Date.now.addingTimeInterval(Double($0 - 600)), 136 + $0 % 9) }
+        simulation = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.record(136 + Int.random(in: 0...8))
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
     func stop() {
+        simulation?.cancel()
+        simulation = nil
         central?.stopScan()
         if let peripheral { central?.cancelPeripheralConnection(peripheral) }
         peripheral = nil
@@ -53,6 +69,10 @@ final class HeartRate: NSObject {
         guard data.count >= 2 else { return }
         let value = data[data.startIndex] & 1 == 1 && data.count >= 3
             ? Int(data[data.startIndex + 1]) | Int(data[data.startIndex + 2]) << 8 : Int(data[data.startIndex + 1])
+        record(value)
+    }
+
+    private func record(_ value: Int) {
         guard (25...250).contains(value) else { return }
         bpm = value
         samples.append((.now, value))

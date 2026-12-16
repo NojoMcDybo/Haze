@@ -72,3 +72,14 @@ test('Bündel: Control-IQ erst mit Pumpendaten, dann Schätzung und Prüfung',as
  const r=JSON.parse(E.controlIq(JSON.stringify({now:t+M})));
  assert.equal(r.estimate.action,'increase');assert.equal(r.check.n,1);assert.equal(r.check.confusion.increase.increase,1);assert.equal(r.check.shown,false);
 });
+test('Bündel: Entwicklermodus liefert alle Karten ohne Konten',async()=>{
+ const ctx=vm.createContext({});vm.runInContext(await bundle(),ctx);
+ const E=vm.runInContext('HazeEngine',ctx),now=Date.UTC(2026,11,16,15,2);
+ const r=JSON.parse(E.demo(JSON.stringify({zone:tz,now})));
+ assert.equal(r.current.source,'simulation');assert.ok(now-r.current.time<=5*M);assert.ok(r.current.arrow);
+ assert.equal(r.pump.basal.source==='Control-IQ'||r.pump.basal.source==='Pause',true);assert.equal(r.counts.days,98);
+ await new Promise(x=>setTimeout(x,0));
+ const c=JSON.parse(E.controlIq(JSON.stringify({now})));assert.ok(c.check.shown);assert.ok(c.check.agreement<1);
+ const o=JSON.parse(E.outlook(JSON.stringify({hr:140,glucose:150})));assert.ok(o.horizons[1].change<0);
+ const a=JSON.parse(E.analyze(JSON.stringify({days:14,permutations:49})));assert.ok(a.movement.n>0);
+});
