@@ -15,6 +15,19 @@ struct LoadResult: Decodable {
         let hrv: HRV?, bodyBattery: Sample?, stress: Sample?, readiness: Mark?, sleepScore: Mark?
         // [Nacht, ms] und [Zeit ms, Wert]; fehlen ohne Garmin.
         let hrvNights: [HRVNight]?, batteryToday: [[Double]]?, stressToday: [[Double]]?
+        // Ruhepuls des letzten Tages mit dem Median der 28 Tage davor; letzte Nacht mit Phasen [start, ende, Phase] und Glukose.
+        struct RHR: Decodable { let value: Double, base: Double? }
+        struct Night: Decodable {
+            struct Stage: Decodable {
+                let start: Double, end: Double, stage: String
+                init(from d: Decoder) throws {
+                    var c = try d.unkeyedContainer()
+                    start = try c.decode(Double.self); end = try c.decode(Double.self); stage = try c.decode(String.self)
+                }
+            }
+            let start: Double, end: Double, stages: [Stage], glucose: [[Double]]
+        }
+        let rhr: RHR?, lastNight: Night?
         struct HRVNight: Decodable {
             let night: String, value: Double
             init(from d: Decoder) throws {

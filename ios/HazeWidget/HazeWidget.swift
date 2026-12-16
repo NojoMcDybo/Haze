@@ -9,6 +9,16 @@ struct Entry: TimelineEntry {
     let time: Date?, value: Double?, arrow: String?
     let snapshot: Snapshot?
     var matches: Bool { if let s = snapshot, let time { return abs(s.time.timeIntervalSince(time)) < 90 }; return false }
+    // Kein neuer Wert seit 15 min: durchgestrichen, Alter gelb, kein Ring.
+    var stale: Bool { time.map { date.timeIntervalSince($0) > 15 * 60 } ?? true }
+    // Änderung zum vorherigen Wert (bis 20 min Abstand), kurz ohne Einheit.
+    var change: String? {
+        guard let s = snapshot, let value, let time else { return nil }
+        let prev = matches ? s.recent.dropLast().last : s.recent.last
+        guard let p = prev, time.timeIntervalSince(p.time) > 0, time.timeIntervalSince(p.time) <= 1200 else { return nil }
+        let d = Int((value - p.value).rounded())
+        return d == 0 ? "±0" : (d > 0 ? "+" : "−") + String(abs(d))
+    }
 }
 
 struct Provider: TimelineProvider {
@@ -32,7 +42,12 @@ struct Provider: TimelineProvider {
                 arrow = latest.arrow
             }
             let entry = Entry(date: .now, time: time, value: value, arrow: arrow, snapshot: s)
-            completion(Timeline(entries: [entry], policy: .after(.now.addingTimeInterval(15 * 60))))
+            // Zweiter Eintrag: ab 15 min nach dem Messwert als veraltet zeigen, auch wenn iOS nicht neu lädt.
+            var entries = [entry]
+            if let time, time.addingTimeInterval(15 * 60) > .now {
+                entries.append(Entry(date: time.addingTimeInterval(15 * 60 + 1), time: time, value: value, arrow: arrow, snapshot: s))
+            }
+            completion(Timeline(entries: entries, policy: .after(.now.addingTimeInterval(15 * 60))))
         }
     }
 }
@@ -50,17 +65,9 @@ struct HazeWidgetView: View {
                 case .accessoryInline:
                     Text("\(Int(v)) \(entry.arrow ?? "")" + (tendency.map { " · 30′ \($0)" } ?? ""))
                 case .accessoryCircular:
-                    VStack(spacing: 0) {
-                        Text("\(Int(v))").font(.system(.title2, design: .rounded).weight(.semibold))
-                        Text(entry.arrow ?? "").font(.caption)
-                    }
+                    RoundField(entry: entry, value: v, time: t)
                 case .accessoryRectangular:
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("\(Int(v)) \(entry.arrow ?? "")").font(.system(.title3, design: .rounded).weight(.semibold))
-                        if let t30 = tendency { Text("in 30 min ~\(t30)").font(.caption) }
-                        Text(t, style: .relative).font(.caption2).foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    RectField(entry: entry, value: v, time: t)
                 case .systemMedium:
                     HStack(spacing: 12) { value(v, t); chart }
                 default:
@@ -119,6 +126,7 @@ struct HazeWidgetView: View {
 struct HazeWidgets: WidgetBundle {
     var body: some Widget {
         HazeWidget()
+        HazeRecovery()
         HazeLiveWidget()
     }
 }
@@ -129,5 +137,67 @@ struct HazeWidget: Widget {
             .configurationDisplayName("Haze")
             .description("Glukose, Pfeil und die Tendenz für 30 Minuten.")
             .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular, .accessoryInline])
+    }
+}
+
+// Rundes Feld: weißer Ring = Zeit seit dem Messwert (voll nach 5 min), Inhalt mittig. Privat: nur Pfeil.
+struct RoundField: View {
+    @Environment(\.redactionReasons) private var redaction
+    let entry: Entry, value: Double, time: Date
+
+    var body: some View {
+        let privat = redaction.contains(.privacy)
+        ZStack {
+            AccessoryWidgetBackground()
+            if !entry.stale {
+                ProgressView(timerInterval: time...time.addingTimeInterval(300), countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
+                    .progressViewStyle(.circular).tint(.white)
+            }
+            VStack(spacing: 1) {
+                Text(privat ? "●" : "\(Int(value))").font(.system(size: 23, weight: .bold)).kerning(-0.5).monospacedDigit()
+                    .strikethrough(entry.stale).opacity(entry.stale ? 0.45 : 1)
+                Group {
+                    if entry.stale { Text(time, style: .relative) }
+                    else { Text(privat ? (entry.arrow ?? "") : [entry.arrow, entry.change].compactMap { $0 }.joined(separator: " ")) }
+                }
+                .font(.system(size: 11, weight: .semibold)).opacity(0.75).lineLimit(1).minimumScaleFactor(0.6)
+            }
+            .padding(4)
+        }
+        .widgetAccentable()
+    }
+}
+
+// Rechteckiges Feld: Wert 44 pt, Änderung über dem Pfeil, rechts Alter und aktives Insulin.
+struct RectField: View {
+    @Environment(\.redactionReasons) private var redaction
+    let entry: Entry, value: Double, time: Date
+
+    var body: some View {
+        let privat = redaction.contains(.privacy)
+        HStack(spacing: 6) {
+            HStack(spacing: 5) {
+                Text(privat ? (value < 70 ? "tief" : value > 180 ? "hoch" : "im Ziel") : "\(Int(value))")
+                    .font(.system(size: privat ? 24 : 44, weight: .bold)).kerning(privat ? 0 : -1.6).monospacedDigit()
+                    .minimumScaleFactor(0.6).lineLimit(1)
+                    .strikethrough(entry.stale).opacity(entry.stale ? 0.45 : 1)
+                VStack(spacing: 1) {
+                    Text(privat || entry.stale ? " " : entry.change ?? " ").font(.system(size: 12, weight: .bold)).opacity(0.8)
+                    Text(entry.arrow ?? "").font(.system(size: 20, weight: .bold))
+                }
+            }
+            Spacer(minLength: 0)
+            VStack(alignment: .trailing, spacing: 6) {
+                HStack(spacing: 4) { FolioIcon(icon: .timer, size: 13, color: .white); Text(time, style: .relative).lineLimit(1).minimumScaleFactor(0.5) }
+                    .foregroundStyle(entry.stale ? Color(red: 0.929, green: 0.737, blue: 0.337) : .white)
+                if let iob = entry.matches ? entry.snapshot?.iob : nil {
+                    HStack(spacing: 4) { FolioIcon(icon: .drop, size: 12, color: .white); Text(iob.formatted(.number.precision(.fractionLength(1)))) }
+                }
+            }
+            .font(.system(size: 14, weight: .bold)).monospacedDigit()
+            .frame(maxWidth: 70, alignment: .trailing)
+        }
+        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity)
     }
 }

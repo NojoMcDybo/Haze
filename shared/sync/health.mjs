@@ -16,13 +16,21 @@ export function fromHealth(raw={},{tz}={}){
 // unter mehreren die mit dem meisten Schlaf.
 // Abschnitte mit weniger als 2 h Abstand gehören zusammen, Nächte ab 3 h Schlaf. Minuten wie bei Garmin.
 const STAGE={asleep:'light',core:'light',deep:'deep',rem:'rem',awake:'awake'};
-export function sleepNights(samples=[],tz){
+function sleepGroups(samples){
  const valid=(Array.isArray(samples)?samples:[]).filter(s=>Number.isFinite(s?.start)&&s.end>s.start&&STAGE[s.stage]);
  const bySource=new Map();for(const s of valid)if(s.stage!=='awake'){const x=bySource.get(s.source)||{staged:false,ms:0};x.staged||=s.stage!=='asleep';x.ms+=s.end-s.start;bySource.set(s.source,x);}
  const source=[...bySource].sort((a,b)=>b[1].staged-a[1].staged||b[1].ms-a[1].ms)[0]?.[0];
  const list=valid.filter(s=>s.source===source).sort((a,b)=>a.start-b.start),groups=[];
  for(const s of list){const g=groups.at(-1);if(g&&s.start-g.end<=2*HOUR){g.items.push(s);g.end=Math.max(g.end,s.end);}else groups.push({start:s.start,end:s.end,items:[s]});}
- return groups.map(g=>{
+ return groups;
+}
+// Phasen der letzten Nacht (ab 3 h Schlaf) für das Widget Schlaf + Glukose: [[start,end,deep|light|rem|awake]].
+export function lastNight(samples=[]){
+ const g=sleepGroups(samples).filter(g=>g.items.reduce((m,s)=>m+(s.stage!=='awake'?s.end-s.start:0),0)>=3*HOUR).at(-1);
+ return g?{start:g.start,end:g.end,stages:g.items.map(s=>[s.start,s.end,STAGE[s.stage]])}:null;
+}
+export function sleepNights(samples=[],tz){
+ return sleepGroups(samples).map(g=>{
   const m={deep:0,light:0,rem:0,awake:0};for(const s of g.items)m[STAGE[s.stage]]+=(s.end-s.start)/MIN;
   return {night:dayKey(g.end,tz),start:g.start,end:g.end,score:null,deep:Math.round(m.deep),light:Math.round(m.light),rem:Math.round(m.rem),awake:Math.round(m.awake),hrv:null,rhr:null,asleep:m.deep+m.light+m.rem};
  }).filter(n=>n.asleep>=3*60).map(({asleep,...n})=>n);

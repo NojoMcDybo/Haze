@@ -1,7 +1,7 @@
 // iPhone: Health-Umwandlung, Dexcom-Share-Antwort und das Bündel für JavaScriptCore (ohne Node-Globale).
 import test from 'node:test';import assert from 'node:assert/strict';import vm from 'node:vm';
 import {bundle} from '../ios/engine.mjs';
-import {fromHealth,sleepNights} from '../shared/sync/health.mjs';
+import {fromHealth,sleepNights,lastNight} from '../shared/sync/health.mjs';
 import {shareEntries} from '../shared/sync/dexcom-share.mjs';
 import {analyze} from '../shared/analysis/index.mjs';
 import {synthetic} from '../shared/analysis/synthetic.mjs';
@@ -12,6 +12,9 @@ test('Schlaf: eine Quelle, Abschnitte zusammen, Nickerchen raus',()=>{
  const n=sleepNights([s(0,2,'core'),s(2,3,'deep'),s(3,3.25,'awake'),s(3.25,4,'rem'),s(5.5,7,'core'),s(0,8,'asleep','iphone'),s(-9,-8,'core'),s(-1,9,'inBed')],tz);
  assert.equal(n.length,1);
  assert.deepEqual({...n[0]},{night:'2026-12-11',start:t0,end:t0+7*H,score:null,deep:60,light:210,rem:45,awake:15,hrv:null,rhr:null});
+ const l=lastNight([s(0,2,'core'),s(2,3,'deep'),s(3,3.25,'awake'),s(3.25,4,'rem'),s(5.5,7,'core'),s(0,8,'asleep','iphone'),s(30,31,'core')]);
+ assert.deepEqual(l,{start:t0,end:t0+7*H,stages:[[t0,t0+2*H,'light'],[t0+2*H,t0+3*H,'deep'],[t0+3*H,t0+3.25*H,'awake'],[t0+3.25*H,t0+4*H,'rem'],[t0+5.5*H,t0+7*H,'light']]});
+ assert.equal(lastNight([]),null);
 });
 test('Health: Tage aus Schritten und Ruhepuls, Werte als Dexcom-Quelle',()=>{
  const d=fromHealth({glucose:[[t0,120],[t0+5*M,'x']],hr:[[t0+M,80],[t0,70]],steps:[[Date.UTC(2026,11,10,23),8000.4]],rhr:[[t0+9*H,52]],workouts:[{id:'a',start:t0,end:t0+H,type:'running'},{id:'b',start:t0,end:t0}]},{tz});
@@ -84,6 +87,10 @@ test('Bündel: Entwicklermodus liefert alle Karten ohne Konten',async()=>{
  assert.equal(r.body.hrvNights.length,14);assert.ok(r.body.hrvNights.every(([n,v])=>/^\d{4}-\d\d-\d\d$/.test(n)&&v>0));
  assert.ok(r.body.batteryToday.length>0&&r.body.batteryToday.every(([t])=>t<=now));
  assert.ok(r.body.stressToday.length>0&&r.body.stressToday.length<=24);
+ // Widget Schlaf + Glukose: Phasen der letzten Nacht, Glukose nur in der Nacht; Ruhepuls mit Vergleich.
+ const ln=r.body.lastNight;assert.ok(ln&&ln.stages.length>3&&ln.end>ln.start&&ln.end<=now);
+ assert.ok(ln.glucose.length>20&&ln.glucose.every(([t])=>t>=ln.start&&t<=ln.end));
+ assert.ok(r.body.rhr===null||r.body.rhr.value>0);
  await new Promise(x=>setTimeout(x,0));
  const c=JSON.parse(E.controlIq(JSON.stringify({now})));assert.ok(c.check.shown);assert.ok(c.check.agreement<1);
  const o=JSON.parse(E.outlook(JSON.stringify({hr:140,glucose:150})));assert.ok(o.horizons[1].change<0);

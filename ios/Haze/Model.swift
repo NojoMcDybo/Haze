@@ -147,10 +147,16 @@ final class Model {
         guard let c = current else { return }
         let ms = { (t: Double) in Date(timeIntervalSince1970: t / 1000) }
         let effort = outlook.flatMap { o in o.horizons.first { $0.minutes == 30 }?.change.map { "\(o.zone): in 30 min meist \($0 > 0 ? "+" : "")\(Int($0))" } }
+        let night = body?.lastNight.map { n in
+            Snapshot.Night(start: ms(n.start), end: ms(n.end), stages: n.stages.map { Snapshot.Stage(start: ms($0.start), end: ms($0.end), stage: $0.stage) },
+                           glucose: n.glucose.compactMap { $0.count == 2 ? Snapshot.Point(time: ms($0[0]), value: $0[1]) : nil })
+        }
         Snapshot(time: c.date, value: c.value, arrow: c.arrow, delta: c.delta, source: c.source,
                  recent: recent.filter { $0.date > c.date.addingTimeInterval(-3 * 3600) }.map { Snapshot.Point(time: $0.date, value: $0.value) },
                  forecast: !UserDefaults.standard.bool(forKey: "forecast") ? nil : forecast?.points.map { Snapshot.Point(time: ms($0.time), value: $0.value, lo: $0.lo, hi: $0.hi) },
-                 effort: effort).save()
+                 effort: effort, iob: pump?.iob?.value, basalNeed: basalNeed?.today?.ratio,
+                 hrv: body?.hrv?.value, hrvBase: body?.hrv?.base, rhr: body?.rhr?.value, rhrBase: body?.rhr?.base,
+                 night: night, day: recent.map { Snapshot.Point(time: $0.date, value: $0.value) }).save()
         if widgetValueAt != c.time { widgetValueAt = c.time; WidgetCenter.shared.reloadAllTimelines() }
     }
 
