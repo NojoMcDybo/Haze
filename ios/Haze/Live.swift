@@ -118,6 +118,18 @@ final class Live {
         }
     }
 
+    // Vorschau in den Einstellungen: echte Werte, sonst ein Beispiel wie in der Vorlage.
+    func preview(_ item: LiveItem) -> HazeLive.ContentState {
+        if let model, let s = state(item, model) { return s }
+        let hour: [Double] = [124, 125, 127, 129, 131, 130, 128, 125, 122, 120, 121, 124]
+        let long = (0..<36).map { 128 + 30 * sin(Double($0) / 6) }
+        return HazeLive.ContentState(
+            mode: item.mode, size: item.size, left: item.left, right: item.right, value: 124, time: .now, arrow: "↗", delta: "+3",
+            hour: hour, long: long, iob: 1.2, bpm: 163, hard: true, start: .now.addingTimeInterval(-38 * 60), after: false,
+            ketone: 0.7, ketoneAt: .now.addingTimeInterval(-40 * 60), ketones: [], highSince: .now.addingTimeInterval(-5 * 3600),
+            basalNow: 0.95, basalProfile: 0.8, basalNeed: 18, basalBars: [], context: HazeLive.Context(kind: "hrv", label: "HRV · dein Bereich", value: "41 ms", alert: true))
+    }
+
     private func state(_ item: LiveItem, _ model: Model) -> HazeLive.ContentState? {
         guard let c = model.current else { return nil }
         let values = model.recent.map(\.value)

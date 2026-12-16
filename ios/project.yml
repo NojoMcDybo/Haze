@@ -64,6 +64,7 @@ targets:
       - path: Haze/LiveAttributes.swift
       - path: Haze/Folio.swift
       - path: Haze/FolioIcons.swift
+      - path: Haze/LiveCard.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: de.nojo.haze.widget

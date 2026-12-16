@@ -23,7 +23,10 @@ struct SettingsPanel: View {
 
     var body: some View {
         Group {
-            if let id = open {
+            if open == "live" {
+                LiveSettings(back: { withAnimation(Theme.spring) { open = nil } })
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            } else if let id = open {
                 SourceDetail(id: id, back: { withAnimation(Theme.spring) { open = nil } }, connected: { finished(id) })
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             } else {
@@ -63,6 +66,21 @@ struct SettingsPanel: View {
                         if on { ui.open(.consent) } else { forecastOn = false; ui.say("Prognose aus") }
                     })).labelsHidden()
                 }
+                Button { withAnimation(Theme.spring) { open = "live" } } label: {
+                    HStack(spacing: 10) {
+                        FolioIcon(icon: .bolt, size: 18, color: Theme.ink)
+                        Text("Live-Aktivitäten").font(.system(size: 15))
+                        Spacer()
+                        Text(model.live.active?.title ?? "aus").font(Theme.mono(11)).foregroundStyle(Theme.ink2)
+                        FolioIcon(icon: .chev, size: 14, color: Theme.ink3)
+                    }
+                    .padding(.horizontal, 15).padding(.vertical, 12)
+                    .background(Theme.card, in: .rect(cornerRadius: 15))
+                    .contentShape(.rect)
+                }
+                .buttonStyle(Press(feel: .row))
+                .foregroundStyle(Theme.ink)
+                .padding(.top, 8)
                 label("Entwicklermodus")
                 option("Simulierte Daten") {
                     Toggle("Simulierte Daten", isOn: Binding(get: { model.simulate }, set: { on in
