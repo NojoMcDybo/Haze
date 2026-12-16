@@ -13,6 +13,7 @@ struct NowView: View {
                     value
                     effort
                     pump
+                    controlIQ
                     history
                 }
                 .padding(.horizontal)
@@ -108,6 +109,25 @@ struct NowView: View {
                  ? "Rückwärts geprüft (\(c.n) Fälle, 30 min): trifft im Mittel auf \(m.whole) mg/dL, „bleibt gleich“ auf \(same.whole), „Trend läuft weiter“ auf \(trend.whole)."
                  : "Rückwärts geprüft: nicht besser als einfaches Fortschreiben (\(m.whole) gegen \(min(same, trend).whole) mg/dL). Nur als Einordnung lesen.")
                 .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private var controlIQ: some View {
+        if let ciq = model.controlIQ, ciq.check.n > 0 {
+            let c = ciq.check, share = Int(((c.agreement ?? 0) * 100).rounded())
+            Card(title: "Control-IQ (vermutlich)") {
+                if c.shown, let e = ciq.estimate {
+                    Text(e.text).font(.headline)
+                    Text("Vorhersage in 30 min: \(e.predicted.whole) mg/dL (aus dem Trend). Ziel \(e.range.low.oneDecimal)–\(e.range.high.whole), Stopp unter \(e.range.stop.whole) · \(e.modeLabel)")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    if let a = e.autoText { Text(a.prefix(1).uppercased() + a.dropFirst()).font(.subheadline) }
+                    Text("Rückwärts an \(c.n) Basal-Entscheidungen deiner Pumpe geprüft: trifft zu \(share) %. Nach Tandems veröffentlichten Regeln, Tandems eigene Vorhersage mit aktivem Insulin ist nicht öffentlich.")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("Die Schätzung trifft deine Pumpe rückwärts nur zu \(share) % (\(c.n) Entscheidungen), deshalb ausgeblendet. Was die Pumpe zuletzt wirklich tat, steht unter „Pumpe“.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
         }
     }
 

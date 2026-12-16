@@ -59,3 +59,17 @@ struct Forecast: Decodable {
     struct Point: Decodable { let time: Double, value: Double, lo: Double, hi: Double }
     let best: String, label: String, gain: Double, points: [Point]
 }
+
+// Control-IQ-Schätzung (shared/analysis/controliq.mjs): veröffentlichte Regeln, rückwärts geprüft an der eigenen Pumpe.
+struct ControlIQ: Decodable {
+    struct Estimate: Decodable {
+        struct Range: Decodable { let low: Double, high: Double, stop: Double }
+        let now: Double, predicted: Double, mode: String, modeLabel: String, range: Range, action: String, text: String, autoDue: Bool, autoText: String?
+    }
+    struct Check: Decodable {
+        struct Auto: Decodable { let n: Int, predictedAbove: Int }
+        let n: Int, agreement: Double?, auto: Auto, shown: Bool
+    }
+    let estimate: Estimate?
+    let check: Check
+}

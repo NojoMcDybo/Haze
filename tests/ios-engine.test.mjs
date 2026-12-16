@@ -61,3 +61,14 @@ test('Bündel: Prognose erst nach load, nur wenn sie die Fortschreibung schlägt
  const f=JSON.parse(E.forecast(JSON.stringify({now})));
  assert.notEqual(f.best,'naive');assert.equal(f.points.length,12);assert.ok(f.points.every(p=>p.lo<=p.value&&p.value<=p.hi));
 });
+test('Bündel: Control-IQ erst mit Pumpendaten, dann Schätzung und Prüfung',async()=>{
+ const ctx=vm.createContext({});vm.runInContext(await bundle(),ctx);
+ const E=vm.runInContext('HazeEngine',ctx),t=Date.UTC(2026,11,16,9);
+ const health={glucose:[[t-15*M,150],[t,165]]};
+ E.load(JSON.stringify({health,share:[],zone:tz,now:t+M}));
+ assert.equal(E.controlIq(JSON.stringify({now:t+M})),'null');
+ const tandem=[{eventCode:279,sequenceGroup:1,sequenceNumber:1,pumpDateTime:'2026-12-16T10:00:00',eventProperties:{commandedRateSource:3,commandedRate:1600,profileBasalRate:800}}];
+ E.load(JSON.stringify({health,share:[],tandem,zone:tz,now:t+M}));
+ const r=JSON.parse(E.controlIq(JSON.stringify({now:t+M})));
+ assert.equal(r.estimate.action,'increase');assert.equal(r.check.n,1);assert.equal(r.check.confusion.increase.increase,1);assert.equal(r.check.shown,false);
+});

@@ -22,6 +22,7 @@ final class Model {
     let heart = HeartRate()
     var outlook: Outlook?
     var forecast: Forecast?
+    var controlIQ: ControlIQ?
 
     @ObservationIgnored private let engine = Engine()
     @ObservationIgnored private let share = ShareClient()
@@ -74,6 +75,7 @@ final class Model {
             outlookAt = nil
             await updateOutlook()
             forecast = try? await engine.forecast()
+            controlIQ = try? await engine.controlIQ()
             writeSnapshot()
             counts = result.counts
             recent = result.recent.compactMap { $0.count == 2 ? Point(date: Date(timeIntervalSince1970: $0[0] / 1000), value: $0[1]) : nil }

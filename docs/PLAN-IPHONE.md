@@ -1,6 +1,6 @@
 # Plan: Haze auf dem iPhone
 
-Stand: 16. Dezember 2026. Status: v0.1 als PR #34, Stufe 2 (Tandem, PR #36), 3 (Live-Puls, PR #37) und 4 (Prognose und Widget) gebaut, am echten Gerät ungeprüft.
+Stand: 16. Dezember 2026. Status: v0.1 als PR #34, Stufe 2 (Tandem, PR #36), 3 (Live-Puls, PR #37) 4 (Prognose und Widget, PR #38) und 5 (Control-IQ-Schätzung) gebaut, am echten Gerät ungeprüft.
 
 ## Ziel
 
@@ -44,12 +44,10 @@ Live über Bluetooth direkt von der Pumpe: nein. Das Protokoll ist geschlossen, 
    - Die App legt nach jedem neuen Wert eine Momentaufnahme in die App Group `group.de.nojo.haze`: Wert, 3 h Verlauf, Prognose, Belastung.
    - Das Widget (klein, mittel, Sperrbildschirm rund, eckig und als Zeile) holt Share selbst. Dafür liegen die Zugangsdaten im Schlüsselbund der App Group. Prognose und Belastung zeigt es nur, wenn sie zum selben Messwert gehören.
    - iOS lädt Widgets nur etwa alle 15–30 min neu. Live ist nur die App.
-5. **Control-IQ-Schätzung:**
-   - Aus dem Live-Zucker, den Pumpeneinstellungen und dem veröffentlichten Regelverhalten wird geschätzt, was Control-IQ gerade tut: Basal hoch oder runter, Pause, automatische Korrektur, die Ziele im Sport- und Schlafmodus.
-   - Die Schätzung wird rückwärts gegen die tatsächlich abgegebene Basalrate geprüft. Gezeigt wird sie nur, wenn sie trifft, und immer als „vermutlich“.
-
-## Eingerichtet (16.12.)
-
-- Identifier `de.nojo.haze` mit HealthKit und App Groups, App Group `group.de.nojo.haze`.
-- App „Haze Glukose“ in App Store Connect, TestFlight-Gruppe „Intern“ mit automatischer Verteilung, Nojo eingetragen.
-- GitHub-Secrets `APPLE_TEAM_ID`, `ASC_ISSUER_ID` und `ASC_KEY_ID`. `ASC_KEY_P8` setzt Nojo aus der p8-Datei selbst.
+5. **Control-IQ-Schätzung** (`shared/analysis/controliq.mjs`):
+   - Regeln nach Tandems Kurzanleitungen „Control-IQ“ und „Exercise Activity“. Vorhersage 30 min voraus, Ziel 112,5–160 mg/dL.
+     - Basal runter unter 112,5, Stopp unter 70 (Sport: 80), hoch über 160.
+     - Automatische Korrektur über 180, höchstens einmal je Stunde, 60 % der Korrektur auf 110.
+     - Sport: Ziel 140–160. Schlaf: 112,5–120, ohne automatische Korrektur.
+   - Tandems eigene Vorhersage rechnet mit aktivem Insulin und ist nicht öffentlich. Haze nimmt den CGM-Trend der letzten 15 min.
+   - Rückwärtsprüfung an jeder Basal-Entscheidung aus Profil oder Control-IQ: Die geschätzte Aktion wird mit der abgegebenen Rate gegenüber der Profilrate verglichen. Gezeigt wird die Schätzung erst ab 100 Fällen und 60 % Treffern, sonst steht dort die Trefferquote. Bei Control-IQ+ können die Werte abweichen.
