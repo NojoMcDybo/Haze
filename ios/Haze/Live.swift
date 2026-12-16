@@ -77,6 +77,19 @@ final class Live {
 
     private func save() { if let d = try? JSONEncoder().encode(items) { UserDefaults.standard.set(d, forKey: "liveItems") } }
 
+    // Von Hand gewählt (Schnellwahl, Kontrollzentrum): gilt bis `until`, auch wenn die Ansicht ausgeschaltet ist.
+    var forced: HazeLive.Mode? {
+        let d = UserDefaults.standard
+        guard let raw = d.string(forKey: "liveForce"), let until = d.object(forKey: "liveForceUntil") as? Date, until > .now else { return nil }
+        return HazeLive.Mode(rawValue: raw)
+    }
+
+    func force(_ mode: HazeLive.Mode?, hours: Double = 6) {
+        UserDefaults.standard.set(mode?.rawValue, forKey: "liveForce")
+        UserDefaults.standard.set(Date.now.addingTimeInterval(hours * 3600), forKey: "liveForceUntil")
+        Task { await refresh() }
+    }
+
     func applies(_ mode: HazeLive.Mode) -> Bool {
         guard let model else { return false }
         switch mode {
@@ -104,7 +117,7 @@ final class Live {
     func refresh() async {
         guard let model else { return }
         trackTraining(model)
-        let item = items.first { $0.on && applies($0.mode) }
+        let item = forced.flatMap { f in items.first { $0.mode == f } } ?? items.first { $0.on && applies($0.mode) }
         active = item?.mode
         guard let item, let state = state(item, model) else { await push(nil); return }
         await push(state)

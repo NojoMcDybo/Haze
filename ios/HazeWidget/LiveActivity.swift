@@ -20,6 +20,7 @@ struct HazeLiveWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: HazeLive.self) { context in
             LiveLock(context: context)
+                .widgetURL(URL(string: context.state.mode == .ketone ? "haze://keton" : "haze://"))
                 .activityBackgroundTint(Tone.card.opacity(0.92))
                 .activitySystemActionForegroundColor(Tone.ink)
         } dynamicIsland: { context in

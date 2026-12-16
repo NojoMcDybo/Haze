@@ -23,8 +23,13 @@ struct HazeApp: App {
                 .environment(ui)
                 .tint(Theme.ink)
                 .preferredColorScheme(theme == "dark" ? .dark : theme == "light" ? .light : nil)
-                .task { UNUserNotificationCenter.current().delegate = notes; await model.start() }
+                .task { UNUserNotificationCenter.current().delegate = notes; model.takePending(ui: ui); await model.start() }
+                // haze://keton, haze://schnellwahl … aus Live-Aktivität, Steuerelementen und Aktionstaste
+                .onOpenURL { url in
+                    if let a = url.host() { model.act(a, ui: ui) }
+                }
                 .onChange(of: phase) { _, now in
+                    if now == .active { model.takePending(ui: ui) }
                     if now == .active, model.counts != nil { Task { await model.refresh(health: false) } }
                 }
         }

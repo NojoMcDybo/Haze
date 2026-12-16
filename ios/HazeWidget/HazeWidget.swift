@@ -130,6 +130,11 @@ struct HazeWidgets: WidgetBundle {
         HazeSleep()
         HazeStandBy()
         HazeLiveWidget()
+        QuickControl()
+        TrainingControl()
+        BasalControl()
+        SickControl()
+        KetoneControl()
     }
 }
 
