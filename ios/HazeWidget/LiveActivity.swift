@@ -5,14 +5,95 @@ import WidgetKit
 // Live-Aktivität: Sperrbild (LiveCard), CarPlay und Uhr (LiveSmall), Dynamic Island. Inhalt in Haze/LiveCard.swift.
 struct LiveLock: View {
     @Environment(\.activityFamily) private var family
+    @Environment(\.isActivityFullscreen) private var fullscreen
     let context: ActivityViewContext<HazeLive>
 
     var body: some View {
-        if family == .small {
+        if fullscreen {
+            LiveStandBy(s: context.state, stale: context.isStale)
+        } else if family == .small {
             LiveSmall(s: context.state, stale: context.isStale)
         } else {
             LiveCard(s: context.state, stale: context.isStale)
         }
+    }
+}
+
+// StandBy quer über den ganzen Bildschirm (docs/design/widget-vorschau.html, „StandBy“): Das Widget bekommt dort nur die halbe
+// Breite, die Live-Aktivität die ganze. Tag: links haze., Wert, Pfeil, Änderung, Puls, IOB, Basal; rechts die letzten 3 h.
+// Nachts nur Wert, Pfeil und Punkte in gedämpftem Rot.
+struct LiveStandBy: View {
+    @Environment(\.widgetRenderingMode) private var mode
+    let s: HazeLive.ContentState
+    let stale: Bool
+    private static let night = Color(red: 0.722, green: 0.2, blue: 0.165)   // #b8332a
+
+    var body: some View {
+        // shortcut: „nachts“ = nicht vollfarbig gerendert wie beim StandBy-Widget; nur am iPhone prüfbar.
+        if mode != .fullColor { nightView } else { dayView }
+    }
+
+    private var dayView: some View {
+        HStack(spacing: 18) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("haze\(Text(".").foregroundStyle(Tone.range))").foregroundStyle(Tone.ink).font(.system(size: 22, weight: .heavy)).kerning(-0.8)
+                    Spacer()
+                    Text("3 H · \(s.time.formatted(date: .omitted, time: .shortened))").font(.system(size: 11, design: .monospaced)).tracking(1.6).foregroundStyle(Tone.ink3)
+                }
+                Spacer(minLength: 4)
+                HStack(alignment: .center, spacing: 10) {
+                    Text("\(Int(s.value))").font(.system(size: 104, weight: .bold)).kerning(-5).monospacedDigit()
+                        .strikethrough(stale).opacity(stale ? 0.45 : 1).minimumScaleFactor(0.5).lineLimit(1)
+                    Text(s.arrow ?? "").font(.system(size: 40, weight: .semibold))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(s.delta ?? "").font(.system(size: 24, design: .monospaced)).foregroundStyle(Tone.ink2)
+                        Text("MG/DL").font(.system(size: 11, design: .monospaced)).tracking(1.8).foregroundStyle(Tone.ink3)
+                    }
+                }
+                .foregroundStyle(Tone.of(s.value))
+                Spacer(minLength: 4)
+                HStack(spacing: 16) {
+                    if let b = s.bpm { stat(.heart, "\(b)", Tone.ink2) }
+                    if let i = s.iob { stat(.drop, "\(num(i)) E", Tone.ink3) }
+                    if let b = s.basalNow { stat(.basal, num(b, 2), Tone.ink3) }
+                }
+                .font(.system(size: 16, design: .monospaced))
+            }
+            .padding(22)
+            .frame(maxHeight: .infinity)
+            .background(Color(white: 0.11), in: .rect(cornerRadius: 26))
+            Dots(values: s.long, r: 5)
+                .padding(20)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(white: 0.11), in: .rect(cornerRadius: 26))
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black)
+    }
+
+    private var nightView: some View {
+        HStack(spacing: 36) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 12) {
+                    Text("\(Int(s.value))").font(.system(size: 136, weight: .bold)).kerning(-6).monospacedDigit()
+                        .strikethrough(stale).minimumScaleFactor(0.5).lineLimit(1)
+                    Text(s.arrow ?? "").font(.system(size: 52, weight: .semibold))
+                }
+                Text("3 h").font(.system(size: 15, design: .monospaced)).opacity(0.6).padding(.leading, 6)
+            }
+            .foregroundStyle(Self.night)
+            Dots(values: s.long, r: 6, fog: false, lin: 50...220, outline: .black, mono: Self.night)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .padding(.horizontal, 36).padding(.vertical, 28)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black)
+    }
+
+    private func stat(_ icon: Folio, _ text: String, _ color: Color) -> some View {
+        HStack(spacing: 6) { FolioIcon(icon: icon, size: 15, color: color); Text(text) }.foregroundStyle(color)
     }
 }
 

@@ -62,6 +62,7 @@ Entworfen in `docs/design/widget-vorschau.html`. Gezeigt werden nur Daten und Au
 - Ansichtswechsel im Hintergrund;
 - das Aussehen in Dynamic Island und CarPlay (das iPhone 13 hat keine Dynamic Island);
 - StandBy nachts (rendert iOS dann nicht vollfarbig?);
+- StandBy über die ganze Breite (`LiveStandBy` in `HazeWidget/LiveActivity.swift`): erscheint nur, solange eine Live-Aktivität läuft; das StandBy-Widget allein hat nur die halbe Breite;
 - ob ♥︎ in der Mitteilung als Schriftzeichen erscheint;
 - Siri-Sätze auf Deutsch;
 - die Ansage bei gesperrtem iPhone;
