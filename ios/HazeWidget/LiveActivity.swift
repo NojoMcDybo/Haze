@@ -33,68 +33,74 @@ struct LiveStandBy: View {
         if mode != .fullColor { nightView } else { dayView }
     }
 
+    // iOS legt die Ansicht im StandBy nur so groß wie die Sperrbild-Karte an (etwa 340 × 160 pt) und vergrößert sie dann
+    // auf das Doppelte; darum sind alle Maße hier halb so groß wie in der Vorlage.
     private var dayView: some View {
-        HStack(spacing: 18) {
+        HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("haze\(Text(".").foregroundStyle(Tone.range))").foregroundStyle(Tone.ink).font(.system(size: 22, weight: .heavy)).kerning(-0.8)
-                    Spacer()
-                    HStack(spacing: 4) { Text("3 H ·"); Age(time: s.time) }.font(.system(size: 13, design: .monospaced)).tracking(1.2)
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text("haze\(Text(".").foregroundStyle(Tone.range))").foregroundStyle(Tone.ink).font(.system(size: 13, weight: .heavy)).kerning(-0.5)
+                    Spacer(minLength: 2)
+                    HStack(spacing: 2) { Text("3 H ·"); Age(time: s.time) }.font(.system(size: 8, design: .monospaced))
                         .foregroundStyle(stale ? Tone.high : Tone.ink3)
                 }
-                Spacer(minLength: 4)
-                HStack(alignment: .center, spacing: 10) {
-                    Text("\(Int(s.value))").font(.system(size: 104, weight: .bold)).kerning(-5).monospacedDigit()
-                        .strikethrough(stale).opacity(stale ? 0.45 : 1).minimumScaleFactor(0.5).lineLimit(1)
-                    Text(s.arrow ?? "").font(.system(size: 40, weight: .semibold))
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(s.delta ?? "").font(.system(size: 24, design: .monospaced)).foregroundStyle(Tone.ink2)
-                        Text("MG/DL").font(.system(size: 11, design: .monospaced)).tracking(1.8).foregroundStyle(Tone.ink3)
+                .lineLimit(1).minimumScaleFactor(0.7)
+                Spacer(minLength: 2)
+                HStack(alignment: .center, spacing: 4) {
+                    Text("\(Int(s.value))").font(.system(size: 48, weight: .bold)).kerning(-2.2).monospacedDigit()
+                        .strikethrough(stale).opacity(stale ? 0.45 : 1)
+                    Text(s.arrow ?? "").font(.system(size: 20, weight: .semibold))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(s.delta ?? "").font(.system(size: 12, design: .monospaced)).foregroundStyle(Tone.ink2)
+                        Text("MG/DL").font(.system(size: 6, design: .monospaced)).tracking(0.8).foregroundStyle(Tone.ink3)
                     }
                 }
+                .lineLimit(1).minimumScaleFactor(0.6)
                 .foregroundStyle(Tone.of(s.value))
-                Spacer(minLength: 4)
-                HStack(spacing: 16) {
+                Spacer(minLength: 2)
+                HStack(spacing: 8) {
                     if let b = s.bpm { stat(.heart, "\(b)", Tone.ink2) }
                     if let i = s.iob { stat(.drop, "\(num(i)) E", Tone.ink3) }
                     if let b = s.basalNow { stat(.basal, num(b, 2), Tone.ink3) }
                 }
-                .font(.system(size: 16, design: .monospaced))
+                .font(.system(size: 9, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.7)
             }
-            .padding(22)
-            .frame(maxHeight: .infinity)
-            .background(Color(white: 0.11), in: .rect(cornerRadius: 26))
-            Dots(values: s.long, r: 5)
-                .padding(20)
+            .padding(11)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(white: 0.11), in: .rect(cornerRadius: 14))
+            Dots(values: s.long, r: 2.4)
+                .padding(10)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(white: 0.11), in: .rect(cornerRadius: 26))
+                .background(Color(white: 0.11), in: .rect(cornerRadius: 14))
         }
-        .padding(20)
+        .padding(6)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.black)
     }
 
     private var nightView: some View {
-        HStack(spacing: 36) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 12) {
-                    Text("\(Int(s.value))").font(.system(size: 136, weight: .bold)).kerning(-6).monospacedDigit()
-                        .strikethrough(stale).minimumScaleFactor(0.5).lineLimit(1)
-                    Text(s.arrow ?? "").font(.system(size: 52, weight: .semibold))
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 4) {
+                    Text("\(Int(s.value))").font(.system(size: 62, weight: .bold)).kerning(-2.8).monospacedDigit()
+                        .strikethrough(stale)
+                    Text(s.arrow ?? "").font(.system(size: 24, weight: .semibold))
                 }
-                Age(time: s.time).font(.system(size: 17, design: .monospaced)).opacity(0.6).padding(.leading, 6)
+                .lineLimit(1).minimumScaleFactor(0.6)
+                Age(time: s.time).font(.system(size: 9, design: .monospaced)).opacity(0.6).padding(.leading, 3)
             }
             .foregroundStyle(Self.night)
-            Dots(values: s.long, r: 6, fog: false, lin: 50...220, outline: .black, mono: Self.night)
+            .fixedSize(horizontal: false, vertical: true)
+            Dots(values: s.long, r: 2.8, fog: false, lin: 50...220, outline: .black, mono: Self.night)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(.horizontal, 36).padding(.vertical, 28)
+        .padding(.horizontal, 14).padding(.vertical, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.black)
     }
 
     private func stat(_ icon: Folio, _ text: String, _ color: Color) -> some View {
-        HStack(spacing: 6) { FolioIcon(icon: icon, size: 15, color: color); Text(text) }.foregroundStyle(color)
+        HStack(spacing: 3) { FolioIcon(icon: icon, size: 8, color: color); Text(text) }.foregroundStyle(color)
     }
 }
 
