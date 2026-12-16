@@ -29,6 +29,7 @@ extension Model {
             live.force(.nacht, hours: 12)
             ui.say("Nacht für 12 Stunden")
         case "keton": ui.open(.ketone)
+        case "vorlesen": speakNow()
         case "schnellwahl": ui.open(.quick)
         default: break
         }
@@ -106,6 +107,16 @@ struct QuickMenu: View {
                     model.act("keton", ui: ui)
                 }
             }
+            Button { model.act("vorlesen", ui: ui) } label: {
+                HStack(spacing: 12) {
+                    FolioIcon(icon: .volume, size: 22, color: Theme.ink)
+                    Text("Wert vorlesen").font(.system(size: 16, weight: .bold))
+                    Spacer()
+                    if let c = model.current { Text("\(Int(c.value)) \(c.arrow ?? "")").font(Theme.mono(13)).foregroundStyle(Theme.ink2) }
+                }
+                .padding(.horizontal, 16).frame(minHeight: 54).background(Theme.card, in: .rect(cornerRadius: 18))
+            }
+            .buttonStyle(Press(feel: .tap)).foregroundStyle(Theme.ink)
         }
         .padding(.horizontal, 16)
     }

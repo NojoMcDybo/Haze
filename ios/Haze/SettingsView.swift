@@ -24,7 +24,10 @@ struct SettingsPanel: View {
 
     var body: some View {
         Group {
-            if open == "live" {
+            if open == "speak" {
+                SpeakSettings(back: { withAnimation(Theme.spring) { open = nil } })
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            } else if open == "live" {
                 LiveSettings(back: { withAnimation(Theme.spring) { open = nil } })
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             } else if let id = open {
@@ -73,6 +76,21 @@ struct SettingsPanel: View {
                         Text("Live-Aktivitäten").font(.system(size: 15))
                         Spacer()
                         Text(model.live.active?.title ?? "aus").font(Theme.mono(11)).foregroundStyle(Theme.ink2)
+                        FolioIcon(icon: .chev, size: 14, color: Theme.ink3)
+                    }
+                    .padding(.horizontal, 15).padding(.vertical, 12)
+                    .background(Theme.card, in: .rect(cornerRadius: 15))
+                    .contentShape(.rect)
+                }
+                .buttonStyle(Press(feel: .row))
+                .foregroundStyle(Theme.ink)
+                .padding(.top, 8)
+                Button { withAnimation(Theme.spring) { open = "speak" } } label: {
+                    HStack(spacing: 10) {
+                        FolioIcon(icon: .volume, size: 18, color: Theme.ink)
+                        Text("Vorlesen").font(.system(size: 15))
+                        Spacer()
+                        Text(UserDefaults.standard.bool(forKey: "speakOn") ? "an" : "aus").font(Theme.mono(11)).foregroundStyle(Theme.ink2)
                         FolioIcon(icon: .chev, size: 14, color: Theme.ink3)
                     }
                     .padding(.horizontal, 15).padding(.vertical, 12)

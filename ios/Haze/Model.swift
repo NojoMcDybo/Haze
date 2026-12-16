@@ -26,6 +26,7 @@ final class Model {
     var pump: LoadResult.Pump?
     let heart = HeartRate()
     let live = Live()
+    let speaker = Speaker()
     var outlook: Outlook?
     var forecast: Forecast?
     var controlIQ: ControlIQ?
@@ -140,6 +141,7 @@ final class Model {
         basalNeed = try? await engine.basalNeed()
         writeSnapshot()
         await live.refresh()
+        if let c = current { speaker.newValue(c.value, time: c.date, change: change(within: 330), arrow: c.arrow, training: training) }
     }
 
     // Momentaufnahme fürs Widget; neu geladen wird es nur bei einem neuen Messwert.
