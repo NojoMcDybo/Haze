@@ -5,6 +5,7 @@
 #include <d3dcompiler.h>
 #include <dxgi1_6.h>
 #include <dcomp.h>
+#include <shellapi.h>
 #include <wrl/client.h>
 #include <algorithm>
 #include <cmath>
@@ -286,7 +287,13 @@ struct Glass {
     Params p{(float)cropWidth,(float)cropHeight,(float)(bounds.left-crop.left),(float)(bounds.top-crop.top),(float)width,(float)height,sigma,0,opacity,0};ID3D11ShaderResourceView* source=region.srv.Get();
     if(sigma>.01f){Pass(horizontal.rtv.Get(),source,blur.Get(),cropWidth,cropHeight,p);p.axis=1;Pass(vertical.rtv.Get(),horizontal.srv.Get(),blur.Get(),cropWidth,cropHeight,p);source=vertical.srv.Get();}
     ComPtr<ID3D11Texture2D> back;ComPtr<ID3D11RenderTargetView> rtv;HRESULT hr=swap->GetBuffer(0,IID_PPV_ARGS(&back));if(FAILED(hr))return hr;hr=device->CreateRenderTargetView(back.Get(),nullptr,&rtv);if(FAILED(hr))return hr;Pass(rtv.Get(),source,lens.Get(),width,height,p);hr=swap->Present(0,0);
-    if(SUCCEEDED(hr)){if(!shown){ShowWindow(window,SW_SHOWNOACTIVATE);shown=true;}SetWindowPos(window,owner,bounds.left,bounds.top,width,height,SWP_NOACTIVATE);frames++;}return hr;
+    if(SUCCEEDED(hr)){if(!shown){ShowWindow(window,SW_SHOWNOACTIVATE);shown=true;}Place();frames++;}return hr;
+  }
+  // Move or re-order only when needed: every SetWindowPos under the cursor makes Windows re-evaluate the
+  // cursor (flicker over the widget) and z-order churn over a fullscreen game disturbs its presentation.
+  void Place(){
+    RECT r{};GetWindowRect(window,&r);bool same=r.left==bounds.left&&r.top==bounds.top&&r.right-r.left==width&&r.bottom-r.top==height,ordered=GetWindow(owner,GW_HWNDNEXT)==window;
+    if(!same||!ordered)SetWindowPos(window,owner,bounds.left,bounds.top,width,height,SWP_NOACTIVATE|(ordered?SWP_NOZORDER:0));
   }
   void LoseCapture(HRESULT hr,ULONGLONG delay){
     lastError=hr;capture.Reset();desktopCache.Reset();hasFrame=false;if(window)ShowWindow(window,SW_HIDE);shown=false;retry=GetTickCount64()+delay;
@@ -299,14 +306,15 @@ struct Glass {
       if(GetTickCount64()<retry)return lastError;
       HRESULT hr=output->DuplicateOutput(device.Get(),&capture);if(FAILED(hr)){LoseCapture(hr,1000);return hr;}lastError=S_OK;
     }
-    DXGI_OUTDUPL_FRAME_INFO info{};ComPtr<IDXGIResource> resource;HRESULT hr=capture->AcquireNextFrame(0,&info,&resource);bool fresh=SUCCEEDED(hr);
+    DXGI_OUTDUPL_FRAME_INFO info{};ComPtr<IDXGIResource> resource;HRESULT hr=capture->AcquireNextFrame(0,&info,&resource);bool fresh=SUCCEEDED(hr)&&info.LastPresentTime.QuadPart!=0;// mouse-only updates carry no new desktop image
+    if(SUCCEEDED(hr)&&!fresh){hr=capture->ReleaseFrame();if(FAILED(hr)){LoseCapture(hr,500);return hr;}}
     if(fresh){
       ComPtr<ID3D11Texture2D> desktop;hr=resource.As(&desktop);
       if(SUCCEEDED(hr)&&!desktopCache){D3D11_TEXTURE2D_DESC d{};desktop->GetDesc(&d);d.BindFlags=0;d.MiscFlags=0;d.CPUAccessFlags=0;d.Usage=D3D11_USAGE_DEFAULT;hr=device->CreateTexture2D(&d,nullptr,&desktopCache);}
       if(SUCCEEDED(hr)){context->CopyResource(desktopCache.Get(),desktop.Get());CopyCrop();}
       HRESULT releaseHr=capture->ReleaseFrame();if(SUCCEEDED(hr))hr=releaseHr;
       if(FAILED(hr)){LoseCapture(hr,500);return hr;}
-    }else if(hr!=DXGI_ERROR_WAIT_TIMEOUT){LoseCapture(hr,500);return hr;}
+    }else if(FAILED(hr)&&hr!=DXGI_ERROR_WAIT_TIMEOUT){LoseCapture(hr,500);return hr;}
     if(hasFrame&&(fresh||dirty)){hr=Draw();if(FAILED(hr)){LoseCapture(hr,500);return hr;}dirty=false;}
     lastError=S_OK;return S_OK;
   }
@@ -368,6 +376,8 @@ static napi_value JsTick(napi_env env,napi_callback_info){std::lock_guard<std::m
 static napi_value JsStatus(napi_env env,napi_callback_info){std::lock_guard<std::mutex> lock(glassMutex);return singleton?MakeStatus(env,singleton->lastError,singleton->frames,true):MakeStatus(env,S_OK,0,false);}
 static napi_value JsTest(napi_env env,napi_callback_info){std::lock_guard<std::mutex> lock(glassMutex);if(!singleton)return IntResult(env,E_HANDLE);int result;try{result=singleton->Test();}catch(...){result=E_FAIL;}return IntResult(env,(HRESULT)result);}
 static napi_value JsDestroy(napi_env env,napi_callback_info){std::lock_guard<std::mutex> lock(glassMutex);delete singleton;singleton=nullptr;return Undefined(env);}
+// Shell notification state: 2 busy (fullscreen app), 3 Direct3D exclusive fullscreen, 4 presentation mode.
+static napi_value JsBusy(napi_env env,napi_callback_info){QUERY_USER_NOTIFICATION_STATE state=QUNS_ACCEPTS_NOTIFICATIONS;if(FAILED(SHQueryUserNotificationState(&state)))state=QUNS_ACCEPTS_NOTIFICATIONS;return IntResult(env,(HRESULT)state);}
 static void __cdecl Cleanup(void*){std::lock_guard<std::mutex> lock(glassMutex);delete singleton;singleton=nullptr;}
 
 extern "C" __declspec(dllexport) napi_value __cdecl napi_register_module_v1(napi_env env,napi_value exports){
@@ -378,7 +388,8 @@ extern "C" __declspec(dllexport) napi_value __cdecl napi_register_module_v1(napi
     {"tick",nullptr,JsTick,nullptr,nullptr,nullptr,napi_default,nullptr},
     {"destroy",nullptr,JsDestroy,nullptr,nullptr,nullptr,napi_default,nullptr},
     {"test",nullptr,JsTest,nullptr,nullptr,nullptr,napi_default,nullptr},
-    {"status",nullptr,JsStatus,nullptr,nullptr,nullptr,napi_default,nullptr}
+    {"status",nullptr,JsStatus,nullptr,nullptr,nullptr,napi_default,nullptr},
+    {"busy",nullptr,JsBusy,nullptr,nullptr,nullptr,napi_default,nullptr}
   };
   napi.define_properties(env,exports,sizeof(properties)/sizeof(properties[0]),properties);napi.add_env_cleanup_hook(env,Cleanup,nullptr);return exports;
 }

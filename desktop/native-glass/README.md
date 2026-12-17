@@ -10,6 +10,9 @@ API:
 - `destroy()` releases capture, graphics resources and the native HWND, then restores the owner's previous display affinity.
 - `test()` runs the synthetic renderer checks and returns `63` when all six checks pass, or a signed HRESULT on failure. It never reads live desktop pixels.
 - `status()` returns the current status without capturing.
+- `busy()` returns the shell notification state (`SHQueryUserNotificationState`): `2` fullscreen app, `3` Direct3D exclusive fullscreen, `4` presentation mode. Haze pauses the glass and stops re-raising the widget while it is 2–4.
+
+The surface is only moved or re-ordered when its rectangle or z-order is actually wrong, and duplication frames that only carry a cursor update are skipped.
 
 Build with `powershell -ExecutionPolicy Bypass -File .\build.ps1`. The addon dynamically resolves the stable Node-API entry points from its host and has no Node/Electron header or import-library dependency.
 

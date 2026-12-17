@@ -21,6 +21,7 @@ let model,provider,config,feed={entries:[],error:null,kind:null,future:0,rejecte
 const events=new Set(),webKey=crypto.randomBytes(32).toString('hex');
 let configPath;
 let notch,notchClosed=false,widget,controller,optical,taskbar,taskbarInfo={},taskbarProbe=false,taskbarChild;
+let fullscreenProbe;function fullscreenApp(){if(fullscreenProbe===undefined){try{fullscreenProbe=process.platform==='win32'?require(OpticalGlass.addonPath()):null;}catch{fullscreenProbe=null;}}try{return [2,3,4].includes(fullscreenProbe?.busy?.());}catch{return false;}}
 function displays(){return screen.getAllDisplays().map(d=>({...d,autoHideEdges:taskbarInfo[d.id]||[]}));}
 function probeTaskbars(){if(taskbarProbe||process.platform!=='win32')return;taskbarProbe=true;const data=displays().map(d=>({id:d.id,...screen.dipToScreenRect(null,d.bounds)}));taskbarChild=require('child_process').execFile('powershell.exe',['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(fs.readFileSync(path.join(__dirname,'taskbar-info.ps1'),'utf8').replace('param([string]$Monitors)',"$Monitors='"+Buffer.from(JSON.stringify(data)).toString('base64')+"'"),'utf16le').toString('base64')],{windowsHide:true,timeout:10000},(err,out)=>{taskbarProbe=false;if(!err){try{taskbarInfo=JSON.parse(out);}catch{}}if(controller&&!controller.gesture)controller.apply();placeTaskbar();});}
 function placeTaskbar(){if(!taskbar||taskbar.isDestroyed())return;const d=displays().find(d=>d.id===config.taskbarMonitor)||displays().find(d=>d.id===screen.getPrimaryDisplay().id);taskbar.setBounds(widget.taskbarBounds(d,config.unit==='mmol/L'?300:280,40));}
@@ -43,6 +44,8 @@ function openDashboard(settings=false){if(!dashboard||dashboard.isDestroyed()){
  dashboard=new BrowserWindow({width:1100,height:900,minWidth:400,minHeight:620,show:false,title:'Haze',titleBarStyle:'hidden',backgroundColor:'#1C1C1E',autoHideMenuBar:true,webPreferences:{backgroundThrottling:false,preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
  titleTheme();
  secureWindow(dashboard);garmin.attach(dashboard);dashboard.loadFile(path.join(__dirname,'../dist/index.html'),{hash:settings?'settings':''});dashboard.once('ready-to-show',()=>dashboard.show());dashboard.on('close',e=>{if(!quitting){e.preventDefault();dashboard.hide();}});
+ // backgroundThrottling ist aus (Garmin-Bluetooth), darum meldet der Hauptprozess, ob das Dashboard zu sehen ist.
+ for(const [ev,v] of [['show',true],['restore',true],['hide',false],['minimize',false]])dashboard.on(ev,()=>{if(!dashboard.isDestroyed())dashboard.webContents.send('visible',v);});
  }else{if(settings)dashboard.webContents.send('open-settings');if(dashboard.isMinimized())dashboard.restore();if(dashboard.webContents.isLoading())dashboard.once('did-finish-load',()=>{dashboard.show();dashboard.focus();});else{dashboard.show();dashboard.focus();}}}
 function openOverlay(){config.overlayVisible=true;if(!overlay||overlay.isDestroyed()){
  overlay=new BrowserWindow({width:250,height:140,frame:false,transparent:true,hasShadow:false,roundedCorners:false,thickFrame:false,resizable:false,maximizable:false,minimizable:false,focusable:false,show:false,skipTaskbar:true,alwaysOnTop:true,title:'Haze · Widget',webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,backgroundThrottling:false}});
@@ -137,7 +140,8 @@ if(!app.requestSingleInstanceLock())app.quit();else{
  powerMonitor.on('suspend',()=>optical?.suspend(true));powerMonitor.on('lock-screen',()=>optical?.suspend(true));powerMonitor.on('unlock-screen',()=>optical?.suspend(false));
  const updateDisplays=()=>{if(controller){controller.apply();controller.record();}placeTaskbar();probeTaskbars();broadcast();};
  screen.on('display-removed',updateDisplays);screen.on('display-added',updateDisplays);screen.on('display-metrics-changed',updateDisplays);powerMonitor.on('resume',()=>{optical?.suspend(false);updateDisplays();refresh();setTimeout(()=>data?.run('nach Standby'),20000);});
- visibilityTimer=setInterval(()=>keepVisible([overlay,taskbar]),1000);
+ // Vollbild-Spiel oder -Video im Vordergrund: Glas pausiert, Widget wird nicht mehr nach vorn geholt.
+ visibilityTimer=setInterval(()=>{const busy=fullscreenApp();if(optical)optical.busy=busy;keepVisible([overlay,taskbar],!busy);},1000);
  // Doppelklick auf den Graphen in der Notch -> Dashboard nach vorn (auch aus dem Tray oder minimiert).
  // Die Notch erlaubt diesem Prozess vorher AllowSetForegroundWindow, darum darf focus() hier wirklich nach vorn.
  if(!testMode&&!webTest){notch=new NotchBridge({model,open:app.isPackaged?process.execPath:undefined});notch.listen(()=>openDashboard(),()=>toggleOverlay());}

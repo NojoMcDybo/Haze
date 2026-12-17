@@ -367,6 +367,7 @@ Plan: `docs/PLAN-TANDEM-SICHER.md`.
 
 ### Offen
 - In der installierten App nach dem Merge ansehen. Die Browser-Vorschau zeigt nur den leeren Zustand, weil die Demodaten keinen Dauerpuls haben.
+
 ## Branch claude/icon-dunst – 16. Dezember 2026: neues App-Icon „Dunst mit h“ (1.16.1)
 
 ### Bestanden
@@ -376,3 +377,16 @@ Plan: `docs/PLAN-TANDEM-SICHER.md`.
 
 ### Offen
 - Installer-Icon, Taskleiste und Tray auf dem echten Desktop ansehen (nach Release).
+
+## Branch claude/widget-fluessig – 17. Dezember 2026: Fensterknöpfe, Widget über Spielen, Leistung (1.16.2)
+
+Gemeldet: Minimieren und Maximieren reagieren nicht, das Widget lässt sich manchmal nicht verschieben, Spiele im Vollbild springen aufs Widget oder in den Fenstermodus, der Mauszeiger flackert zwischen Pfeil und Greifhand.
+
+- **Fensterknöpfe:** Die Glaspille liegt über der ziehbaren Kopfzeile, ohne `no-drag`. Geprüft mit `WM_NCHITTEST` an den Knopfstellen: Die installierte 1.16 meldet bei Minimieren und Maximieren `HTCAPTION` (2), der Branch überall `HTCLIENT` (1).
+- **Flackern:** Im Modus Durchklicken leitete Haze Mausbewegungen ans Widget weiter (`forward:true`), dann setzte die Seite ihren Greif-Cursor über dem Fenster darunter. Die Weiterleitung entfällt. Außerdem hat das native Glas bei jedem Bild der Desktop-Duplizierung `SetWindowPos` aufgerufen, auch bei reinen Mausbewegungen. Jetzt verschiebt es sich nur, wenn Lage oder Reihenfolge wirklich falsch sind, und überspringt Bilder ohne neuen Bildinhalt (`LastPresentTime == 0`).
+- **Spiele:** Neues `busy()` im Glasmodul (`SHQueryUserNotificationState`). Bei Vollbild-App, D3D-Vollbild oder Präsentationsmodus pausiert das Glas, und das Widget wird nicht mehr jede Sekunde nach vorn geholt.
+- **Verschieben:** Im Profil „Gaming“ ist das Widget gesperrt und durchklickbar, so wie gewollt. Ein Fehler der Fensterkontur schaltete bisher dauerhaft auf Durchklicken, jetzt hebt er sich beim nächsten erfolgreichen Zeichnen auf. Der Doppelklick wird erst beim Loslassen entschieden: Klick und danach Drücken und Ziehen bleibt ein Ziehen und öffnet nicht mehr das Dashboard.
+- **Doppelklick auf den großen Wert im Dashboard** blendet das Widget ein oder aus.
+- **Leistung:** Das Dashboard läuft ohne Hintergrund-Drosselung (Garmin-Bluetooth). Minimiert oder im Tray rechnete es darum jede Sekunde neu und zeichnete Endlos-Animationen (Wisch-Pfeile, Schimmer). Der Hauptprozess meldet jetzt die Sichtbarkeit, und die Seite hält beides an. Gemessen mit dem Demo-Datenordner, CPU-Anteil aller Kerne über 20 s: Dashboard-Renderer 1,1–1,3 % sichtbar, minimiert 0,02 %; GPU-Prozess 0,4 % → 0,04 %. Laut CPU-Profil kostete JavaScript kaum etwas (≈ 30 ms in 6 s), der Rest war Zeichnen. `Leistung-messen.ps1` sucht jetzt auch den Prozessnamen `Haze`.
+- Tests: 117 grün, `tsc` sauber, Glasmodul neu gebaut, `smoke.cjs` grün, Glas im Dev-Lauf aktiv.
+- **Offen, nur am echten Desktop prüfbar:** Ziehen mit der Maus, ob der Cursor ruhig bleibt, und Verhalten mit einem echten Vollbild-Spiel (exklusiv und randlos).

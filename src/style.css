@@ -208,3 +208,5 @@ html:has(.backdrop) .n-scroller[data-scope=page]{opacity:0!important;pointer-eve
 .notice.n-liquid{--n-lq-tint:color-mix(in srgb,var(--n-surface) 55%,transparent);--n-lq-soft:blur(16px) saturate(170%)}
 .toast.n-liquid{--n-lq-tint:color-mix(in srgb,var(--n-surface-2) 72%,transparent);--n-lq-soft:blur(18px) saturate(170%)}
 .garmin-steps{margin:12px 0 16px 18px;padding:0;display:grid;gap:6px;font-size:12px;line-height:1.55;color:var(--n-dim)}
+/* Fensterknöpfe liegen über der ziehbaren Kopfzeile: ohne no-drag kommen ihre Klicks nie an. */
+.n-wc{-webkit-app-region:no-drag}.hero .reading{user-select:none;cursor:default}

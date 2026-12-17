@@ -56,3 +56,7 @@ test('Ablösemodus Gesperrt: gleitet am Rand, reißt nie ab, löst per Befehl',(
 test('Rahmen folgt der Schriftgröße (automatische Größe), manuell bleibt die eigene Größe',()=>{const f=fixture(null,{reduce:true}),w=f.w;const sizes=[];for(const font of [30,48,90]){f.c.fontSize=font;w.apply();sizes.push(w.b.width);assert.deepEqual([w.b.width,w.b.height],[g.minimum(font,w.layout).width,g.minimum(font,w.layout).height]);}assert.ok(sizes[0]<sizes[1]&&sizes[1]<sizes[2]);
  const before=w.gesture;w.start('resize','se');assert.equal(w.gesture,before,'resize ignored with auto size');f.c.autoSize=false;f.c.bounds={x:800,y:400,width:600,height:300};w.apply();assert.equal(w.b.width,600);});
 test('Einfacher Klick auf das angedockte Widget federt nicht und löst nicht',()=>{const f=fixture('top'),w=f.w,c0={...w.c};f.cursor({x:c0.x+1,y:c0.y+1});w.start('drag');w.move();w.end();assert.equal(w.bounceV,0);assert.equal(f.c.dock.edge,'top');assert.deepEqual(w.c,c0);w.cancel();});
+test('Durchklicken ohne Mausweiterleitung; Kontur-Fehler hebt sich beim nächsten Zeichnen wieder auf',()=>{const f=fixture(null),calls=[];f.win.setIgnoreMouseEvents=(...a)=>calls.push(a);
+ f.c.clickThrough=true;f.w.apply();assert.deepEqual(calls.at(-1),[true]);
+ f.c.clickThrough=false;f.win.setShape=()=>{throw Error('x')};f.w.apply();assert.ok(f.w.shapeError);assert.deepEqual(calls.at(-1),[true]);
+ f.win.setShape=r=>{f.win.shape=r};f.w.draw();assert.equal(f.w.shapeError,null);assert.deepEqual(calls.at(-1),[false]);});
