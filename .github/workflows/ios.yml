@@ -1,0 +1,111 @@
+# iPhone-App (ios/) bauen; bei Tag testflight-<irgendwas> oder von Hand (Actions › iPhone › Run workflow) zusätzlich
+# signieren und zu TestFlight hochladen. Pull Requests bauen nur ohne Signatur (Kompilierprüfung, kein Mac nötig).
+# Braucht für den Upload die Secrets ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (App-Store-Connect-API-Schlüssel, Rolle Admin wegen
+# der Cloud-Signatur) und APPLE_TEAM_ID. Die App mit der Bundle-ID de.nojo.haze muss in App Store Connect angelegt sein.
+# Signiert wird beim Export mit Apples Cloud-Zertifikat: kein Zertifikat im Repo, keins im Schlüsselbund, kein Zertifikatslimit.
+name: iPhone
+on:
+  push:
+    tags: ['testflight-*']
+  pull_request:
+    paths: ['ios/**', 'shared/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      UPLOAD: ${{ github.event_name != 'pull_request' }}
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Abhängigkeiten (esbuild aus dem Lockfile)
+        run: npm ci --include=dev
+      - name: Engine-Tests fürs iPhone
+        run: node --test tests/ios-engine.test.mjs
+      - name: Engine bündeln
+        run: node ios/engine.mjs
+      - name: Xcode 26 wählen
+        # App Store Connect nimmt nur Builds mit dem iOS-26-SDK an; das Runner-Standard-Xcode ist älter
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$XC" ] || { echo "::error::Kein Xcode 26 auf dem Runner"; ls -d /Applications/Xcode*; exit 1; }
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+      - name: Projekt erzeugen
+        working-directory: ios
+        run: brew install xcodegen && xcodegen generate
+      - name: Archiv bauen (ohne Signatur)
+        working-directory: ios
+        # ad hoc mit den Berechtigungen signieren, die echte Signatur kommt beim Export
+        run: |
+          xcodebuild archive \
+            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+            -project Haze.xcodeproj -scheme Haze -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Haze.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+          APP="$RUNNER_TEMP/Haze.xcarchive/Products/Applications/Haze.app"
+          test -f "$APP/engine.js" || { echo "::error::engine.js fehlt im App-Paket"; exit 1; }
+          codesign --force --sign - --entitlements Haze/Haze.entitlements "$APP"
+          codesign -d --entitlements - "$APP"
+      - name: Secrets vorhanden?
+        if: env.UPLOAD == 'true'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          for v in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 TEAM; do
+            [ -n "${!v}" ] || { echo "::error::Secret fehlt: $v (Settings › Secrets › Actions)"; exit 1; }
+          done
+      - name: Signieren und zu TestFlight hochladen
+        if: env.UPLOAD == 'true'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          KEY="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$KEY" && chmod 600 "$KEY"
+          cat > "$RUNNER_TEMP/export.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/Haze.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/export.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+      - name: Export-Protokoll (bei Fehler)
+        if: failure() && env.UPLOAD == 'true'
+        # nur Fehler- und Statuszeilen, ohne Authorization-Header (JWT)
+        run: |
+          for f in "$TMPDIR"/*.xcdistributionlogs/*.log; do
+            echo "== $f"
+            grep -iE 'error|status|fail|forbidden|unauthor|agreement|http' "$f" | grep -viE 'authorization|bearer|eyJ' | tail -60
+          done
+      - name: Schlüssel löschen
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8

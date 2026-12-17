@@ -1,0 +1,25 @@
+// Einstieg für JavaScriptCore: load() nimmt Health- und Share-Daten, analyze() rechnet einen Zeitraum. Ein- und Ausgabe als JSON-Text.
+import {analyze as run} from '../shared/analysis/index.mjs';
+import {merge} from '../shared/analysis/glucose.mjs';
+import {DAY,MIN} from '../shared/analysis/time.mjs';
+import {fromHealth} from '../shared/sync/health.mjs';
+import {shareEntries} from '../shared/sync/dexcom-share.mjs';
+import {arrows,freshness,delta,statusText,category} from '../shared/model.mjs';
+let data=null,tz;
+export function load(input){
+ const {health,share,zone,now=Date.now()}=JSON.parse(input);tz=zone||undefined;
+ data=fromHealth(health,{tz});
+ const glucose=merge([...data.glucose,...shareEntries(share,now)]);data.glucose=glucose;
+ const last=glucose.at(-1),f=freshness(glucose,now);
+ return JSON.stringify({
+  current:last?{time:last.time,value:last.value,source:last.source,arrow:arrows[last.trend]??null,status:statusText(last.value),category:category(last.value),age:f.text,stale:f.stale,delta:delta(glucose,'mg/dL')}:null,
+  recent:glucose.filter(e=>e.time>=now-24*60*MIN).map(e=>[e.time,Math.round(e.value)]),
+  counts:{glucose:glucose.length,hr:data.hr.length,sleeps:data.sleeps.length,activities:data.activities.length,days:data.daily.length},
+ });
+}
+// Bis zum letzten Messwert rechnen: Health liefert Glukose etwa 3 h verzögert.
+export function analyze(input){
+ if(!data?.glucose.length)return JSON.stringify(null);
+ const {days=14,permutations=999}=JSON.parse(input),to=data.glucose.at(-1).time+5*MIN;
+ return JSON.stringify(run(data,{from:to-days*DAY,to,tz,permutations}));
+}

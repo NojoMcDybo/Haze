@@ -1,0 +1,67 @@
+import SwiftUI
+
+struct SettingsView: View {
+    @Environment(Model.self) private var model
+    @State private var user = ""
+    @State private var password = ""
+    @State private var region = ShareRegion.eu
+    @State private var saving = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    if let c = model.credentials {
+                        LabeledContent("Angemeldet", value: c.user)
+                        LabeledContent("Region", value: c.region.label)
+                        if let e = model.shareError { Text(e).foregroundStyle(Ink.high) }
+                        Button("Abmelden", role: .destructive) { Task { await model.removeShare() } }
+                    } else {
+                        TextField("Benutzername oder E-Mail", text: $user)
+                            .textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        SecureField("Passwort", text: $password).textContentType(.password)
+                        Picker("Region", selection: $region) { ForEach(ShareRegion.allCases) { Text($0.label).tag($0) } }
+                        Button(saving ? "Prüfe …" : "Speichern") {
+                            saving = true
+                            Task {
+                                await model.saveShare(ShareCredentials(user: user.trimmingCharacters(in: .whitespaces), password: password, region: region))
+                                password = ""
+                                saving = false
+                            }
+                        }
+                        .disabled(user.isEmpty || password.isEmpty || saving)
+                    }
+                } header: {
+                    Text("Dexcom Share")
+                } footer: {
+                    Text("Für den aktuellen Wert ohne Verzug. In der Dexcom-App muss Teilen eingeschaltet sein. Zugangsdaten liegen nur im Schlüsselbund dieses iPhones und gehen nur an Dexcom.")
+                }
+
+                Section {
+                    Button("Zugriff auf Apple Health erlauben") {
+                        Task { try? await Health.authorize(); await model.refresh(health: true) }
+                    }
+                    if let c = model.counts {
+                        LabeledContent("Glukosewerte", value: "\(c.glucose)")
+                        LabeledContent("Pulswerte", value: "\(c.hr)")
+                        LabeledContent("Nächte", value: "\(c.sleeps)")
+                        LabeledContent("Trainings", value: "\(c.activities)")
+                    }
+                } header: {
+                    Text("Apple Health")
+                } footer: {
+                    Text("Haze liest die letzten 98 Tage: Glukose (Dexcom G7, etwa 3 Stunden verzögert), Puls, Ruhepuls, Schritte, Schlaf und Trainings (Garmin Connect). Fehlt etwas, in Health › Teilen › Apps › Haze nachsehen.")
+                }
+
+                Section {
+                    LabeledContent("Version", value: "\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))")
+                } footer: {
+                    Text("Beobachtungen in deinen eigenen Daten, kein Medizinprodukt und keine Therapieempfehlung.")
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Backdrop())
+            .navigationTitle("Einstellungen")
+        }
+    }
+}

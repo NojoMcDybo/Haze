@@ -1,0 +1,36 @@
+import Foundation
+
+// Ausgaben der Engine (ios/engine-entry.mjs und shared/analysis/index.mjs), nur die Felder, die die App zeigt.
+struct LoadResult: Decodable {
+    struct Current: Decodable {
+        let time: Double, value: Double, source: String
+        let arrow: String?, status: String, category: String, age: String, stale: Bool, delta: String?
+        var date: Date { Date(timeIntervalSince1970: time / 1000) }
+    }
+    struct Counts: Decodable { let glucose: Int, hr: Int, sleeps: Int, activities: Int, days: Int }
+    let current: Current?
+    let recent: [[Double]]
+    let counts: Counts
+}
+
+struct Analysis: Decodable {
+    struct Period: Decodable { let days: Int, firstDay: String, lastDay: String }
+    struct Bands: Decodable { let veryLow: Double, low: Double, target: Double, high: Double, veryHigh: Double }
+    struct Summary: Decodable {
+        let mean: Double?, cv: Double?, gmi: Double?, gri: Double?, tir: Double?, tbr: Double?, tar: Double?
+        let coverage: Double, readings: Int, sufficient: Bool, bands: Bands?
+    }
+    struct AGP: Decodable { let minute: Int, n: Int, p5: Double?, p25: Double?, p50: Double?, p75: Double?, p95: Double? }
+    struct MoveBand: Decodable { let from: Double, to: Double?, n: Int, change: Double? }
+    struct Zone: Decodable { let label: String, n: Int, minutes: Double?, hr: Double?, change: Double?, rest: Double?, bands: [MoveBand] }
+    struct Movement: Decodable { let n: Int, zones: [Zone] }
+    struct Finding: Decodable, Identifiable { let id: String, strength: String, text: String }
+    struct Insights: Decodable { let found: [Finding]? }
+
+    let period: Period
+    let summary: Summary
+    let agp: [AGP]
+    let movement: Movement
+    let insights: Insights
+    let caveats: [String]
+}
