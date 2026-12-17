@@ -414,3 +414,17 @@ Nojo: Der Cursor zeigt über dem Widget die Hand, aber das Widget lässt sich ni
 - **Folge:** Ein ganz verdecktes Dashboard zeichnet weiter. Ein minimiertes oder verstecktes pausiert wie bisher (`data-hidden`).
 - `tsc` sauber, 117 Tests grün.
 - **Offen (nur am echten Desktop):** Nach einem Vollbild-Spiel das Widget ziehen.
+
+## Branch claude/desktop-icon – 18. Dezember 2026: Desktop-Icon nach Updates (1.17.1)
+
+Nojo: Beim Update soll auch das Icon auf dem Desktop aktualisiert werden.
+
+- **Befund:**
+  - Die installierte `Haze.exe` (1.17.0) trug das Standard-Icon von Electron. Der Bildvergleich ergab denselben Hash wie `electron.exe`.
+  - Die Desktop-Verknüpfung zeigt auf `Haze.exe,0`, also auf dieses Icon. Sie stammt vom 2. Oktober.
+  - Ursache ist `signAndEditExecutable: false` aus dem ersten Commit (Werkzeugbeschränkung der damaligen Umgebung). Damit schrieb electron-builder weder das Icon noch die Versionsangaben in die exe. Das neue Icon aus #35 erschien deshalb nur in Fenster und Tray.
+- **Behebung:**
+  - `signAndEditExecutable: true`. Signiert wird weiter nicht: kein Zertifikat, `CSC_IDENTITY_AUTO_DISCOVERY=false`.
+  - Neu `build/installer.nsh` mit `customInstall`. Bei Installation und Update ruft der Installer `SHChangeNotify(SHCNE_ASSOCCHANGED)` auf. Windows verwirft damit zwischengespeicherte Icons, und die bestehende Verknüpfung zeigt sofort das neue Icon.
+- **Geprüft:** Lokaler Testbuild in einen Scratch-Ordner, nicht installiert. Die exe trägt das Haze-Icon (anderer Hash, Bild geprüft). NSIS baut fehlerfrei. electron-builder bindet `build/installer.nsh` laut Quelltext (`NsisTarget.js`, `installSection.nsh`) für Installation und Update ein.
+- **Offen (nur am echten Desktop):** Nach dem Update auf 1.17.1 zeigt die Desktop-Verknüpfung das Haze-Icon. Sollte Windows es doch noch zwischenspeichern, hilft einmal Abmelden und wieder Anmelden.
