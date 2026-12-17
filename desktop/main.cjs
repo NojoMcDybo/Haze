@@ -16,6 +16,9 @@ const testMode=process.argv.includes('--smoke');
 const webTest=process.argv.includes('--web-test');
 const autoStarted=process.argv.includes('--autostart');
 if(testMode)app.disableHardwareAcceleration();
+// Chromium's occlusion tracking marks the always-on-top widget as hidden while a fullscreen window (game, overlay) covers it
+// and does not always restore it; a hidden view drops all input, so the widget showed the grab cursor but could not be dragged.
+app.commandLine.appendSwitch('disable-features','CalculateNativeWinOcclusion');
 if(process.env.NEBEL_DATA_DIR)app.setPath('userData',path.resolve(process.env.NEBEL_DATA_DIR));
 let model,provider,config,feed={entries:[],error:null,kind:null,future:0,rejected:0,checkedAt:null},dashboard,overlay,tray,server,quitting=false,polling=false,generation=0,timer,visibilityTimer,webPort=17834,shortcutError=null,resizeStart=null;
 const events=new Set(),webKey=crypto.randomBytes(32).toString('hex');
