@@ -114,7 +114,7 @@ function HeartPanel({segments,start,end,W,L,R,cursorX,pulse,time}:any){
  </div>;
 }
 function Value({state,now,small=false}:any){const c=state.config,f=freshness(state.feed.entries,now,c.staleMinutes),v=f.last?.value,tv=useTween(v,900);return <>
- <div className={'reading '+(v!=null?category(v):'')+(f.stale?' stale':'')}><span className="number" key={f.last?.time}>{format(v==null?v:tv,c.unit)}</span><span className="trend" aria-label={f.stale?'Trend veraltet':f.last?.trend?'Trend '+f.last.trend:'Trend unbekannt'}>{f.stale?'':arrows[f.last?.trend]||'·'}</span></div>
+ <div className={'reading '+(v!=null?category(v):'')+(f.stale?' stale':'')} title="Doppelklick: Widget ein- oder ausblenden" onDoubleClick={()=>void api.action(state.overlayVisible?'hide-overlay':'overlay')}><span className="number" key={f.last?.time}>{format(v==null?v:tv,c.unit)}</span><span className="trend" aria-label={f.stale?'Trend veraltet':f.last?.trend?'Trend '+f.last.trend:'Trend unbekannt'}>{f.stale?'':arrows[f.last?.trend]||'·'}</span></div>
  <div className="eyebrow reading-unit">{c.unit} <span>·</span> {c.source==='demo'?'DEMO':'DEXCOM / NIGHTSCOUT'}</div>
  <div className={'age '+(f.stale?'warning':'')}>{f.text}</div>
  {f.last&&<div className={'age-line'+(f.stale?' stale':'')} key={f.last.time} title={f.stale?'Messung veraltet':'Bis zum nächsten Messwert (etwa alle 5 Minuten)'} style={{['--p' as any]:Math.min(1,Math.max(0,(now-f.last.time)/300000))}}><i/></div>}
@@ -181,8 +181,9 @@ function SettingsPanel({state,act,close,garmin,initial='connection'}:any){const 
  </div></section></div>;
 }
 const PAGES=['Jetzt','Auswertung'];
-function App(){const garmin=useGarminConnection();const [page,setPage]=useState(0);const [state,setState]=useState<any>(null),[fatal,setFatal]=useState(''),[now,setNow]=useState(Date.now()),[hours,setHours]=useState(3),[settings,setSettings]=useState<string|null>(location.hash==='#settings'?'connection':null),[toast,setToast]=useState('');
- useEffect(()=>{api.getState().then(setState).catch(e=>setFatal(e.message));const unsub=api.subscribe(setState);const timer=setInterval(()=>setNow(Date.now()),1000);const online=()=>api.action('refresh');addEventListener('online',online);const unsubSettings=window.nebel?.onSettings(()=>setSettings('connection'));return()=>{unsub();clearInterval(timer);removeEventListener('online',online);unsubSettings?.();}},[]);
+function App(){const garmin=useGarminConnection(),shown=useRef(true);// verstecktes Dashboard (Tray) rechnet nicht jede Sekunde neu
+ const [page,setPage]=useState(0);const [state,setState]=useState<any>(null),[fatal,setFatal]=useState(''),[now,setNow]=useState(Date.now()),[hours,setHours]=useState(3),[settings,setSettings]=useState<string|null>(location.hash==='#settings'?'connection':null),[toast,setToast]=useState('');
+ useEffect(()=>{api.getState().then(setState).catch(e=>setFatal(e.message));const unsub=api.subscribe(setState);const timer=setInterval(()=>{if(shown.current)setNow(Date.now());},1000),unsubVisible=window.nebel?.onVisible?.((v:boolean)=>{shown.current=v;document.documentElement.toggleAttribute('data-hidden',!v);if(v)setNow(Date.now());});const online=()=>api.action('refresh');addEventListener('online',online);const unsubSettings=window.nebel?.onSettings(()=>setSettings('connection'));return()=>{unsub();clearInterval(timer);removeEventListener('online',online);unsubSettings?.();unsubVisible?.();}},[]);
  useEffect(()=>{if(!state)return;const theme=state.config.theme==='system'?(state.systemDark?'dark':'light'):state.config.theme;document.documentElement.dataset.theme=theme;document.documentElement.classList.toggle('overlay-document',overlay||taskbar);document.body.classList.toggle('overlay-body',overlay||taskbar);document.body.classList.toggle('native-dashboard',desktop&&!overlay&&!taskbar);},[state?.config.theme,state?.systemDark]);
  useEffect(()=>{if(toast){const id=setTimeout(()=>setToast(''),5000);return()=>clearTimeout(id);}},[toast]);
  // „Bewegung reduzieren“ gilt für die ganze App (zusätzlich zur Windows-Einstellung); Karten erscheinen gestaffelt.

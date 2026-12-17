@@ -49,6 +49,10 @@
 .skeleton i:first-child{height:44px;width:60%}
 @keyframes shimmer{from{background-position:100% 0}to{background-position:-200% 0}}
 
+/* Dashboard minimiert oder im Tray: Endlos-Animationen (Wisch-Pfeile, Schimmer) anhalten. Ohne Hintergrund-Drosselung
+   (Garmin-Bluetooth) würde Chromium sie sonst weiter zeichnen. */
+:root[data-hidden] *,:root[data-hidden] *::before,:root[data-hidden] *::after{animation-play-state:paused!important}
+
 /* Aus: Haze-Einstellung „Bewegung reduzieren“ oder Windows. */
 :root[data-motion=reduced] *,:root[data-motion=reduced] *::before,:root[data-motion=reduced] *::after{animation:none!important;transition-duration:.01ms!important}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition-duration:.01ms!important}}

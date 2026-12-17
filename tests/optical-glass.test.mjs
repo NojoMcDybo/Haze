@@ -17,3 +17,13 @@ test('Native glass lifecycle: geometry only, retries, off, hide, contrast, dispo
  config.nativeGlass=false;g.tick();assert.equal(g.status.active,false);
  }finally{g.dispose();}assert.equal(g.closed,true);
 });
+test('Vollbild-Anwendung: Glas pausiert und läuft danach weiter; Widget wird nicht nach vorn geholt',()=>{
+ let now=0,creates=0,destroys=0;const config={surface:'glass',nativeGlass:true,glassOpacity:.05,glassBlur:3};
+ const native={create:()=>{creates++;return 0},configure:()=>0,tick:()=>({error:0,frames:1}),destroy:()=>destroys++};
+ const g=new Glass({isDestroyed:()=>false,isVisible:()=>true,on:()=>{},getNativeWindowHandle:()=>Buffer.alloc(8)},{screen:{dipToScreenRect:(_,b)=>b},config:()=>config,highContrast:()=>false,load:()=>native,clock:()=>now});
+ try{g.frame({x:0,y:0,width:50,height:50},{width:50,height:50,path:'p',polygon:[[0,0],[50,0],[50,50]]});assert.equal(g.status.active,true);
+  g.busy=true;g.tick();assert.equal(g.status.active,false);assert.match(g.status.message,/Vollbild/);assert.equal(destroys,1);
+  g.busy=false;g.tick();assert.equal(g.status.active,true);assert.equal(creates,2);}finally{g.dispose();}
+ const keep=require('../desktop/keep-visible.cjs');let raised=0;const w={isDestroyed:()=>false,isVisible:()=>true,isMinimized:()=>false,isFocusable:()=>false,isAlwaysOnTop:()=>true,setAlwaysOnTop(){},moveTop:()=>raised++};
+ keep([w],false);assert.equal(raised,0);keep([w]);assert.equal(raised,1);
+});

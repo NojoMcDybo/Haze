@@ -41,7 +41,8 @@ module.exports=class WidgetController {
   this.layout=this.g.orientation(c,this.b,this.layout,this.edge);this.fit();
   if(c.dock){const a=this.area();if(Number.isFinite(c.dock.along)){if(['top','bottom'].includes(c.dock.edge))this.b.x=a.x+c.dock.along*Math.max(0,a.width-this.b.width);else this.b.y=a.y+c.dock.along*Math.max(0,a.height-this.b.height);}this.b=this.g.dockTarget(this.b,this.d,c.dock.edge);}
   this.clamp();this.c=this.target();this.v={x:0,y:0};this.bounce=this.bounceV=0;this.attach=1;if(this.edge)this.anchor=this.along(this.edge);
-  this.win.setResizable(false);this.win.setMovable(false);this.win.setIgnoreMouseEvents(!!c.clickThrough,{forward:true});this.draw();
+  this.win.setResizable(false);this.win.setMovable(false);// No forwarding: forwarded moves let the page set its grab cursor over other apps (cursor flicker).
+  this.win.setIgnoreMouseEvents(!!c.clickThrough);this.draw();
  }
  draw(){if(this.win.isDestroyed())return;
   const w=this.b.width,h=this.b.height,s=this.reduced()?0:this.g.clamp(this.bounce,-.1,.1),bw=w*(1-s*.5),bh=h*(1+s);
@@ -59,7 +60,8 @@ module.exports=class WidgetController {
   // OS region: full stage while dragging, a generous box while settling, the exact contour at rest
   // (transparent corners, the shoulders' outside and the gap pass clicks through).
   try{if(this.dragging){if(this.shapeKey!=='stage'){this.win.setShape([]);this.shapeKey='stage';}}
-  else if(moving){const m=80,x=Math.max(0,tight.x-m-bounds.x),y=Math.max(0,tight.y-m-bounds.y);this.win.setShape([{x,y,width:Math.min(bounds.width-x,tight.width+2*m),height:Math.min(bounds.height-y,tight.height+2*m)}]);this.shapeKey='settle';}else{const own=this.g.place(shape,tight.x,tight.y,tight.width,tight.height),dx=tight.x-bounds.x,dy=tight.y-bounds.y;this.win.setShape(this.g.region(own.polygon,tight.width,tight.height).map(r=>({...r,x:r.x+dx,y:r.y+dy})));this.shapeKey=key;}}catch(e){this.shapeError='Windows-Fensterkontur nicht verfügbar. Durchklicken aktiv; Widget über die Haupt-App zurücksetzen.';this.win.setIgnoreMouseEvents(true,{forward:true});}
+  else if(moving){const m=80,x=Math.max(0,tight.x-m-bounds.x),y=Math.max(0,tight.y-m-bounds.y);this.win.setShape([{x,y,width:Math.min(bounds.width-x,tight.width+2*m),height:Math.min(bounds.height-y,tight.height+2*m)}]);this.shapeKey='settle';}else{const own=this.g.place(shape,tight.x,tight.y,tight.width,tight.height),dx=tight.x-bounds.x,dy=tight.y-bounds.y;this.win.setShape(this.g.region(own.polygon,tight.width,tight.height).map(r=>({...r,x:r.x+dx,y:r.y+dy})));this.shapeKey=key;}
+   if(this.shapeError){this.shapeError=null;this.win.setIgnoreMouseEvents(!!this.config().clickThrough);}}catch(e){this.shapeError='Windows-Fensterkontur nicht verfügbar. Durchklicken aktiv; Widget über die Haupt-App zurücksetzen.';this.win.setIgnoreMouseEvents(true);}
   const p=this.g.padding(w,h);
   this.frame={width:local.width,height:local.height,path:local.path,layout:this.layout,edge:this.edge,amount:this.edge?this.attach:0,body:{left:this.c.x-w/2-bounds.x+p,top:this.c.y-h/2-bounds.y+p,width:w-2*p,height:h-2*p},shapeError:this.shapeError};
   this.win.webContents.send('widget-frame',this.frame);

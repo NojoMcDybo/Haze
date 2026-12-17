@@ -1,9 +1,10 @@
 const path=require('path');
+const addonPath=()=>process.resourcesPath&&process.defaultApp!==true?path.join(process.resourcesPath,'haze-glass.node'):path.join(__dirname,'native-glass/haze-glass.node');
 // No glucose values or credentials cross this boundary: geometry only.
 module.exports=class OpticalGlass {
  constructor(win,{screen,config,highContrast,changed,load,clock=Date.now}) {
   Object.assign(this,{win,screen,config,highContrast,changed,clock});
-  this.load=load||(()=>require(process.resourcesPath&&process.defaultApp!==true?path.join(process.resourcesPath,'haze-glass.node'):path.join(__dirname,'native-glass/haze-glass.node')));
+  this.load=load||(()=>require(addonPath()));
   this.status={active:false,message:'Glas wartet auf das Widget.'};this.live=false;this.suspended=false;this.nextRetry=0;this.pending=null;this.lastKey='';
   this.timer=setInterval(()=>this.tick(),33);
   win.on('hide',()=>this.stop('Widget ausgeblendet.'));
@@ -17,8 +18,8 @@ module.exports=class OpticalGlass {
  tick(){
   if(this.closed||this.win.isDestroyed())return;
   const c=this.config();
-  if(this.suspended||!this.win.isVisible()||c.surface!=='glass'||!c.nativeGlass||c.glassOpacity>=1||this.highContrast()){
-   this.stop(this.highContrast()?'Kontrastmodus: deckende Anzeige.':c.glassOpacity>=1?'Deckende Anzeige.':'Hintergrundbrechung ausgeschaltet.');return;
+  if(this.suspended||this.busy||!this.win.isVisible()||c.surface!=='glass'||!c.nativeGlass||c.glassOpacity>=1||this.highContrast()){
+   this.stop(this.busy?'Vollbild-Anwendung: Glas pausiert.':this.highContrast()?'Kontrastmodus: deckende Anzeige.':c.glassOpacity>=1?'Deckende Anzeige.':'Hintergrundbrechung ausgeschaltet.');return;
   }
   if(!this.pending||this.clock()<this.nextRetry)return;
   try{
@@ -40,3 +41,4 @@ module.exports=class OpticalGlass {
  suspend(value){this.suspended=value;if(value)this.stop('Glas pausiert.');else this.nextRetry=0;}
  dispose(){if(this.closed)return;this.closed=true;clearInterval(this.timer);this.stop('Glas beendet.');}
 };
+module.exports.addonPath=addonPath;

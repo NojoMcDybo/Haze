@@ -19,7 +19,7 @@ $arguments = @('/nologo','/LD','/std:c++17','/O2','/EHsc','/MT','/DUNICODE','/D_
 $arguments += @($includes | ForEach-Object { '/I'+$_ })
 $arguments += @($source,('/Fo'+$object),('/Fe'+$output),'/link')
 $arguments += @($libs | ForEach-Object { '/LIBPATH:'+$_ })
-$arguments += @('d3d11.lib','d3dcompiler.lib','dxgi.lib','dcomp.lib','user32.lib','gdi32.lib','ole32.lib')
+$arguments += @('d3d11.lib','d3dcompiler.lib','dxgi.lib','dcomp.lib','user32.lib','gdi32.lib','ole32.lib','shell32.lib')
 & $compiler @arguments
 if ($LASTEXITCODE -ne 0) { throw 'The native glass addon could not be built.' }
 
