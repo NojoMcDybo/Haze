@@ -11,6 +11,7 @@ API:
 - `test()` runs the synthetic renderer checks and returns `63` when all six checks pass, or a signed HRESULT on failure. It never reads live desktop pixels.
 - `status()` returns the current status without capturing.
 - `busy()` returns the shell notification state (`SHQueryUserNotificationState`): `2` fullscreen app, `3` Direct3D exclusive fullscreen, `4` presentation mode. Haze pauses the glass and stops re-raising the widget while it is 2–4.
+- `clickable(hwnd)` subclasses the widget window so `WM_MOUSEACTIVATE` returns `MA_NOACTIVATE`. Chromium answers `MA_NOACTIVATEANDEAT` for non-activatable windows, which swallowed every click on the widget while another process (desktop, Discord, focus-follows-mouse) owned the foreground.
 
 The surface is only moved or re-ordered when its rectangle or z-order is actually wrong, and duplication frames that only carry a cursor update are skipped.
 

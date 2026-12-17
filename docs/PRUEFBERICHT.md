@@ -428,3 +428,25 @@ Nojo: Beim Update soll auch das Icon auf dem Desktop aktualisiert werden.
   - Neu `build/installer.nsh` mit `customInstall`. Bei Installation und Update ruft der Installer `SHChangeNotify(SHCNE_ASSOCCHANGED)` auf. Windows verwirft damit zwischengespeicherte Icons, und die bestehende Verknüpfung zeigt sofort das neue Icon.
 - **Geprüft:** Lokaler Testbuild in einen Scratch-Ordner, nicht installiert. Die exe trägt das Haze-Icon (anderer Hash, Bild geprüft). NSIS baut fehlerfrei. electron-builder bindet `build/installer.nsh` laut Quelltext (`NsisTarget.js`, `installSection.nsh`) für Installation und Update ein.
 - **Offen (nur am echten Desktop):** Nach dem Update auf 1.17.1 zeigt die Desktop-Verknüpfung das Haze-Icon. Sollte Windows es doch noch zwischenspeichern, hilft einmal Abmelden und wieder Anmelden.
+
+## Branch claude/widget-klick – 18. Dezember 2026: Klicks auf das Widget wurden verschluckt (1.17.2)
+
+**Korrektur zu 1.17.1:** Die Verdeckungserkennung war nicht die Ursache. Die „verborgene“ Zeichenfläche (`Chrome_RenderWidgetHostHWND visible=False`) hat auch das Dashboard, und das funktioniert normal. Der Schalter `CalculateNativeWinOcclusion` ist wieder entfernt.
+
+- **Ursache:**
+  - Das Widget-Fenster ist nicht aktivierbar (`focusable:false`), damit es Spielen nicht den Fokus nimmt. Chromium beantwortet `WM_MOUSEACTIVATE` für solche Fenster mit `MA_NOACTIVATEANDEAT` (4) und verwirft damit den Klick.
+  - Windows fragt nur nach, wenn ein Fenster eines anderen Prozesses im Vordergrund ist. Deshalb ging es manchmal (Haze-Dashboard aktiv) und meist nicht (Desktop, Discord, Claude aktiv).
+  - Nojo hat „Fenster beim Darüberfahren aktivieren“ eingeschaltet (`ActiveWindowTracking=1`, nach vorne holen, 500 ms). Auf dem Weg zum Widget über dem Desktop wird so praktisch immer der Desktop aktiv.
+  - Der Hand-Cursor täuschte: Windows zeigt den zuletzt gemeldeten Cursor weiter.
+- **Nachgestellt am installierten 1.17.1:**
+  - A: Desktop aktiv → Ziehen ohne Wirkung, auch kein Doppelklick.
+  - B: Haze-Dashboard aktiv → Ziehen wirkt.
+  - `WM_MOUSEACTIVATE` direkt an das Fenster gesendet → 4.
+- **Behebung:**
+  - Neue Funktion `clickable(hwnd)` im nativen Modul. Sie klinkt sich per `SetWindowSubclass` vor Chromium in das Widget-Fenster ein und beantwortet `WM_MOUSEACTIVATE` mit `MA_NOACTIVATE`. Der Klick wird zugestellt, aktiviert wird nichts.
+  - `main.cjs` ruft das beim Anlegen des Widget-Fensters auf. Fehlt das Modul, bleibt alles wie bisher.
+- **Geprüft:**
+  - Entwicklerkopie mit Nojos Widget-Einstellungen und eigenem Datenordner: `WM_MOUSEACTIVATE` → 3, das installierte 1.17.1 zur gleichen Zeit → 4.
+  - Mit dem Desktop als aktivem Fenster und beiden Dashboards minimiert bewegt sich das Widget der Kopie (709,247 → 745,276).
+  - Smoke-Test des Moduls inklusive ungültiger Fenster, `tsc` sauber, 117 Tests grün.
+- **Offen (nur am echten Desktop):** Mit dem Spiel im Vordergrund das Widget ziehen. Ob das randlose Spiel bei Enter weiter aus dem Vollbild fliegt, ist ein eigenes Thema und noch nicht untersucht.

@@ -16,15 +16,13 @@ const testMode=process.argv.includes('--smoke');
 const webTest=process.argv.includes('--web-test');
 const autoStarted=process.argv.includes('--autostart');
 if(testMode)app.disableHardwareAcceleration();
-// Chromium's occlusion tracking marks the always-on-top widget as hidden while a fullscreen window (game, overlay) covers it
-// and does not always restore it; a hidden view drops all input, so the widget showed the grab cursor but could not be dragged.
-app.commandLine.appendSwitch('disable-features','CalculateNativeWinOcclusion');
 if(process.env.NEBEL_DATA_DIR)app.setPath('userData',path.resolve(process.env.NEBEL_DATA_DIR));
 let model,provider,config,feed={entries:[],error:null,kind:null,future:0,rejected:0,checkedAt:null},dashboard,overlay,tray,server,quitting=false,polling=false,generation=0,timer,visibilityTimer,webPort=17834,shortcutError=null,resizeStart=null;
 const events=new Set(),webKey=crypto.randomBytes(32).toString('hex');
 let configPath;
 let notch,notchClosed=false,widget,controller,optical,taskbar,taskbarInfo={},taskbarProbe=false,taskbarChild;
-let fullscreenProbe;function fullscreenApp(){if(fullscreenProbe===undefined){try{fullscreenProbe=process.platform==='win32'?require(OpticalGlass.addonPath()):null;}catch{fullscreenProbe=null;}}try{return [2,3,4].includes(fullscreenProbe?.busy?.());}catch{return false;}}
+let addon;function native(){if(addon===undefined){try{addon=process.platform==='win32'?require(OpticalGlass.addonPath()):null;}catch{addon=null;}}return addon;}
+function fullscreenApp(){try{return [2,3,4].includes(native()?.busy?.());}catch{return false;}}
 function displays(){return screen.getAllDisplays().map(d=>({...d,autoHideEdges:taskbarInfo[d.id]||[]}));}
 function probeTaskbars(){if(taskbarProbe||process.platform!=='win32')return;taskbarProbe=true;const data=displays().map(d=>({id:d.id,...screen.dipToScreenRect(null,d.bounds)}));taskbarChild=require('child_process').execFile('powershell.exe',['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(fs.readFileSync(path.join(__dirname,'taskbar-info.ps1'),'utf8').replace('param([string]$Monitors)',"$Monitors='"+Buffer.from(JSON.stringify(data)).toString('base64')+"'"),'utf16le').toString('base64')],{windowsHide:true,timeout:10000},(err,out)=>{taskbarProbe=false;if(!err){try{taskbarInfo=JSON.parse(out);}catch{}}if(controller&&!controller.gesture)controller.apply();placeTaskbar();});}
 function placeTaskbar(){if(!taskbar||taskbar.isDestroyed())return;const d=displays().find(d=>d.id===config.taskbarMonitor)||displays().find(d=>d.id===screen.getPrimaryDisplay().id);taskbar.setBounds(widget.taskbarBounds(d,config.unit==='mmol/L'?300:280,40));}
@@ -52,7 +50,7 @@ function openDashboard(settings=false){if(!dashboard||dashboard.isDestroyed()){
  }else{if(settings)dashboard.webContents.send('open-settings');if(dashboard.isMinimized())dashboard.restore();if(dashboard.webContents.isLoading())dashboard.once('did-finish-load',()=>{dashboard.show();dashboard.focus();});else{dashboard.show();dashboard.focus();}}}
 function openOverlay(){config.overlayVisible=true;if(!overlay||overlay.isDestroyed()){
  overlay=new BrowserWindow({width:250,height:140,frame:false,transparent:true,hasShadow:false,roundedCorners:false,thickFrame:false,resizable:false,maximizable:false,minimizable:false,focusable:false,show:false,skipTaskbar:true,alwaysOnTop:true,title:'Haze · Widget',webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,backgroundThrottling:false}});
- secureWindow(overlay);overlay.setAlwaysOnTop(true,'screen-saver');optical=new OpticalGlass(overlay,{screen,config:()=>config,highContrast:()=>nativeTheme.shouldUseHighContrastColors,changed:broadcast});controller=new WidgetController(overlay,{geometry:widget,screen,config:()=>config,save:()=>{persist();broadcast();},onFrame:(b,s)=>optical?.frame(b,s),displays});overlay.loadFile(path.join(__dirname,'../dist/index.html'),{query:{overlay:'1'}});overlay.once('ready-to-show',()=>{controller.draw();overlay.showInactive();broadcast();});overlay.on('closed',()=>{overlay=null;controller=null;optical=null;});
+ secureWindow(overlay);overlay.setAlwaysOnTop(true,'screen-saver');try{native()?.clickable?.(overlay.getNativeWindowHandle());}catch{}optical=new OpticalGlass(overlay,{screen,config:()=>config,highContrast:()=>nativeTheme.shouldUseHighContrastColors,changed:broadcast});controller=new WidgetController(overlay,{geometry:widget,screen,config:()=>config,save:()=>{persist();broadcast();},onFrame:(b,s)=>optical?.frame(b,s),displays});overlay.loadFile(path.join(__dirname,'../dist/index.html'),{query:{overlay:'1'}});overlay.once('ready-to-show',()=>{controller.draw();overlay.showInactive();broadcast();});overlay.on('closed',()=>{overlay=null;controller=null;optical=null;});
  }else{overlay.showInactive();applyOverlay();broadcast();}persist();trayMenu();}
 // Widget ein/aus: Tray-Menü und Doppelklick auf den Wert in der Notch
 function toggleOverlay(){if(overlay?.isVisible()){overlay.hide();config.overlayVisible=false;persist();}else openOverlay();broadcast();trayMenu();}

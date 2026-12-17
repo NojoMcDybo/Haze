@@ -6,6 +6,7 @@
 #include <dxgi1_6.h>
 #include <dcomp.h>
 #include <shellapi.h>
+#include <commctrl.h>
 #include <wrl/client.h>
 #include <algorithm>
 #include <cmath>
@@ -376,6 +377,15 @@ static napi_value JsTick(napi_env env,napi_callback_info){std::lock_guard<std::m
 static napi_value JsStatus(napi_env env,napi_callback_info){std::lock_guard<std::mutex> lock(glassMutex);return singleton?MakeStatus(env,singleton->lastError,singleton->frames,true):MakeStatus(env,S_OK,0,false);}
 static napi_value JsTest(napi_env env,napi_callback_info){std::lock_guard<std::mutex> lock(glassMutex);if(!singleton)return IntResult(env,E_HANDLE);int result;try{result=singleton->Test();}catch(...){result=E_FAIL;}return IntResult(env,(HRESULT)result);}
 static napi_value JsDestroy(napi_env env,napi_callback_info){std::lock_guard<std::mutex> lock(glassMutex);delete singleton;singleton=nullptr;return Undefined(env);}
+// Chromium answers WM_MOUSEACTIVATE for a non-activatable window with MA_NOACTIVATEANDEAT, so a click on the widget is
+// swallowed whenever another process owns the foreground (desktop, Discord, focus-follows-mouse). Deliver it without activating.
+static LRESULT CALLBACK DeliverClick(HWND h,UINT m,WPARAM w,LPARAM l,UINT_PTR id,DWORD_PTR){
+  if(m==WM_MOUSEACTIVATE)return MA_NOACTIVATE;if(m==WM_NCDESTROY)RemoveWindowSubclass(h,DeliverClick,id);return DefSubclassProc(h,m,w,l);}
+static napi_value JsClickable(napi_env env,napi_callback_info info){
+  napi_value args[1]{};size_t count=1;if(!GetArgs(env,info,count,args)||count!=1)return IntResult(env,E_INVALIDARG);
+  void* data=nullptr;size_t length=0;if(napi.get_buffer_info(env,args[0],&data,&length)!=0||!data||length!=sizeof(HWND))return IntResult(env,E_INVALIDARG);
+  HWND hwnd=nullptr;memcpy(&hwnd,data,sizeof(hwnd));if(!IsWindow(hwnd))return IntResult(env,E_HANDLE);
+  return IntResult(env,SetWindowSubclass(hwnd,DeliverClick,1,0)?S_OK:HRESULT_FROM_WIN32(GetLastError()));}
 // Shell notification state: 2 busy (fullscreen app), 3 Direct3D exclusive fullscreen, 4 presentation mode.
 static napi_value JsBusy(napi_env env,napi_callback_info){QUERY_USER_NOTIFICATION_STATE state=QUNS_ACCEPTS_NOTIFICATIONS;if(FAILED(SHQueryUserNotificationState(&state)))state=QUNS_ACCEPTS_NOTIFICATIONS;return IntResult(env,(HRESULT)state);}
 static void __cdecl Cleanup(void*){std::lock_guard<std::mutex> lock(glassMutex);delete singleton;singleton=nullptr;}
@@ -389,7 +399,8 @@ extern "C" __declspec(dllexport) napi_value __cdecl napi_register_module_v1(napi
     {"destroy",nullptr,JsDestroy,nullptr,nullptr,nullptr,napi_default,nullptr},
     {"test",nullptr,JsTest,nullptr,nullptr,nullptr,napi_default,nullptr},
     {"status",nullptr,JsStatus,nullptr,nullptr,nullptr,napi_default,nullptr},
-    {"busy",nullptr,JsBusy,nullptr,nullptr,nullptr,napi_default,nullptr}
+    {"busy",nullptr,JsBusy,nullptr,nullptr,nullptr,napi_default,nullptr},
+    {"clickable",nullptr,JsClickable,nullptr,nullptr,nullptr,napi_default,nullptr}
   };
   napi.define_properties(env,exports,sizeof(properties)/sizeof(properties[0]),properties);napi.add_env_cleanup_hook(env,Cleanup,nullptr);return exports;
 }
