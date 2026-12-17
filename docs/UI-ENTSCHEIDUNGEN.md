@@ -58,6 +58,23 @@ Nojo wollte die Werte deutlicher hervorgehoben, Vergleiche im selben Element und
   - Tage werden nach Uhrzeit zusammengefasst, Schritte als Mittel je Stunde.
 - **Legende** unter jedem Diagramm, damit Farbe nie allein trägt; Prozentwerte direkt in den Balken.
 
+## Aus der iPhone-App übernommen (1.17)
+
+Die iPhone-App (Entwurf `docs/design/iphone-vorschau-3.html`, freigegeben) hat die Darstellung weiterentwickelt. Die PC-App folgt ihr:
+- **Wert wie Nebel:** Die Zahl steht mittig. Rechts daneben steht der Pfeil, in sieben Stufen gedreht (doppelt bei schnell) und mit Feder animiert, dahinter die Änderung zum vorigen Wert. Darunter folgen „MG/DL · Quelle“ und „letzter Messwert vor x Min.“. Die Statuspille entfällt, weil die Farbe der Zahl dasselbe sagt.
+- **Verlauf wie Nebel:**
+  - logarithmische Achse 40–400, damit Tiefs Platz bekommen und die Skala nie springt;
+  - 70 und 180 als Linien, 250 gestrichelt;
+  - Uhrzeiten zur vollen Stunde;
+  - rechts vom letzten Wert Dunst bis „jetzt + 15 Min.“ mit „HAZE“ (bei Prognose „PROGNOSE“).
+- **Drei Seiten:** Jetzt, Auswertung, Körper. Schlaf und Tag hat eine eigene Seite. Am PC bleiben die Reiter oben, weil Maus und Tastatur sie schneller erreichen als Punkte.
+- **„Dazu“:** Was Haze zum Wert weiß (Zielbereich, Puls, letzte Nacht, Widget, Datenquelle), steht als Zeilen oder Kacheln. Der Umschalter mit gleitendem Knopf merkt sich die Wahl. Eine fehlende Quelle erscheint als gestrichelte Einladung. Jede Zeile führt dorthin, wo man weitermacht.
+- **Kopf:** Regler-Symbol, dessen Knöpfe beim Öffnen und Überfahren rutschen, und ein Hell/Dunkel-Schalter. „System“ bleibt unter Einstellungen › Anzeige.
+- **Quellen:**
+  - Leiste „x von 4 verbunden“ und Ring mit Haken je Quelle; beim Verbinden schließt sich der Ring, die Kachel und die Leiste leuchten einmal auf;
+  - eine fehlende Quelle erscheint als Umriss;
+  - Handlungsknöpfe in Tinte.
+
 ## Nächste Schritte (vorgeschlagen)
 
 - **Kennzahlen als eine Karte mit zwei Spalten** statt fünf Kacheln, wie die `statlist` in Nebel. Das ist ruhiger und auf dem Handy kürzer.

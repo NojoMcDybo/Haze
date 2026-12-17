@@ -210,3 +210,44 @@ html:has(.backdrop) .n-scroller[data-scope=page]{opacity:0!important;pointer-eve
 .garmin-steps{margin:12px 0 16px 18px;padding:0;display:grid;gap:6px;font-size:12px;line-height:1.55;color:var(--n-dim)}
 /* Fensterknöpfe liegen über der ziehbaren Kopfzeile: ohne no-drag kommen ihre Klicks nie an. */
 .n-wc{-webkit-app-region:no-drag}.hero .reading{user-select:none;cursor:default}
+/* Wert wie die iPhone-App (docs/design, Vorschau 3): Zahl mittig, rechts Pfeil und Änderung. */
+.hero .reading{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:18px}
+.hero .reading .number{grid-column:2;line-height:.85}
+.hero .reading .side{grid-column:3;justify-self:start;display:flex;align-items:center;gap:14px}
+.arw{width:46px;height:46px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;transition:transform .9s var(--spring),color 1.2s linear}
+.hero .reading .delta{font-family:'Cascadia Code',Consolas,monospace;font-size:22px;font-weight:500;color:var(--muted);margin-left:-4px;font-variant-numeric:tabular-nums}
+.hero .reading-unit{margin-top:18px}
+/* Verlauf wie Nebel: rechts vom letzten Wert liegt Dunst bis zur Zeitachse „jetzt + 15 Min.“. */
+.haze-now{stroke:var(--text);stroke-opacity:.22;stroke-width:1;stroke-dasharray:2 3;vector-effect:non-scaling-stroke}
+.chart text.haze-label{font:500 8.5px 'Cascadia Code',Consolas,monospace;letter-spacing:3px;fill:var(--text);fill-opacity:.5}
+/* „Dazu“ wie in der iPhone-App: Zeilen (Nebel #facts) oder Kacheln (Nebel .stat), Umschalter mit gleitendem Knopf. */
+.facts-block{margin-top:4px}
+.facts-head{display:flex;justify-content:space-between;align-items:center;margin:20px 2px 10px}
+.vt{position:relative;display:flex;background:var(--pill);border-radius:99px;padding:3px}
+.vt button{position:relative;z-index:1;width:36px;height:28px;display:grid;place-items:center;color:var(--muted);border-radius:99px;transition:color .3s}
+.vt button[aria-pressed=true]{color:var(--bg)}
+.vt .knob{position:absolute;top:3px;left:3px;width:36px;height:28px;border-radius:99px;background:var(--text);transition:transform .5s cubic-bezier(.34,1.5,.5,1)}
+.vt.t2 .knob{transform:translateX(36px)}
+.facts{background:var(--card);border:1px solid var(--border);border-radius:20px;overflow:hidden}
+.fact{display:grid;grid-template-columns:22px 1fr auto 14px;align-items:center;gap:13px;width:100%;padding:14px 18px;border-top:1px solid var(--border);text-align:left;color:var(--text);transition:background .2s}
+.fact:first-child{border-top:0}.fact:hover{background:var(--pill);filter:none}.fact>svg{color:var(--muted)}
+.fact .k{font-size:14.5px;font-weight:600;letter-spacing:-.01em}.fact .k small{display:block;font-weight:400;color:var(--muted);font-size:12px;margin-top:2px}
+.fact .v{font-family:'Cascadia Code',Consolas,monospace;font-size:14px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.fact-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
+.fact-tile{display:flex;flex-direction:column;justify-content:space-between;gap:8px;min-height:104px;padding:16px 18px;text-align:left;background:var(--card);border:1px solid var(--border);border-radius:18px;color:var(--text);transition:transform .3s var(--spring)}
+.fact-tile:hover{transform:translateY(-2px);filter:none}.fact-tile .eyebrow{font-size:9.5px}
+.fact-tile b{font-size:26px;font-weight:800;letter-spacing:-.04em;font-variant-numeric:tabular-nums}.fact-tile small{font-size:11.5px;color:var(--muted)}
+.fact.invite,.fact-tile.invite{background:transparent;border-style:dashed}.facts .fact.invite{border-top-style:dashed}
+.swapping{animation:swap .42s var(--spring)}@keyframes swap{from{opacity:0;transform:translateY(8px) scale(.985)}}
+/* Kopf wie Nebel und die iPhone-App: Regler-Symbol (Knöpfe rutschen beim Öffnen) und Hell/Dunkel-Schalter. */
+.topbar{display:flex;gap:2px;align-items:center}
+.cog,.tgl{width:40px;height:40px;border-radius:99px;background:var(--card);box-shadow:inset 0 0 0 1.5px var(--border),0 4px 16px #0002;display:grid;place-items:center;position:relative;color:var(--text);transition:background-color .5s var(--spring),transform .28s var(--spring),margin-right .5s var(--spring),width .5s var(--spring),opacity .3s var(--spring)}
+.cog{margin-right:6px}.cog:active,.tgl:active{transform:scale(.93)}.cog svg{width:19px;height:19px}.cog .n-dot{position:absolute;top:6px;right:6px}
+.cog circle{transition:transform .5s cubic-bezier(.34,1.5,.5,1)}.cog circle.k2{transition-delay:.04s}.cog circle.k3{transition-delay:.08s}
+.cog.on .k1,.cog:hover .k1{transform:translateX(6px)}.cog.on .k2,.cog:hover .k2{transform:translateX(-6px)}.cog.on .k3,.cog:hover .k3{transform:translateX(3.5px)}
+.tgl{width:76px;grid-template-columns:1fr 1fr;padding:0}
+.tgl .knob{position:absolute;top:4px;left:4px;width:32px;height:32px;border-radius:99px;background:var(--text);box-shadow:0 2px 6px #0004;transition:transform .55s cubic-bezier(.34,1.5,.5,1),background-color .5s var(--spring)}
+.tgl[aria-checked=true] .knob{transform:translateX(36px)}
+.tgl svg{position:relative;z-index:1;width:18px;height:18px;margin:0 auto;transition:color .4s}
+.tgl[aria-checked=false] .sun,.tgl[aria-checked=true] .moon{color:var(--bg)}
+.topbar.away .tgl{width:0;opacity:0;transform:scale(.6);pointer-events:none}.topbar.away .cog{margin-right:0}

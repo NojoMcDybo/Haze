@@ -390,3 +390,13 @@ Gemeldet: Minimieren und Maximieren reagieren nicht, das Widget lässt sich manc
 - **Leistung:** Das Dashboard läuft ohne Hintergrund-Drosselung (Garmin-Bluetooth). Minimiert oder im Tray rechnete es darum jede Sekunde neu und zeichnete Endlos-Animationen (Wisch-Pfeile, Schimmer). Der Hauptprozess meldet jetzt die Sichtbarkeit, und die Seite hält beides an. Gemessen mit dem Demo-Datenordner, CPU-Anteil aller Kerne über 20 s: Dashboard-Renderer 1,1–1,3 % sichtbar, minimiert 0,02 %; GPU-Prozess 0,4 % → 0,04 %. Laut CPU-Profil kostete JavaScript kaum etwas (≈ 30 ms in 6 s), der Rest war Zeichnen. `Leistung-messen.ps1` sucht jetzt auch den Prozessnamen `Haze`.
 - Tests: 117 grün, `tsc` sauber, Glasmodul neu gebaut, `smoke.cjs` grün, Glas im Dev-Lauf aktiv.
 - **Offen, nur am echten Desktop prüfbar:** Ziehen mit der Maus, ob der Cursor ruhig bleibt, und Verhalten mit einem echten Vollbild-Spiel (exklusiv und randlos).
+
+## Branch claude/darstellung-iphone – 17. Dezember 2026: Darstellung aus der iPhone-App (1.17.0)
+
+Nojos Wunsch: die Entscheidungen der iPhone-App zu Gestaltung und Anordnung auch am PC, zum Beispiel die Änderung neben dem Pfeil. Einzelheiten stehen in `docs/UI-ENTSCHEIDUNGEN.md` unter 1.17.
+
+- Wert mit gedrehtem Pfeil und Änderung; Verlauf logarithmisch mit 250, Dunst und vollen Stunden; dritte Seite „Körper“; „Dazu“ als Zeilen oder Kacheln; Kopf mit Regler-Symbol und Hell/Dunkel-Schalter; Quellen mit Ring und Leiste.
+- Fehler nebenbei behoben: Der Seitencontainer ließ sich per Fokus waagerecht verschieben (`overflow:hidden` statt `clip`). Nach einem Klick in „Dazu“ stand die Seite halb verrutscht.
+- Geprüft in der Browser-Vorschau (`?preview=1`), hell und dunkel: Jetzt, Auswertung, Körper, Umschalter Zeilen/Kacheln, Hell/Dunkel-Schalter. `tsc` sauber, 117 Tests grün.
+- **Offen:** Ansicht in der installierten App mit echten Daten (Puls, letzte Nacht, Quellen-Animation beim echten Verbinden). Das Widget behält seine bisherige Darstellung.
+
