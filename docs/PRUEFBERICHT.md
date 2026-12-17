@@ -400,3 +400,17 @@ Nojos Wunsch: die Entscheidungen der iPhone-App zu Gestaltung und Anordnung auch
 - Geprüft in der Browser-Vorschau (`?preview=1`), hell und dunkel: Jetzt, Auswertung, Körper, Umschalter Zeilen/Kacheln, Hell/Dunkel-Schalter. `tsc` sauber, 117 Tests grün.
 - **Offen:** Ansicht in der installierten App mit echten Daten (Puls, letzte Nacht, Quellen-Animation beim echten Verbinden). Das Widget behält seine bisherige Darstellung.
 
+
+## Branch claude/widget-verdeckung – 17. Dezember 2026: Widget lässt sich nicht ziehen (1.17.1)
+
+Nojo: Der Cursor zeigt über dem Widget die Hand, aber das Widget lässt sich nicht verschieben. Durchklicken ist dabei aus.
+
+- **Ursache:** Chromiums Verdeckungserkennung unter Windows. Legt sich ein bildschirmfüllendes Fenster über das Widget (Spiel im Vollbild, Bildschirm-Overlay), markiert Chromium die Zeichenfläche des Widgets als verborgen. Das Kindfenster `Chrome_RenderWidgetHostHWND` steht dann auf `visible=False`. Danach wird sie nicht zuverlässig wieder sichtbar. Eine verborgene Ansicht verwirft alle Eingaben: Das Bild bleibt stehen, der Cursor zeigt noch die Hand, aber kein Ziehbefehl kommt im Hauptprozess an.
+- **Nachgestellt:**
+  - im installierten 1.17.0: zweimal Ziehen ohne Wirkung, Kindfenster verborgen, Durchklicken nachweislich aus;
+  - in der Entwicklerkopie mit eigenem Datenordner: vorher sichtbar, nach 3 s bildschirmfüllendem Fenster verborgen.
+- **Behebung:** `app.commandLine.appendSwitch('disable-features','CalculateNativeWinOcclusion')`. Derselbe Test lässt die Zeichenfläche danach sichtbar.
+- **Nebenbei:** Die Zeile „Widget“ unter „Dazu“ zeigt jetzt „sichtbar“ oder „ausgeblendet“ und darunter, ob das Widget frei verschiebbar, gesperrt oder durchklickbar ist (mit Tastenkürzel). Vorher stand dort nur „an“ oder „aus“, und das ließ sich als Durchklicken lesen.
+- **Folge:** Ein ganz verdecktes Dashboard zeichnet weiter. Ein minimiertes oder verstecktes pausiert wie bisher (`data-hidden`).
+- `tsc` sauber, 117 Tests grün.
+- **Offen (nur am echten Desktop):** Nach einem Vollbild-Spiel das Widget ziehen.
