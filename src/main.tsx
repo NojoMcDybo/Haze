@@ -33,7 +33,7 @@ const api={
    if(type==='test')return payload.source==='demo'?{ok:true,entries:demo()}:{ok:false,error:'Die reine Designvorschau verbindet keine Gesundheitsdaten. Bitte die installierte Haze-App verwenden.'};
    if(type==='connect'&&payload.source==='nightscout')return {error:'Nightscout bitte in der installierten App verbinden.'};
    if(type==='settings'){
-    if('autoStart' in payload||'shortcut' in payload||'clickThrough' in payload||'locked' in payload)return {error:'Diese Windows-Funktion ist in der installierten App verfügbar.'};
+    if('autoStart' in payload||'shortcut' in payload||'clickThrough' in payload||'locked' in payload||'overFullscreen' in payload)return {error:'Diese Windows-Funktion ist in der installierten App verfügbar.'};
     Object.assign(previewState.config,payload);localStorage.setItem('nebel-demo-display',JSON.stringify(previewState.config));
    }
    if(type==='profile')Object.assign(previewState.config,previewState.config.profiles[payload.name],{profile:payload.name});
@@ -175,6 +175,7 @@ function SettingsPanel({state,act,close,garmin,initial='connection'}:any){const 
  <Group title="Bedienung" hint={[c.locked&&'gesperrt',c.clickThrough&&'durchklickbar'].filter(Boolean).join(' · ')||'frei beweglich'}>
   <Toggle label="Position sperren" value={c.locked} onChange={(locked:boolean)=>act('settings',{locked})}/>
   <Toggle label="Durchklicken" help="Zurück per Tastenkürzel oder Infobereich" value={c.clickThrough} onChange={(clickThrough:boolean)=>act('settings',{clickThrough})}/>
+  <Toggle label="Über Vollbild-Spielen anzeigen" help="Holt das Widget auch über Spiele im Vollbild nach oben. Wirft ein Spiel das aus dem Vollbild, hier ausschalten." value={!!c.overFullscreen} onChange={(overFullscreen:boolean)=>act('settings',{overFullscreen})}/>
   <label className="field">Tastenkombination für Durchklicken<div className="input-action"><input value={hotkey} onChange={e=>setHotkey(e.target.value)}/><button className="button secondary" onClick={()=>act('settings',{shortcut:hotkey})}>Setzen</button></div></label>
   <button className="button secondary full" onClick={()=>act('reset')}><Icon name="restart" size={17}/>Position und Größe zurücksetzen</button>
  </Group>
@@ -183,7 +184,7 @@ function SettingsPanel({state,act,close,garmin,initial='connection'}:any){const 
   <Toggle label="Anzeige an der Taskleiste" tip="Schmale Anzeige direkt außerhalb der Taskleiste" value={c.taskbarVisible} onChange={(taskbarVisible:boolean)=>act('settings',{taskbarVisible})}/>
   {c.taskbarVisible&&<label className="field">Monitor<select value={c.taskbarMonitor??''} onChange={e=>act('settings',{taskbarMonitor:e.target.value?+e.target.value:null})}><option value="">Hauptmonitor</option>{(state.displays||[]).map((d:any)=><option key={d.id} value={d.id}>{d.label}</option>)}</select></label>}
  </Group>
- <div className="profile-card"><div><h3>Profil {c.profile}</h3></div><button className="button primary" title="Speichert Darstellung, Oberfläche, Rand-Verhalten, Größe, Sperre und Durchklicken" onClick={()=>act('save-profile')}>Im Profil speichern<Icon name="check" size={17}/></button></div>
+ <div className="profile-card"><div><h3>Profil {c.profile}</h3></div><button className="button primary" title="Speichert Darstellung, Oberfläche, Rand-Verhalten, Größe, Sperre, Durchklicken und Vollbild-Verhalten" onClick={()=>act('save-profile')}>Im Profil speichern<Icon name="check" size={17}/></button></div>
  </>}
  {tab==='app'&&<><div className="version-card"><span className="brand">Haze</span><span className="eyebrow">VERSION {state.version}</span></div><Toggle label="Mit Windows starten" value={c.autoStart} onChange={(autoStart:boolean)=>act('settings',{autoStart})}/><Toggle label="Beim Start nur Widget anzeigen" value={c.overlayOnly} onChange={(overlayOnly:boolean)=>act('settings',{overlayOnly})}/><p className="fine">Schließen blendet das Dashboard nur aus – beenden über den Infobereich.</p><button className="button secondary full" onClick={()=>act('web')}><Icon name="external" size={17}/>Lokale Webansicht öffnen</button><div className="divider"/><h3>Updates</h3><p className="muted" role="status">{state.update.message}</p>{state.update.status==='available'?<button className="button primary full" onClick={()=>act('install-update')}><Icon name="download" size={17}/>Haze {state.update.version} installieren</button>:<button className="button secondary full" disabled={!state.update.configured||['checking','downloading','installing'].includes(state.update.status)} onClick={()=>act('updates')}><Icon name="refresh" size={17}/>Nach Updates suchen</button>}<p className="fine">Sucht beim Start und alle 6 Stunden – installiert nur auf deinen Klick; Einstellungen bleiben.</p><p className="fine">Haze ist kein Medizinprodukt. Werte und Hinweise können verzögert, unvollständig oder falsch sein. Therapieentscheidungen nur mit deinem zugelassenen CGM-System oder einer Blutzuckermessung treffen.</p></>}
  </div></section></div>;
