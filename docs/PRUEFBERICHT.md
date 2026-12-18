@@ -450,3 +450,17 @@ Nojo: Beim Update soll auch das Icon auf dem Desktop aktualisiert werden.
   - Mit dem Desktop als aktivem Fenster und beiden Dashboards minimiert bewegt sich das Widget der Kopie (709,247 → 745,276).
   - Smoke-Test des Moduls inklusive ungültiger Fenster, `tsc` sauber, 117 Tests grün.
 - **Offen (nur am echten Desktop):** Mit dem Spiel im Vordergrund das Widget ziehen. Ob das randlose Spiel bei Enter weiter aus dem Vollbild fliegt, ist ein eigenes Thema und noch nicht untersucht.
+
+## Branch claude/buehne-kein-vollbild – 18. Dezember 2026: Haze hielt sich selbst für ein Vollbild-Spiel (1.17.3)
+
+Nojo: Kein Liquid Glass mehr, auch wenn es eingestellt ist. In Rocket League verschwindet das Widget im Vollbild.
+
+- **Ursache Glas:**
+  - Bei automatisch ausgeblendeter Taskleiste ist der Arbeitsbereich so groß wie der Monitor (1920×1080). Erkennt Haze das Auto-Hide nicht, füllt die Widget-Bühne den ganzen Monitor.
+  - Ein „immer oben“-Fenster in Monitorgröße wertet Windows als Vollbild-Programm (`SHQueryUserNotificationState` = 2). Haze pausierte deshalb sein eigenes Glas („Vollbild-Anwendung: Glas pausiert“) und holte das Widget nie mehr nach oben. Andere Programme schalten bei diesem Zustand ebenfalls in den Spielmodus, zum Beispiel unterdrückte Benachrichtigungen.
+  - Nachgestellt am installierten 1.17.2: mit Widget Zustand 2, Widget ausgeblendet Zustand 5, wieder eingeblendet 2.
+- **Behebung:** `widget-controller.cjs`. Würde die Bühne den ganzen Monitor bedecken, bleibt unten 1 px frei. Neuer Test „Bühne bedeckt nie den ganzen Monitor“.
+- **Geprüft:**
+  - Entwicklerkopie mit diesem Stand, installiertes Widget ausgeblendet: Zustand 5.
+  - 118 Tests grün, `tsc` sauber.
+- **Rocket League:** Das Widget über einem Vollbild-Spiel zu halten verlangt, es regelmäßig nach oben zu holen. Genau das warf Spiele aus dem Vollbild und ist deshalb seit 1.16.2 im Vollbild ausgesetzt. Durch den Selbst-Fehler war es zuletzt dauerhaft aus. Wie Rocket League sich mit 1.17.3 verhält, ist offen und nur am echten Desktop prüfbar.
