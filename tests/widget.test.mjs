@@ -62,3 +62,8 @@ test('Durchklicken ohne Mausweiterleitung; Kontur-Fehler hebt sich beim nächste
  f.win.setShape=r=>{f.win.shape=r};f.w.draw();assert.equal(f.w.shapeError,null);assert.deepEqual(calls.at(-1),[false]);});
 test('Bühne bedeckt nie den ganzen Monitor (sonst hält Windows Haze für ein Vollbild-Programm)',()=>{const full={...display,workArea:{...display.bounds}};const c=g.migrate({},defaults());c.bounds={x:800,y:400,width:260,height:150};const win={webContents:{on(){},send(){}},on(){},isDestroyed(){return false},getBounds(){return c.bounds},setBounds(b){win.bounds=b},setShape(){},setResizable(){},setMovable(){},setIgnoreMouseEvents(){}};
  const w=new Controller(win,{geometry:g,screen:{getCursorScreenPoint:()=>({x:0,y:0}),getDisplayMatching:()=>full},config:()=>c,save(){},displays:()=>[full],clock:()=>1000});w.draw();assert.deepEqual(win.bounds,{x:0,y:0,width:1920,height:1079});w.cancel();});
+test('Über Vollbild-Spielen: Gaming an, Arbeit aus; alte Einstellungen folgen dem aktiven Profil',()=>{const b=defaults();
+ assert.equal(g.migrate({profile:'Gaming'},b).overFullscreen,true);assert.equal(g.migrate({profile:'Arbeit'},b).overFullscreen,false);assert.equal(g.migrate({},b).overFullscreen,false);
+ assert.equal(g.migrate({profile:'Gaming',overFullscreen:false},b).overFullscreen,false,'explicit choice wins');
+ const c=g.migrate({profile:'Gaming',profiles:{Gaming:{locked:true}}},b);assert.equal(c.profiles.Gaming.overFullscreen,true);assert.equal(c.profiles.Arbeit.overFullscreen,false);assert.ok(g.profileKeys.includes('overFullscreen'));
+ const again=g.migrate(JSON.parse(JSON.stringify(c)),b);assert.equal(again.overFullscreen,true,'idempotent');});

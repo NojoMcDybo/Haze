@@ -464,3 +464,21 @@ Nojo: Kein Liquid Glass mehr, auch wenn es eingestellt ist. In Rocket League ver
   - Entwicklerkopie mit diesem Stand, installiertes Widget ausgeblendet: Zustand 5.
   - 118 Tests grün, `tsc` sauber.
 - **Rocket League:** Das Widget über einem Vollbild-Spiel zu halten verlangt, es regelmäßig nach oben zu holen. Genau das warf Spiele aus dem Vollbild und ist deshalb seit 1.16.2 im Vollbild ausgesetzt. Durch den Selbst-Fehler war es zuletzt dauerhaft aus. Wie Rocket League sich mit 1.17.3 verhält, ist offen und nur am echten Desktop prüfbar.
+
+## Branch claude/ueber-vollbild – 18. Dezember 2026: Einstellung „Über Vollbild-Spielen anzeigen“ (1.18.0)
+
+Nojo: In Rocket League verschwindet das Widget im Vollbild.
+
+- **Neue Einstellung `overFullscreen`** (Widget › Bedienung) und neuer Profilschlüssel.
+  - Ist sie an, holt Haze das Widget auch dann jede Sekunde nach oben, wenn Windows ein Vollbild-Programm meldet.
+  - Ist sie aus, bleibt es beim ruhigen Verhalten seit 1.16.2, denn das Hochholen kann manche Spiele aus dem Vollbild werfen.
+  - Das Glas bleibt im Vollbild in beiden Fällen pausiert.
+- **Standard:**
+  - Profil Gaming an, Arbeit aus.
+  - Bestehende Einstellungen ohne den Schlüssel folgen dem aktiven Profil. Wer im Profil Gaming ist, hat die Einstellung nach dem Update also an.
+  - Eine ausdrückliche Wahl hat Vorrang.
+  - In der Webansicht ist der Schalter gesperrt, wie die anderen Windows-Funktionen.
+- **Geprüft:**
+  - Neuer Migrationstest (Gaming an, Arbeit aus, ausdrückliche Wahl, Profilschlüssel, Idempotenz), 119 Tests grün, `tsc` sauber.
+  - Schalter in der Browser-Vorschau unter Bedienung sichtbar.
+- **Offen (nur am echten Desktop):** Rocket League im Vollbild. Bleibt das Widget sichtbar, und bleibt das Spiel im Vollbild?
