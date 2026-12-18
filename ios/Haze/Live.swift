@@ -1,4 +1,5 @@
 import ActivityKit
+import UserNotifications
 import Foundation
 import Observation
 import UIKit
@@ -204,23 +205,49 @@ final class Live {
     }
 
     // Eine Aktivität: im Vordergrund starten, sonst nur den Inhalt wechseln. Veraltet nach 15 min ohne neuen Wert.
+    // iOS beendet sie nach 8 h; beendet bleibt sie noch bis zu 4 h sichtbar, nimmt aber nichts mehr an. Darum: im Vordergrund
+    // ab 6 h neu starten (hält dann die Nacht), und ist sie im Hintergrund abgelaufen, einmal eine Mitteilung zum Neustarten.
     private func push(_ state: HazeLive.ContentState?) async {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-        let running = Activity<HazeLive>.activities
+        let all = Activity<HazeLive>.activities, foreground = UIApplication.shared.applicationState == .active
+        var running = all.filter { $0.activityState == .active || $0.activityState == .stale }
         for extra in running.dropFirst() { await extra.end(nil, dismissalPolicy: .immediate) }
+        running = Array(running.prefix(1))
         guard let state else {
-            for a in running { await a.end(nil, dismissalPolicy: .immediate) }
+            for a in all { await a.end(nil, dismissalPolicy: .immediate) }
             lastState = nil
+            UserDefaults.standard.removeObject(forKey: Self.startedKey)
             return
+        }
+        let started = UserDefaults.standard.object(forKey: Self.startedKey) as? Date
+        if foreground, let a = running.first, let started, Date.now.timeIntervalSince(started) > 6 * 3600 {
+            await a.end(nil, dismissalPolicy: .immediate)
+            running = []
         }
         guard state != lastState || running.isEmpty else { return }
         let content = ActivityContent(state: state, staleDate: state.time.addingTimeInterval(15 * 60))
         if let a = running.first {
             await a.update(content)
-        } else if UIApplication.shared.applicationState == .active {
-            _ = try? Activity.request(attributes: HazeLive(), content: content)
-        } else { return }
+        } else if foreground {
+            for a in all where a.activityState == .ended || a.activityState == .dismissed { await a.end(nil, dismissalPolicy: .immediate) }
+            guard (try? Activity.request(attributes: HazeLive(), content: content)) != nil else { return }
+            UserDefaults.standard.set(Date.now, forKey: Self.startedKey)
+            UserDefaults.standard.set(false, forKey: Self.notedKey)
+        } else {
+            if started != nil, !UserDefaults.standard.bool(forKey: Self.notedKey) { await noteEnded() }
+            return
+        }
         lastState = state
         pushedAt = .now
+    }
+
+    private static let startedKey = "liveStarted", notedKey = "liveEndedNoted"
+
+    private func noteEnded() async {
+        UserDefaults.standard.set(true, forKey: Self.notedKey)
+        let c = UNMutableNotificationContent()
+        c.title = "Live-Aktivität abgelaufen"
+        c.body = "iOS beendet sie nach 8 Stunden. Antippen, dann startet Haze sie neu."
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "live-ended", content: c, trigger: nil))
     }
 }

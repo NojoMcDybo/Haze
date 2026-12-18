@@ -33,6 +33,7 @@ Entworfen in `docs/design/widget-vorschau.html`. Gezeigt werden nur Daten und Au
 
 - **Eine Live-Aktivität** (`LiveAttributes.swift`, `Live.swift`, Ansicht `LiveCard.swift`, im Widget `HazeWidget/LiveActivity.swift`):
   - `mode` wechselt zwischen Training, Ketone, Basal, Nacht und Glukose. Neu starten geht nur bei offener App, danach wechselt nur der Inhalt.
+  - iOS beendet eine Live-Aktivität nach 8 h. Haze startet sie bei offener App ab 6 h neu (hält dann die Nacht) und schickt einmal eine Mitteilung, wenn sie im Hintergrund abgelaufen ist; Antippen öffnet Haze und startet sie neu. Ohne Push-Server geht ein Neustart im Hintergrund nicht. Der Wert bleibt auf dem gesperrten iPhone sichtbar (Nojos Wunsch).
   - Es läuft die oberste eingeschaltete Ansicht, deren Bedingung zutrifft. Ketone greift ab 250 mg/dl oder bei „Krank“.
   - Sperrbild in klein, mittel und groß. „Groß“ zeigt 3 h linear über die volle Breite.
   - In der Dynamic Island ist links und rechts wählbar.
