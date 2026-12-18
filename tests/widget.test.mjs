@@ -60,3 +60,5 @@ test('Durchklicken ohne Mausweiterleitung; Kontur-Fehler hebt sich beim nächste
  f.c.clickThrough=true;f.w.apply();assert.deepEqual(calls.at(-1),[true]);
  f.c.clickThrough=false;f.win.setShape=()=>{throw Error('x')};f.w.apply();assert.ok(f.w.shapeError);assert.deepEqual(calls.at(-1),[true]);
  f.win.setShape=r=>{f.win.shape=r};f.w.draw();assert.equal(f.w.shapeError,null);assert.deepEqual(calls.at(-1),[false]);});
+test('Bühne bedeckt nie den ganzen Monitor (sonst hält Windows Haze für ein Vollbild-Programm)',()=>{const full={...display,workArea:{...display.bounds}};const c=g.migrate({},defaults());c.bounds={x:800,y:400,width:260,height:150};const win={webContents:{on(){},send(){}},on(){},isDestroyed(){return false},getBounds(){return c.bounds},setBounds(b){win.bounds=b},setShape(){},setResizable(){},setMovable(){},setIgnoreMouseEvents(){}};
+ const w=new Controller(win,{geometry:g,screen:{getCursorScreenPoint:()=>({x:0,y:0}),getDisplayMatching:()=>full},config:()=>c,save(){},displays:()=>[full],clock:()=>1000});w.draw();assert.deepEqual(win.bounds,{x:0,y:0,width:1920,height:1079});w.cancel();});

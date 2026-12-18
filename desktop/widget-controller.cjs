@@ -55,6 +55,9 @@ module.exports=class WidgetController {
   // later. With a stationary window the two cannot drift apart (no clipped neck, no jumping text).
   const moving=this.dragging||!!this.timer;
   this.stage={x:Math.round(a.x),y:Math.round(a.y),width:Math.round(a.width),height:Math.round(a.height)};
+  // A topmost window covering the whole monitor counts as a fullscreen app for Windows (QUNS_BUSY): Haze would pause its own
+  // glass and stop raising, and other apps switch to game mode. Keep one pixel free (auto-hidden taskbar not detected).
+  {const m=(this.d||this.display()).bounds;if(m&&this.stage.x<=m.x&&this.stage.y<=m.y&&this.stage.x+this.stage.width>=m.x+m.width&&this.stage.y+this.stage.height>=m.y+m.height)this.stage.height=m.height-1;}
   const bounds=this.stage,local=this.g.place(shape,bounds.x,bounds.y,bounds.width,bounds.height),key=[bounds.x,bounds.y,bounds.width,bounds.height].join();
   if(key!==this.boundsKey){this.win.setBounds(bounds,false);this.boundsKey=key;}
   // OS region: full stage while dragging, a generous box while settling, the exact contour at rest
