@@ -15,6 +15,19 @@ struct LoadResult: Decodable {
         let hrv: HRV?, bodyBattery: Sample?, stress: Sample?, readiness: Mark?, sleepScore: Mark?
         // [Nacht, ms] und [Zeit ms, Wert]; fehlen ohne Garmin.
         let hrvNights: [HRVNight]?, batteryToday: [[Double]]?, stressToday: [[Double]]?
+        // Ruhepuls des letzten Tages mit dem Median der 28 Tage davor; letzte Nacht mit Phasen [start, ende, Phase] und Glukose.
+        struct RHR: Decodable { let value: Double, base: Double? }
+        struct Night: Decodable {
+            struct Stage: Decodable {
+                let start: Double, end: Double, stage: String
+                init(from d: Decoder) throws {
+                    var c = try d.unkeyedContainer()
+                    start = try c.decode(Double.self); end = try c.decode(Double.self); stage = try c.decode(String.self)
+                }
+            }
+            let start: Double, end: Double, stages: [Stage], glucose: [[Double]]
+        }
+        let rhr: RHR?, lastNight: Night?
         struct HRVNight: Decodable {
             let night: String, value: Double
             init(from d: Decoder) throws {
@@ -34,6 +47,12 @@ struct LoadResult: Decodable {
     }
     let current: Current?
     let pump: Pump?
+    // Abgleich G7 per Bluetooth mit Share (shared/sync/dexcom-g7.mjs); fehlt ohne G7-Werte nicht, ist dann matched 0.
+    struct G7Check: Decodable {
+        struct Mismatch: Decodable { let time: Double, g7: Double, share: Double }
+        let matched: Int, mismatch: Mismatch?
+    }
+    let g7: G7Check?
     // Basal der letzten 6 h: [Zeit ms, Rate, Profil oder null].
     let basal: [[Double?]]?
     let body: Body?
@@ -141,6 +160,12 @@ struct ControlIQ: Decodable {
 }
 
 // Basalbedarf je Tagesart (shared/analysis/basal.mjs): abgegebenes Basal gegen das Profil in Prozent.
+// Morgenmeldung (shared/analysis/morning.mjs): je Größe Wert, Pfeil, Abweichung, deutlich, letzte 7 Morgen 0..1.
+struct Morning: Decodable {
+    struct Row: Codable { let key: String, text: String, unit: String, dir: String, devText: String, off: Bool, week: [Double] }
+    let night: String, rows: [Row], body: String
+}
+
 struct BasalNeed: Decodable {
     struct Day: Decodable { let date: String, ratio: Double?, type: String }
     struct Window: Decodable { let from: Int, to: Int }

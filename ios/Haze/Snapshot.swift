@@ -7,6 +7,15 @@ struct Snapshot: Codable {
     var recent: [Point]
     var forecast: [Point]?
     var effort: String?
+    // Für Sperrbild-Felder, Erholung, Schlaf + Glukose und StandBy (alle optional, ältere Momentaufnahmen bleiben lesbar).
+    struct Stage: Codable { var start: Date, end: Date, stage: String }
+    struct Night: Codable { var start: Date, end: Date, stages: [Stage], glucose: [Point] }
+    var iob: Double?
+    var basalNeed: Double?
+    var hrv: Double?, hrvBase: Double?
+    var rhr: Double?, rhrBase: Double?
+    var night: Night?
+    var day: [Point]?
 
     static let group = "group.de.nojo.haze"
     static func load() -> Snapshot? {

@@ -97,7 +97,7 @@ struct NowPage: View {
         return d == 0 ? "0" : (d > 0 ? "+" : "−") + abs(d).whole
     }
 
-    private func source(_ s: String) -> String { s == "simulation" ? "Simulation" : s == "share" ? "Dexcom Share" : "Apple Health" }
+    private func source(_ s: String) -> String { s == "simulation" ? "Simulation" : s == "share" ? "Dexcom Share" : s == "g7" ? "G7 direkt" : "Apple Health" }
 
     private func behind(_ t: Date, _ now: Date) -> String {
         let m = max(0, Int(now.timeIntervalSince(t) / 60))

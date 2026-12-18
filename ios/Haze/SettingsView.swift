@@ -16,6 +16,8 @@ struct SettingsPanel: View {
     @Environment(Model.self) private var model
     @Environment(UI.self) private var ui
     @AppStorage("forecast") private var forecastOn = false
+    @AppStorage(Model.morningKey) private var morningOn = false
+    @AppStorage(DexcomBLE.wantedKey) private var g7On = false
     @State private var open: String?
     // Gerade verbunden: kurz noch als „aus“ zeigen, dann sieht man Ring, Haken und Leiste angehen.
     @State private var pending: String?
@@ -23,7 +25,13 @@ struct SettingsPanel: View {
 
     var body: some View {
         Group {
-            if let id = open {
+            if open == "speak" {
+                SpeakSettings(back: { withAnimation(Theme.spring) { open = nil } })
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            } else if open == "live" {
+                LiveSettings(back: { withAnimation(Theme.spring) { open = nil } })
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            } else if let id = open {
                 SourceDetail(id: id, back: { withAnimation(Theme.spring) { open = nil } }, connected: { finished(id) })
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             } else {
@@ -57,18 +65,70 @@ struct SettingsPanel: View {
                     SourceRow(source: s, on: shown[i], open: { withAnimation(Theme.spring) { open = s.id } }, connect: { connect(s) })
                         .padding(.top, 8)
                 }
+                option("G7 direkt per Bluetooth") {
+                    Toggle("G7 direkt per Bluetooth", isOn: Binding(get: { g7On }, set: { on in
+                        g7On = on
+                        if on { model.g7.start(); ui.say("G7 direkt an") } else { model.g7.stop(); ui.say("G7 direkt aus") }
+                    })).labelsHidden()
+                }
+                Text(g7Text).font(.caption).foregroundStyle(model.g7Check?.mismatch != nil ? Theme.high : Theme.ink3).padding(.top, 6).padding(.horizontal, 2)
                 label("Anzeige")
                 option("Prognose") {
                     Toggle("Prognose", isOn: Binding(get: { forecastOn }, set: { on in
                         if on { ui.open(.consent) } else { forecastOn = false; ui.say("Prognose aus") }
                     })).labelsHidden()
                 }
+                Button { withAnimation(Theme.spring) { open = "live" } } label: {
+                    HStack(spacing: 10) {
+                        FolioIcon(icon: .bolt, size: 18, color: Theme.ink)
+                        Text("Live-Aktivitäten").font(.system(size: 15))
+                        Spacer()
+                        Text(model.live.active?.title ?? "aus").font(Theme.mono(11)).foregroundStyle(Theme.ink2)
+                        FolioIcon(icon: .chev, size: 14, color: Theme.ink3)
+                    }
+                    .padding(.horizontal, 15).padding(.vertical, 12)
+                    .background(Theme.card, in: .rect(cornerRadius: 15))
+                    .contentShape(.rect)
+                }
+                .buttonStyle(Press(feel: .row))
+                .foregroundStyle(Theme.ink)
+                .padding(.top, 8)
+                Button { withAnimation(Theme.spring) { open = "speak" } } label: {
+                    HStack(spacing: 10) {
+                        FolioIcon(icon: .head, size: 18, color: Theme.ink)
+                        Text("Siri und AirPods").font(.system(size: 15))
+                        Spacer()
+                        Text(UserDefaults.standard.bool(forKey: "speakOn") ? "Vorlesen an" : "Vorlesen aus").font(Theme.mono(11)).foregroundStyle(Theme.ink2)
+                        FolioIcon(icon: .chev, size: 14, color: Theme.ink3)
+                    }
+                    .padding(.horizontal, 15).padding(.vertical, 12)
+                    .background(Theme.card, in: .rect(cornerRadius: 15))
+                    .contentShape(.rect)
+                }
+                .buttonStyle(Press(feel: .row))
+                .foregroundStyle(Theme.ink)
+                .padding(.top, 8)
+                option("Morgenmeldung") {
+                    Toggle("Morgenmeldung", isOn: Binding(get: { morningOn }, set: { on in
+                        if !on { morningOn = false; return }
+                        Task { morningOn = await Model.allowNotes(); ui.say(morningOn ? "Morgenmeldung an" : "Mitteilungen in den iOS-Einstellungen erlauben") }
+                    })).labelsHidden()
+                }
+                Text("Nach dem Aufstehen einmal HRV, Ruhepuls, Schlaf und Insulin von gestern, je mit der Abweichung von deinen 14 Tagen davor. Kommt, sobald Health die Nacht liefert und Haze läuft.")
+                    .font(.caption).foregroundStyle(Theme.ink3).padding(.top, 6).padding(.horizontal, 2)
                 label("Entwicklermodus")
                 option("Simulierte Daten") {
                     Toggle("Simulierte Daten", isOn: Binding(get: { model.simulate }, set: { on in
                         Task { await model.setSimulation(on); ui.say(on ? "Simulierte Daten an" : "Echte Daten", .sim) }
                     })).labelsHidden()
                 }
+                Button {
+                    Task { if await Model.allowNotes() { await model.notifyMorning(test: true) } else { ui.say("Mitteilungen sind aus") } }
+                } label: {
+                    option("Morgenmeldung jetzt zeigen") { FolioIcon(icon: .chev, size: 14, color: Theme.ink3) }
+                }
+                .buttonStyle(Press(feel: .row))
+                .foregroundStyle(Theme.ink)
                 Text("Zeigt 98 erfundene Tage mit Glukose, Pumpe, Schlaf, Trainings, Garmin-Werten und einer simulierten Uhr (Puls um 140), ganz ohne Konten. Gespeicherte Zugangsdaten bleiben unberührt.")
                     .font(.caption).foregroundStyle(Theme.ink3).padding(.top, 6).padding(.horizontal, 2)
                 Text("Haze \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "")) · Beobachtungen in deinen eigenen Daten, kein Medizinprodukt und keine Therapieempfehlung.")
@@ -76,6 +136,25 @@ struct SettingsPanel: View {
             }
             .padding(.horizontal, 20)
         }
+    }
+
+    // Stand des Mitlesens und des Abgleichs mit Share; Messwerte decodiert Haze selbst, darum steht die Abweichung hier offen.
+    private var g7Text: String {
+        let base = "Liest den Wert direkt vom Sensor, sobald er sendet, auch ohne Netz. Die Dexcom-App muss installiert und gekoppelt bleiben; ihre Alarme kommen weiter von ihr. Mit Netz gleicht Haze jeden Wert mit Share ab."
+        guard g7On else { return base }
+        if let m = model.g7Check?.mismatch {
+            let t = Date(timeIntervalSince1970: m.time / 1000).formatted(date: .omitted, time: .shortened)
+            return "Abweichung um \(t): Sensor \(Int(m.g7)), Share \(Int(m.share)) mg/dL. Haze zeigt 2 h lang nur Share-Werte."
+        }
+        let state: String = switch model.g7.state {
+        case .off: "aus"
+        case .searching: "sucht den Sensor"
+        case .listening(let name): "liest mit (\(name))"
+        case .unavailable(let why): why
+        }
+        let last = model.g7.lastReading.map { " · letzter Wert \($0.formatted(date: .omitted, time: .shortened))" } ?? ""
+        let check = (model.g7Check?.matched ?? 0) > 0 ? " · \(model.g7Check!.matched) mit Share bestätigt" : ""
+        return state + last + check
     }
 
     private func label(_ s: String) -> some View {

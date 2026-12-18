@@ -3,12 +3,14 @@
 name: Haze
 options:
   bundleIdPrefix: de.nojo
+  # Deutsch als Grundsprache: Siri-Sätze (SiriValue.swift) und Systemtexte
+  developmentLanguage: de
   deploymentTarget:
     iOS: "26.0"
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.3.0"
+    MARKETING_VERSION: "0.4.0"
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1"
 targets:
@@ -22,6 +24,7 @@ targets:
         buildPhase: resources
     dependencies:
       - target: HazeWidget
+      - target: HazeNotify
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: de.nojo.haze
@@ -39,10 +42,19 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         # nur HTTPS des Systems: keine Exportkontroll-Frage bei jedem TestFlight-Build
         ITSAppUsesNonExemptEncryption: false
-        NSBluetoothAlwaysUsageDescription: Haze liest den Puls, den deine Uhr per Bluetooth überträgt, für die Belastungs-Vorschau.
+        NSBluetoothAlwaysUsageDescription: Haze liest den Puls, den deine Uhr per Bluetooth überträgt, für die Belastungs-Vorschau, und auf Wunsch den Glukosewert direkt vom Dexcom G7.
         NSHealthShareUsageDescription: Haze liest Glukose, Puls, Ruhepuls, Schritte, Schlaf und Trainings für Verlauf und Auswertung. Die Daten bleiben auf diesem iPhone.
         # Pflicht wegen der HealthKit-Berechtigung, auch wenn nie geschrieben wird (sonst lehnt der Upload ab)
         NSHealthUpdateUsageDescription: Haze schreibt nichts in Health.
+        # Puls der Uhr weckt die App im Hintergrund (HeartRate.swift), dann liest sie Dexcom Share (höchstens alle 5 min).
+        # audio: Ansagen über Kopfhörer und CarPlay, auch gesperrt (Speaker.swift)
+        UIBackgroundModes: [bluetooth-central, audio]
+        # eine Live-Aktivität, deren Ansicht Haze wechselt (Live.swift); häufige Updates fürs Training
+        NSSupportsLiveActivities: true
+        NSSupportsLiveActivitiesFrequentUpdates: true
+        CFBundleURLTypes:
+          - CFBundleURLName: de.nojo.haze
+            CFBundleURLSchemes: [haze]
         UILaunchScreen: {}
         # nur Hochformat; ohne das warnt Xcode wegen fehlender Ausrichtungen
         UIRequiresFullScreen: true
@@ -56,6 +68,11 @@ targets:
       - path: HazeWidget
       - path: Haze/Share.swift
       - path: Haze/Snapshot.swift
+      - path: Haze/LiveAttributes.swift
+      - path: Haze/Folio.swift
+      - path: Haze/FolioIcons.swift
+      - path: Haze/LiveCard.swift
+      - path: Haze/OpenIntent.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: de.nojo.haze.widget
@@ -71,3 +88,31 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
+  # Aufgezogene Morgenmeldung (MorningNote.swift setzt die Kategorie „morning“); App-ID im Portal angelegt (16.12.).
+  HazeNotify:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: HazeNotify
+      - path: Haze/Folio.swift
+      - path: Haze/FolioIcons.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.nojo.haze.notify
+    entitlements:
+      path: HazeNotify/HazeNotify.entitlements
+      properties:
+        com.apple.security.application-groups: [group.de.nojo.haze]
+    info:
+      path: HazeNotify/Info.plist
+      properties:
+        CFBundleDisplayName: Haze
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.content-extension
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationViewController
+          NSExtensionAttributes:
+            UNNotificationExtensionCategory: morning
+            UNNotificationExtensionInitialContentSizeRatio: 0.75
+            UNNotificationExtensionDefaultContentHidden: true

@@ -1,7 +1,16 @@
 import SwiftUI
+import UserNotifications
+
+// Mitteilungen auch zeigen, während Haze offen ist (Morgenmeldung testen).
+final class NoteDelegate: NSObject, UNUserNotificationCenterDelegate {
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .list]
+    }
+}
 
 @main
 struct HazeApp: App {
+    private let notes = NoteDelegate()
     @State private var model = Model()
     @State private var ui = UI()
     @AppStorage("theme") private var theme = ""
@@ -13,12 +22,25 @@ struct HazeApp: App {
                 .environment(model)
                 .environment(ui)
                 .tint(Theme.ink)
+                .toggleStyle(HazeSwitch())
                 .preferredColorScheme(theme == "dark" ? .dark : theme == "light" ? .light : nil)
-                .task { await model.start() }
+                .task { UNUserNotificationCenter.current().delegate = notes; Model.registerCategories(); model.takePending(ui: ui); await model.start() }
+                // haze://keton, haze://schnellwahl … aus Live-Aktivität, Steuerelementen und Aktionstaste
+                .onOpenURL { url in
+                    if let a = url.host() { model.act(a, ui: ui) }
+                }
                 .onChange(of: phase) { _, now in
+                    if now == .active { model.takePending(ui: ui) }
                     if now == .active, model.counts != nil { Task { await model.refresh(health: false) } }
                 }
         }
+    }
+}
+
+// Alle Schalter: iOS-Schalter mit eigener Farbe für „an“, unabhängig vom Tint der App.
+struct HazeSwitch: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Toggle(configuration).toggleStyle(.switch).tint(Theme.switchOn)
     }
 }
 
@@ -30,6 +52,8 @@ enum Theme {
     static let sink = dyn(0xebebee, 0x2c2c2e)
     static let ink = dyn(0x1c1c1e, 0xf5f5f7)
     static let ink2 = dyn(0x6e6e73, 0xa1a1a6)
+    // Schalter „an“: im Dunkeln nicht Tinte (fast weiß wie der Knopf), sondern Mittelgrau.
+    static let switchOn = dyn(0x1c1c1e, 0x8e8e93)
     static let ink3 = dyn(0x6e6e73, 0x7c7c82)
     static let hair = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.12) : UIColor(white: 0, alpha: 0.1) })
     static let low = dyn(0xc33a31, 0xff7971)

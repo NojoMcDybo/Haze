@@ -7,7 +7,7 @@ final class UI {
     enum Kind: Equatable { case ok, view, sim, low, link }
     struct Toast: Equatable { let id = UUID(); let kind: Kind; let text: String }
     struct Remark: Equatable { let id = UUID(); let who: String; let text: String }
-    enum Panel: Hashable { case settings, consent, detail(String) }
+    enum Panel: Hashable { case settings, consent, detail(String), ketone, quick }
 
     var toast: Toast?
     var remark: Remark?
@@ -185,30 +185,40 @@ struct RootView: View {
     // Blatt wie Nebel: am Griff oder, wenn der Inhalt oben steht, überall nach unten wegwischen; 30 % oder schnell
     // schließt, sonst federt es zurück. Der Inhalt kommt kurz nach dem Blatt.
     private func panel(_ p: UI.Panel, height: CGFloat) -> some View {
-        let drag = DragGesture(minimumDistance: 8)
+        // Global gemessen: das Blatt wandert mit, lokal gemessen würde die Strecke springen.
+        let settle = { (v: DragGesture.Value) in
+            if panelDrag > 0 && (panelDrag > height * 0.3 || v.predictedEndTranslation.height > height * 0.55) {
+                ui.close()
+                withAnimation(Theme.sheetOut) { panelDrag = 0 }
+            } else {
+                withAnimation(Theme.bounce) { panelDrag = 0 }
+            }
+        }
+        let drag = DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .onChanged { v in
                 guard ui.panelAtTop || panelDrag != 0, abs(v.translation.height) > abs(v.translation.width) || panelDrag != 0 else { return }
                 // Nur nach unten; nach oben scrollt der Inhalt.
                 panelDrag = max(0, v.translation.height)
             }
-            .onEnded { v in
-                if panelDrag > 0 && (panelDrag > height * 0.3 || v.predictedEndTranslation.height > height * 0.55) {
-                    ui.close()
-                    withAnimation(Theme.sheetOut) { panelDrag = 0 }
-                } else {
-                    withAnimation(Theme.bounce) { panelDrag = 0 }
-                }
-            }
+            .onEnded(settle)
+        // Am Balken immer, egal wo der Inhalt gerade steht.
+        let grab = DragGesture(minimumDistance: 0, coordinateSpace: .global)
+            .onChanged { v in panelDrag = max(0, v.translation.height) }
+            .onEnded { v in abs(v.translation.height) < 4 ? ui.close() : settle(v) }
         return VStack(spacing: 0) {
             Capsule().fill(Theme.ink3.opacity(0.5)).frame(width: panelDrag > 0 ? 46 : 38, height: 4)
                 .frame(maxWidth: .infinity).padding(.top, 12).padding(.bottom, 14)
                 .contentShape(.rect)
+                .highPriorityGesture(grab)
+                .accessibilityLabel("Schließen").accessibilityAddTraits(.isButton).accessibilityAction { ui.close() }
                 .animation(Theme.spring, value: panelDrag > 0)
             PanelContent(id: p) {
                 switch p {
                 case .settings: SettingsPanel()
                 case .consent: ForecastConsent()
                 case .detail(let key): DetailPanel(key: key)
+                case .ketone: KetoneEntry()
+                case .quick: QuickMenu()
                 }
             }
             .padding(.bottom, 40)
@@ -622,14 +632,22 @@ struct Say: View {
 }
 
 // Inhalt eines Blatts: passt er, ohne Scrollen; sonst scrollbar.
+// Scrollt der Inhalt, bekommt die Ziehgeste am Blatt die Bewegung nicht (die Scrollansicht nimmt sie): dann schließt das Blatt,
+// wenn man oben weiter als 70 pt nach unten zieht und loslässt.
 struct Fitting<Content: View>: View {
     @Environment(UI.self) private var ui
     @ViewBuilder var content: Content
+    @State private var pull: CGFloat = 0
     var body: some View {
         ViewThatFits(in: .vertical) {
             content
             ScrollView { content }.scrollIndicators(.hidden)
-                .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top <= 1 } action: { _, top in ui.panelAtTop = top }
+                .onScrollGeometryChange(for: CGFloat.self) { -($0.contentOffset.y + $0.contentInsets.top) } action: { _, p in
+                    pull = p
+                    ui.panelAtTop = p >= -1
+                }
+                .onScrollPhaseChange { old, _ in if old == .interacting, pull > 70 { ui.close() } }
+                .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.5), trigger: pull > 70) { _, over in over }
         }
     }
 }

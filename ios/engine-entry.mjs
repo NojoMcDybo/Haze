@@ -3,31 +3,42 @@ import {analyze as run} from '../shared/analysis/index.mjs';
 import {longterm as runLongterm} from '../shared/analysis/longterm.mjs';
 import {bodyDay,bodyDays,bodyTrends,bodyAverage} from '../shared/analysis/body.mjs';
 import {merge} from '../shared/analysis/glucose.mjs';
-import {DAY,MIN} from '../shared/analysis/time.mjs';
-import {fromHealth} from '../shared/sync/health.mjs';
+import {DAY,HOUR,MIN} from '../shared/analysis/time.mjs';
+import {fromHealth,lastNight} from '../shared/sync/health.mjs';
 import {shareEntries} from '../shared/sync/dexcom-share.mjs';
+import {g7Entries,checkG7} from '../shared/sync/dexcom-g7.mjs';
 import {pumpData} from '../shared/sync/tandem-source.mjs';
 import {ENDPOINTS,planFetch,normalizeDay} from '../shared/sync/garmin-connect.mjs';
 import {addDays,dayKey,dayStart} from '../shared/analysis/time.mjs';
 import {median} from '../shared/analysis/stats.mjs';
+import {morning} from '../shared/analysis/morning.mjs';
 import {buildEffort,effortOutlook} from '../shared/analysis/effort.mjs';
 import {evaluate,predict} from '../shared/analysis/forecast.mjs';
 import {ciqCheck,ciqNow} from '../shared/analysis/controliq.mjs';
 import {basalNeed} from '../shared/analysis/basal.mjs';
 import {demoData} from '../shared/analysis/demo.mjs';
 import {arrows,freshness,delta,statusText,category} from '../shared/model.mjs';
-let data=null,tz,effort=null,fc=null,ciq=null,pumpStatus=null,basal;
+let data=null,tz,effort=null,fc=null,ciq=null,pumpStatus=null,basal,night=null,g7check=null;
 export function load(input){
- const {health,share,tandem,garmin,zone,now=Date.now()}=JSON.parse(input);tz=zone||undefined;
- const d=fromHealth(health,{tz}),pump=pumpData(tandem,{tz});
- d.treatments=pump.treatments;d.deviceEvents=pump.deviceEvents;d.glucose=merge([...d.glucose,...shareEntries(share,now)]);
+ const {health,share,tandem,garmin,g7,zone,now=Date.now()}=JSON.parse(input);tz=zone||undefined;
+ const d=fromHealth(health,{tz}),pump=pumpData(tandem,{tz});night=lastNight(health?.sleep);
+ // G7 per Bluetooth nur, soweit Share nicht widerspricht (shared/sync/dexcom-g7.mjs); Share hat beim Zusammenführen Vorrang.
+ const sh=shareEntries(share,now),c=checkG7(sh,g7Entries(g7,now),now);g7check={matched:c.matched,mismatch:c.mismatch};
+ d.treatments=pump.treatments;d.deviceEvents=pump.deviceEvents;d.glucose=merge([...d.glucose,...sh,...c.entries]);
  withGarmin(d,garmin);
  return publish(d,pump.status,now);
 }
 // Entwicklermodus: dieselben Ausgaben aus simulierten Daten (shared/analysis/demo.mjs), ohne Konten.
 export function demo(input){
  const {zone,now=Date.now()}=JSON.parse(input||'{}');tz=zone||undefined;
- const d=demoData({now,tz});return publish(d.data,d.status,now);
+ const d=demoData({now,tz});night=demoNight(d.data.sleeps.at(-1));g7check=null;
+ return publish(d.data,d.status,now);
+}
+// Simulation hat nur Minuten je Phase: vier Zyklen leicht → tief → leicht → REM (→ wach) über die Nacht verteilen.
+function demoNight(n){
+ if(!n)return null;const parts=[['light',n.light/8],['deep',n.deep/4],['light',n.light/8],['rem',n.rem/4],['awake',n.awake/4]],total=(n.light+n.deep+n.rem+n.awake)*MIN,k=(n.end-n.start)/total;
+ const stages=[];let t=n.start;for(let c=0;c<4;c++)for(const [st,m] of parts){const e=t+m*MIN*k;if(m>0)stages.push([t,e,st]);t=e;}
+ return {start:n.start,end:n.end,stages};
 }
 function publish(d,status,now){
  data=d;pumpStatus=status;effort=null;ciq=null;fc=null;basal=undefined;
@@ -39,6 +50,7 @@ function publish(d,status,now){
   current:last?{time:last.time,value:last.value,source:last.source,arrow:arrows[last.trend]??null,status:statusText(last.value),category:category(last.value),age:f.text,stale:f.stale,delta:delta(glucose,'mg/dL')}:null,
   recent:glucose.filter(e=>e.time>=now-24*60*MIN).map(e=>[e.time,Math.round(e.value)]),
   pump:status,
+  g7:g7check,
   basal:basalSteps(now),
   body:bodyNow(now),
   counts:{treatments:data.treatments.length,glucose:glucose.length,hr:data.hr.length,sleeps:data.sleeps.length,activities:data.activities.length,days:data.daily.length},
@@ -132,7 +144,16 @@ function bodyNow(now){
  const midnight=dayStart(dayKey(now,tz),tz),since=k=>(data.series||[]).filter(s=>s.kind===k&&s.time>=midnight&&s.time<=now);
  if(out.hrv||out.bodyBattery||out.stress)Object.assign(out,{hrvNights:nights.slice(-14).map(s=>[s.night,s.hrv]),
   batteryToday:buckets(since('body_battery'),15*MIN),stressToday:buckets(since('stress'),60*MIN)});
+ // Ruhepuls des letzten Tages mit dem Median der 28 Tage davor; letzte Nacht mit Phasen und Glukose (Widget Schlaf + Glukose).
+ const rd=data.daily.filter(x=>x.rhr>0),lr=rd.at(-1);
+ out.rhr=lr?{value:lr.rhr,base:median(rd.slice(-29,-1).map(x=>x.rhr))??null,date:lr.date}:null;
+ out.lastNight=night&&night.end>now-36*HOUR?{...night,glucose:data.glucose.filter(g=>g.time>=night.start&&g.time<=night.end).map(g=>[g.time,g.value])}:null;
  return Object.values(out).some(Boolean)?out:null;
+}
+// Morgenmeldung (Schritt 7): nur frisch nach dem Aufstehen, zum Ausprobieren auch ältere Nächte.
+export function morningNote(input){
+ const {now=Date.now(),test=false}=JSON.parse(input||'{}');
+ return JSON.stringify(data?morning(data,{tz,now,maxAge:test?30*DAY:12*HOUR}):null);
 }
 // Wochen und Monate, Vergleiche, Wendepunkte, Muster (Tagestypen, Regeln, ungewöhnliche Tage) über alles Geladene, wie am Desktop.
 export function longterm(input){

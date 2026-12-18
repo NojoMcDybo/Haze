@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 import WidgetKit
 
 // Zustand der App: Health wird selten neu gelesen (teuer), Dexcom Share und Tandem alle 5 Minuten.
@@ -24,6 +25,10 @@ final class Model {
     private(set) var simulate = UserDefaults.standard.bool(forKey: "simulate")
     var pump: LoadResult.Pump?
     let heart = HeartRate()
+    let live = Live()
+    let speaker = Speaker()
+    let g7 = DexcomBLE()
+    private(set) var g7Check: LoadResult.G7Check?
     var outlook: Outlook?
     var forecast: Forecast?
     var controlIQ: ControlIQ?
@@ -43,12 +48,15 @@ final class Model {
     var garminSyncing = false
     var garminDayCount: Int { garminDays.count }
 
-    @ObservationIgnored private let engine = Engine()
+    @ObservationIgnored let engine = Engine()
     @ObservationIgnored private let share = ShareClient()
     @ObservationIgnored private var health: [String: Any] = [:]
     @ObservationIgnored private var healthRead: Date?
     @ObservationIgnored private var shareData: Any = []
+    // G7 per Bluetooth: [Zeit ms, mg/dl, Trend], nur im Speicher, letzte 24 h.
+    @ObservationIgnored private var g7Data: [[Double?]] = []
     @ObservationIgnored private var outlookAt: Date?
+    @ObservationIgnored private var refreshedAt: Date?
     @ObservationIgnored private var widgetValueAt: Double?
     @ObservationIgnored private let tandem = TandemClient()
     // Pumpenereignisse nach (sequenceGroup, sequenceNumber): einmal alles, danach nur die letzten 2 Tage nachladen.
@@ -60,10 +68,13 @@ final class Model {
     private let healthDays = 98
 
     func start() async {
-        if simulate { heart.simulate() }
+        if simulate { heart.simulate() } else if HeartRate.wanted { heart.start() }
         // Einträge aus v0.1 liegen noch außerhalb der App Group: einmal neu speichern, dann sieht sie auch das Widget.
         if let c = credentials { try? Keychain.share.save(c) }
-        heart.onSample = { [weak self] in Task { await self?.updateOutlook() } }
+        live.model = self
+        g7.onReading = { [weak self] value, time, trend in Task { await self?.g7Reading(value, time, trend) } }
+        if DexcomBLE.wanted, !simulate { g7.start() }
+        heart.onSample = { [weak self] in Task { await self?.updateOutlook(); await self?.liveTick(); await self?.live.heartbeat() } }
         if Health.available { try? await Health.authorize() }
         await refresh(health: true)
         while !Task.isCancelled {
@@ -72,7 +83,27 @@ final class Model {
         }
     }
 
+    // Jede Pulsmessung weckt die App, auch gesperrt: dann höchstens alle 5 min Dexcom Share lesen und neu rechnen.
+    func liveTick() async {
+        guard !simulate, !loading, credentials != nil else { return }
+        if let refreshedAt, Date.now.timeIntervalSince(refreshedAt) < 300 { return }
+        let task = UIApplication.shared.beginBackgroundTask(withName: "haze.live")
+        await refresh(health: false)
+        UIApplication.shared.endBackgroundTask(task)
+    }
+
+    // Jede G7-Meldung (etwa alle 5 min) weckt Haze, auch gesperrt: Wert sofort zeigen, Share dabei mitlesen.
+    func g7Reading(_ value: Double, _ time: Date, _ trend: Double?) async {
+        let t = time.timeIntervalSince1970 * 1000
+        g7Data = g7Data.filter { ($0[0] ?? 0) > t - 86_400_000 } + [[t, value, trend]]
+        guard !simulate, !loading else { return }
+        let task = UIApplication.shared.beginBackgroundTask(withName: "haze.g7")
+        await refresh(health: false)
+        UIApplication.shared.endBackgroundTask(task)
+    }
+
     func refresh(health readHealth: Bool) async {
+        refreshedAt = .now
         loading = true
         defer { loading = false }
         do {
@@ -97,10 +128,13 @@ final class Model {
                     tandemError = nil
                 } catch { tandemError = error.localizedDescription }
             } else { tandemEvents = [:] }
-            await apply(try await engine.load(health: health, share: shareData, tandem: Array(tandemEvents.values), garmin: garminInput()))
-            if readHealth { resetAnalyses() }
+            await apply(try await engine.load(health: health, share: shareData, tandem: Array(tandemEvents.values), garmin: garminInput(), g7: g7Data))
+            if readHealth { resetAnalyses(); await notifyMorning() }
             error = nil
-            Task { if await syncGarmin() { await refresh(health: false); resetAnalyses() } }
+            // Garmin läuft über ein Web-Fenster: nur im Vordergrund.
+            if UIApplication.shared.applicationState == .active {
+                Task { if await syncGarmin() { await refresh(health: false); resetAnalyses() } }
+            }
         } catch {
             self.error = error.localizedDescription
         }
@@ -108,6 +142,7 @@ final class Model {
 
     private func apply(_ result: LoadResult) async {
         current = result.current
+        g7Check = result.g7
         pump = result.pump
         body = result.body
         basalSteps = (result.basal ?? []).compactMap { r in
@@ -122,6 +157,8 @@ final class Model {
         controlIQ = try? await engine.controlIQ()
         basalNeed = try? await engine.basalNeed()
         writeSnapshot()
+        await live.refresh()
+        if let c = current { speaker.newValue(c.value, time: c.date, change: change(within: 330), arrow: c.arrow, training: training) }
     }
 
     // Momentaufnahme fürs Widget; neu geladen wird es nur bei einem neuen Messwert.
@@ -129,10 +166,16 @@ final class Model {
         guard let c = current else { return }
         let ms = { (t: Double) in Date(timeIntervalSince1970: t / 1000) }
         let effort = outlook.flatMap { o in o.horizons.first { $0.minutes == 30 }?.change.map { "\(o.zone): in 30 min meist \($0 > 0 ? "+" : "")\(Int($0))" } }
+        let night = body?.lastNight.map { n in
+            Snapshot.Night(start: ms(n.start), end: ms(n.end), stages: n.stages.map { Snapshot.Stage(start: ms($0.start), end: ms($0.end), stage: $0.stage) },
+                           glucose: n.glucose.compactMap { $0.count == 2 ? Snapshot.Point(time: ms($0[0]), value: $0[1]) : nil })
+        }
         Snapshot(time: c.date, value: c.value, arrow: c.arrow, delta: c.delta, source: c.source,
                  recent: recent.filter { $0.date > c.date.addingTimeInterval(-3 * 3600) }.map { Snapshot.Point(time: $0.date, value: $0.value) },
                  forecast: !UserDefaults.standard.bool(forKey: "forecast") ? nil : forecast?.points.map { Snapshot.Point(time: ms($0.time), value: $0.value, lo: $0.lo, hi: $0.hi) },
-                 effort: effort).save()
+                 effort: effort, iob: pump?.iob?.value, basalNeed: basalNeed?.today?.ratio,
+                 hrv: body?.hrv?.value, hrvBase: body?.hrv?.base, rhr: body?.rhr?.value, rhrBase: body?.rhr?.base,
+                 night: night, day: recent.map { Snapshot.Point(time: $0.date, value: $0.value) }).save()
         if widgetValueAt != c.time { widgetValueAt = c.time; WidgetCenter.shared.reloadAllTimelines() }
     }
 

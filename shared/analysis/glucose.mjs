@@ -5,7 +5,7 @@ import {weightedMean,weightedSd,quantileSorted} from './stats.mjs';
 export const RANGES={veryLow:54,low:70,high:180,veryHigh:250};
 export const NOMINAL=5*MIN,GAP=15*MIN;
 // Mehrere Quellen für denselben Zeitpunkt (± 2,5 min): die mit der kleinsten Priorität gewinnt.
-export const SOURCE_PRIORITY={share:0,nightscout:0,clarity:1,dexcom:1,pump:2};
+export const SOURCE_PRIORITY={share:0,nightscout:0,clarity:1,dexcom:1,g7:1,pump:2};
 export function merge(readings,priority=SOURCE_PRIORITY,window=150000){
  const rank=s=>priority[s]??9,out=[];
  for(const r of [...readings].filter(r=>Number.isFinite(r?.time)&&Number.isFinite(r?.value)&&r.value>=20&&r.value<=600).sort((a,b)=>a.time-b.time||rank(a.source)-rank(b.source))){

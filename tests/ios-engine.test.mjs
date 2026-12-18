@@ -1,7 +1,7 @@
 // iPhone: Health-Umwandlung, Dexcom-Share-Antwort und das Bündel für JavaScriptCore (ohne Node-Globale).
 import test from 'node:test';import assert from 'node:assert/strict';import vm from 'node:vm';
 import {bundle} from '../ios/engine.mjs';
-import {fromHealth,sleepNights} from '../shared/sync/health.mjs';
+import {fromHealth,sleepNights,lastNight} from '../shared/sync/health.mjs';
 import {shareEntries} from '../shared/sync/dexcom-share.mjs';
 import {analyze} from '../shared/analysis/index.mjs';
 import {synthetic} from '../shared/analysis/synthetic.mjs';
@@ -12,6 +12,9 @@ test('Schlaf: eine Quelle, Abschnitte zusammen, Nickerchen raus',()=>{
  const n=sleepNights([s(0,2,'core'),s(2,3,'deep'),s(3,3.25,'awake'),s(3.25,4,'rem'),s(5.5,7,'core'),s(0,8,'asleep','iphone'),s(-9,-8,'core'),s(-1,9,'inBed')],tz);
  assert.equal(n.length,1);
  assert.deepEqual({...n[0]},{night:'2026-12-11',start:t0,end:t0+7*H,score:null,deep:60,light:210,rem:45,awake:15,hrv:null,rhr:null});
+ const l=lastNight([s(0,2,'core'),s(2,3,'deep'),s(3,3.25,'awake'),s(3.25,4,'rem'),s(5.5,7,'core'),s(0,8,'asleep','iphone'),s(30,31,'core')]);
+ assert.deepEqual(l,{start:t0,end:t0+7*H,stages:[[t0,t0+2*H,'light'],[t0+2*H,t0+3*H,'deep'],[t0+3*H,t0+3.25*H,'awake'],[t0+3.25*H,t0+4*H,'rem'],[t0+5.5*H,t0+7*H,'light']]});
+ assert.equal(lastNight([]),null);
 });
 test('Health: Tage aus Schritten und Ruhepuls, Werte als Dexcom-Quelle',()=>{
  const d=fromHealth({glucose:[[t0,120],[t0+5*M,'x']],hr:[[t0+M,80],[t0,70]],steps:[[Date.UTC(2026,11,10,23),8000.4]],rhr:[[t0+9*H,52]],workouts:[{id:'a',start:t0,end:t0+H,type:'running'},{id:'b',start:t0,end:t0}]},{tz});
@@ -31,6 +34,11 @@ test('Bündel: eigenständig, Share vor Health, gleiche Auswertung',async()=>{
  const share=[{WT:`Date(${last.time+60e3})`,Value:111,Trend:'Flat'}];
  const r=JSON.parse(E.load(JSON.stringify({health,share,zone:tz,now:last.time+2*M})));
  assert.equal(r.current.value,111);assert.equal(r.current.source,'share');assert.equal(r.current.arrow,'→');
+ // G7 per Bluetooth: neuer als Share → wird der aktuelle Wert; widerspricht Share → fällt weg, Abweichung gemeldet.
+ const g=JSON.parse(E.load(JSON.stringify({health,share,g7:[[last.time+60e3,112,0],[last.time+5*M,118,1.2]],zone:tz,now:last.time+6*M})));
+ assert.equal(g.current.source,'g7');assert.equal(g.current.value,118);assert.equal(g.current.arrow,'↗');assert.equal(g.g7.matched,1);
+ const b=JSON.parse(E.load(JSON.stringify({health,share,g7:[[last.time+60e3,160,0],[last.time+5*M,170,0]],zone:tz,now:last.time+6*M})));
+ assert.equal(b.current.source,'share');assert.equal(b.g7.mismatch.g7,160);
  const a=JSON.parse(E.analyze(JSON.stringify({days:14,permutations:49})));
  const to=last.time+M+5*M,direct=JSON.parse(JSON.stringify(analyze({hr:data.hr,glucose:[...data.glucose.map(g=>({...g,source:'dexcom'})),{time:last.time+M,value:111,source:'share'}]},{from:to-14*864e5,to,tz,permutations:49})));
  assert.deepEqual(a.summary,direct.summary);assert.deepEqual(a.movement,direct.movement);assert.equal(a.agp.length,96);
@@ -84,6 +92,10 @@ test('Bündel: Entwicklermodus liefert alle Karten ohne Konten',async()=>{
  assert.equal(r.body.hrvNights.length,14);assert.ok(r.body.hrvNights.every(([n,v])=>/^\d{4}-\d\d-\d\d$/.test(n)&&v>0));
  assert.ok(r.body.batteryToday.length>0&&r.body.batteryToday.every(([t])=>t<=now));
  assert.ok(r.body.stressToday.length>0&&r.body.stressToday.length<=24);
+ // Widget Schlaf + Glukose: Phasen der letzten Nacht, Glukose nur in der Nacht; Ruhepuls mit Vergleich.
+ const ln=r.body.lastNight;assert.ok(ln&&ln.stages.length>3&&ln.end>ln.start&&ln.end<=now);
+ assert.ok(ln.glucose.length>20&&ln.glucose.every(([t])=>t>=ln.start&&t<=ln.end));
+ assert.ok(r.body.rhr===null||r.body.rhr.value>0);
  await new Promise(x=>setTimeout(x,0));
  const c=JSON.parse(E.controlIq(JSON.stringify({now})));assert.ok(c.check.shown);assert.ok(c.check.agreement<1);
  const o=JSON.parse(E.outlook(JSON.stringify({hr:140,glucose:150})));assert.ok(o.horizons[1].change<0);
