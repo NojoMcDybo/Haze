@@ -386,3 +386,13 @@ Plan: `docs/PLAN-TANDEM-SICHER.md`.
 ### Offen
 - **Nicht kompiliert:** Auf diesem PC gibt es kein Xcode; der Swift-Teil wird erst im CI des PR gebaut.
 - Nur auf dem iPhone prüfbar: Wischen gegen Seitenwechsel und senkrechtes Scrollen, Schwung, Einrasten mit Haptik, Diktat mit „Apfel“, Kamera und Sprache zugleich (Ruckeln), Layout ohne Scrollen auf kleinen Geräten.
+
+### Runde 8 (gleicher Branch, nach Test auf dem iPhone)
+- **Gemeldet:** Nach einer Pause verschwand das Diktat davor; mehrere Lebensmittel wurden nicht alle erfasst; keine Einsicht in die Auswertung; Text in der Spur unter dem Graphen überlagert sich; Essen und Bolus schwer anzutippen; Wischen im Graphen ging nicht.
+- **Ursache Diktat:** Die Spracherkennung beginnt nach einer Pause von vorn, Haze behielt nur den letzten Abschnitt, auch für die Zuordnung. Behoben: zuerst `SpeechTranscriber` (iOS 26, lange Diktate, Zeitpunkte je Abschnitt), sonst hängt die ältere Erkennung die Abschnitte aneinander.
+- **Zuordnung:** ohne Bilder Satz für Satz durch Apple Intelligence; was das Modell weglässt, bleibt, außer der Satz streicht etwas. Mit Bildern bekommt Claude Zeitpunkte von Bildern und Gesagtem; beim Sprechen nimmt die Aufnahme zusätzliche Bilder, bis zu 24, ausgewählt werden 8.
+- **Protokoll** der Auswertung live im Ergebnis, danach „So wurde ausgewertet“.
+- **Graph:** Tippen, Halten und Wischen in einer UIKit-Ebene; Zahlen in der Spur nur mit Platz; automatische Korrekturen ohne Zahl; Antippen zeigt alles bis 12 min zusammen.
+- iOS-Build im PR grün, ohne Warnungen in den geänderten Dateien; TestFlight `testflight-0.5.0-5`.
+- **Offen, nur auf dem iPhone:** ob `SpeechTranscriber` auf dem Gerät greift (beim ersten Mal lädt iOS das deutsche Modell im Hintergrund), Wischen gegen Seitenwechsel, Zuordnung langer Diktate.
+

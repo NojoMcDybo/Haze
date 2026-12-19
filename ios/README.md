@@ -130,6 +130,12 @@ Vorlage: `docs/design/mahlzeit-vorschau.html` (Runde 6), Grundlage: Bericht „M
   - Essen und Bolus in einer Spur darunter, mit feiner Linie durch den Graphen; Antippen zeigt Name, Menge und Uhrzeit.
 - **Zeitwahl:** „Std“ steht nur im gewählten Feld und rutscht beim Wechsel mit (`Seg(unit:)`).
 
+**Runde 8:**
+- **Ganzes Diktat:** `Listener` sammelt Abschnitte (`Said` mit Zeit ab Start). Zuerst `SpeechTranscriber` (iOS 26); fehlt das deutsche Modell, lädt iOS es im Hintergrund und die ältere Erkennung hängt Abschnitte nach Pausen aneinander. Lange Diktate werden kleiner statt abgeschnitten.
+- **Zuordnung Satz für Satz** auf dem Gerät (`Assistant.chunks`, `Meals.merge`); mit Bildern Zeitpunkte von Bildern und Gesagtem an Claude (`Assistant.prompt(said:…)`, `Assistant.pick`). Beim Sprechen nimmt die Aufnahme zusätzliche Bilder.
+- **Protokoll** (`MealStep`, `StepRow`): live im Ergebnis, danach „So wurde ausgewertet“.
+- **Graph:** alle Berührungen in `ChartTouch` (UIKit); Spur ohne überlappende Zahlen, Antippen zeigt alles bis 12 min zusammen.
+
 **Offen, nur auf dem iPhone prüfbar:**
 - Wischen im Graphen gegen Seitenwechsel und senkrechtes Scrollen; Schwung und Einrasten mit Haptik.
 - „Apfel“ allein: kommt die Marke, und stimmt das Ergebnis?
