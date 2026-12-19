@@ -396,3 +396,14 @@ Plan: `docs/PLAN-TANDEM-SICHER.md`.
 - iOS-Build im PR grün, ohne Warnungen in den geänderten Dateien; TestFlight `testflight-0.5.0-5`.
 - **Offen, nur auf dem iPhone:** ob `SpeechTranscriber` auf dem Gerät greift (beim ersten Mal lädt iOS das deutsche Modell im Hintergrund), Wischen gegen Seitenwechsel, Zuordnung langer Diktate.
 
+### Runde 9 (gleicher Branch, nach Test von Build 61)
+- **Gemeldet:** Auswertung blieb manchmal stehen (Diktat und Video); viele Supermarkt-Lebensmittel „nicht gefunden“; Text und Zeichen überlagern sich noch; Blase schließt nicht beim Tippen daneben; Reihenfolge in der Blase; Schlaf lud sehr spät.
+- **Ursache Stehenbleiben:** `Listener.stop` wartete in einer Task-Gruppe auf die neue Spracherkennung. Eine Task-Gruppe wartet am Ende auf alle Teile, auch wenn das Zeitlimit schon abgelaufen ist; meldete die Erkennung nie „fertig“, ging es nicht weiter. Jetzt höchstens 2,5 s. Apple Intelligence (20 s je Satz) und Claude (75 s) haben ein Zeitlimit, Fehler stehen im Protokoll.
+- **Lebensmittelsuche (BLS, `shared/food/foods.mjs`):** Messung mit 107 typischen Lebensmitteln: vorher 18 ohne Treffer und viele falsche (Brötchen → glutenfrei, Reis → Reismehl, Chips → Fish and Chips, Erdbeeren → gezuckert). Jetzt 1 ohne Treffer (Kombucha). Grundform vor Sonderform und Gericht, Mehrzahl, Alltagswörter (Hafermilch, Blaubeeren, Hüttenkäse …), Füllwörter (Natur, griechisch). Passt nur ein Teil der Wörter, ist der Treffer als ähnlich markiert.
+- **Online-Ergänzung:** Fehlt ein Lebensmittel im BLS oder passt es nur ähnlich, sucht Haze in Open Food Facts (deutsche Produkte, meistgescannt zuerst). Hinaus geht nur das Suchwort.
+- **Barcode:** zweiter Versuch bei Netzfehler; hat das Produkt keine Nährwerte, Werte aus dem BLS über den Produktnamen; nicht gefundene Codes im Protokoll.
+- **Graph:** Blase Uhrzeit · was · Menge; Tippen daneben schließt; Zahlen nie über anderen Zeichen oder Zahlen; Linien lassen die Uhrzeiten frei.
+- **Laden:** Der Verlauf (Schlaf, Training, Essen, Bolus) wird gleich nach den Werten berechnet, nicht erst nach Prognose und Auswertungen. Simulation mit einem Training von gestern.
+- `npm test`: 171 grün (2 neue für die Suche).
+- **Offen:** Ist Open Food Facts schnell genug unterwegs? Treffen die Online-Ergebnisse? Bleibt die Auswertung auf dem iPhone wirklich nicht mehr stehen?
+
