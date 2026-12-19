@@ -9,7 +9,7 @@ final class Model {
     struct Point: Identifiable { let date: Date, value: Double; var id: Date { date } }
 
     var current: LoadResult.Current?
-    var recent: [Point] = []
+    var recent: [Point] = [] { didSet { mergeHistory() } }
     var counts: LoadResult.Counts?
     var analyses: [Int: Analysis] = [:]
     var analyzing: Set<Int> = []
@@ -35,6 +35,15 @@ final class Model {
     var controlIQ: ControlIQ?
     var basalNeed: BasalNeed?
     var body: LoadResult.Body?
+    // Verlauf auf „Jetzt“: 48 h Glukose, Schlaf, Training, Essen und Bolus (Meals.refresh lädt ihn mit).
+    var timeline: Timeline? { didSet { mergeHistory() } }
+    // Punkte für den Graphen: ältere Werte aus dem Verlauf, ab dem ersten neueren Wert aus `recent` (immer der neueste Stand).
+    private(set) var history: [Point] = []
+
+    private func mergeHistory() {
+        let older = (timeline?.decodePoints() ?? []).filter { $0.date < (recent.first?.date ?? .distantFuture) }
+        history = older + recent
+    }
     struct BasalStep: Identifiable { let date: Date, rate: Double, profile: Double?; var id: Date { date } }
     // Basal der letzten 6 Stunden als Stufen, für die Grafik unter „Pumpe“.
     var basalSteps: [BasalStep] = []

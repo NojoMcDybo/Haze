@@ -25,6 +25,16 @@ struct MealRecorder: View {
     var body: some View {
         let idle = capture == nil && dictation == nil
         ZStack {
+            // Knopf und Mikro schweben frei (Runde 7, ohne Kapsel): die Seite blendet darunter sanft aus, damit beide lesbar bleiben.
+            if idle {
+                LinearGradient(stops: [.init(color: Theme.paper.opacity(0), location: 0), .init(color: Theme.paper.opacity(0.86), location: 0.55), .init(color: Theme.paper.opacity(0.92), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: 190 + max(inset.bottom, 14))
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
             if let capture { CaptureLayer(capture: capture, from: center, locked: locked).transition(.opacity) }
             if let d = dictation {
                 Color.black.opacity(0.55).ignoresSafeArea().transition(.opacity)
@@ -32,7 +42,7 @@ struct MealRecorder: View {
             }
             VStack(spacing: 8) {
                 HStack(spacing: 12) {
-                    RecordControl(phase: phase, level: capture?.listener.level ?? 0, progress: mode == .video ? capture?.progress ?? 0 : 0, locked: locked, pull: $pull,
+                    RecordControl(phase: phase, listener: capture?.listener, progress: mode == .video ? capture?.progress ?? 0 : 0, locked: locked, pull: $pull,
                                   begin: begin, lock: { if !locked { locked = true; locks += 1 } }, end: end)
                         .onGeometryChange(for: CGPoint.self) { p in let f = p.frame(in: .global); return CGPoint(x: f.midX, y: f.midY) } action: { center = $0 }
                         .opacity(dictation == nil ? 1 : 0).allowsHitTesting(dictation == nil)
@@ -46,8 +56,7 @@ struct MealRecorder: View {
                         }
                 }
                 .padding(7)
-                // Dunkles Glas auch im hellen Modus: die weißen Ton-Balken brauchen Grund.
-                .background { if idle { Capsule().fill(Color(white: 0.09).opacity(0.86)).background(.ultraThinMaterial, in: .capsule) } }
+                .shadow(color: .black.opacity(idle ? 0.45 : 0), radius: 14, y: 6)
                 Text("Halten: Aufnahme · zum Mikro ziehen: einrasten").font(.system(size: 12)).foregroundStyle(Theme.ink3)
                     .opacity(idle ? 1 : 0)
             }
@@ -96,13 +105,15 @@ struct MealRecorder: View {
         }
         phase = .done
         done += 1
+        // Ergebnis gleich öffnen („Haze ordnet zu“); das letzte Wort der Erkennung kommt währenddessen (bis 2 s).
+        model.meals.time = c.started
+        model.meals.plateCm = c.plateCm
+        model.meals.prepare(said: c.listener.text)
         Task {
-            let text = await c.stop()
-            model.meals.begin()
-            model.meals.time = c.started
-            model.meals.plateCm = c.plateCm
+            try? await Task.sleep(for: .milliseconds(260))
             close()
             ui.open(.mealResult)
+            let text = await c.stop()
             await model.meals.assign(text: text, images: c.keyframes, found: c.found)
         }
     }
@@ -152,10 +163,12 @@ struct MealRecorder: View {
         Task {
             try? await Task.sleep(for: .milliseconds(250))
             full = true
-            let text = await c.stop()
             model.meals.time = c.started
+            model.meals.prepare(said: c.listener.text)
+            try? await Task.sleep(for: .milliseconds(420))
             ui.open(.mealResult)
             closeMic()
+            let text = await c.stop()
             await model.meals.assign(text: text, images: [], found: [])
         }
     }
@@ -169,6 +182,9 @@ struct MealRecorder: View {
 }
 
 // Ergebnis: Bestandteile mit Gramm und Herkunft, − und +, „Etwas ergänzen“, Summen mit Spanne und FPE. Eintragen speichert und schreibt Health.
+// Runde 7 (docs/design/feinschliff-vorschau.html, „Ergebnis ohne Scrollen“): Nährwerte als vier Kacheln in einer Reihe, nur die
+// Liste der Bestandteile scrollt, „Eintragen“ sitzt fest unten, Quellen hinter dem ⓘ, KH-Faktor erst im Verlauf. Während der
+// Zuordnung steht oben, was gerade passiert; liefert sie nichts, stehen Treffer der gesagten Wörter aus dem BLS zum Antippen da.
 struct MealResult: View {
     @Environment(Model.self) private var model
     @Environment(UI.self) private var ui
@@ -184,71 +200,136 @@ struct MealResult: View {
     @State private var counted = false
     @State private var fpeShown = false
     @State private var saved = false
+    @State private var info = false
 
     var body: some View {
         @Bindable var m = model.meals
-        Fitting {
-            VStack(alignment: .leading, spacing: 0) {
-                StepNav(step: 1) { ui.close() }.padding(.bottom, 6)
-                HStack {
-                    Text(MealResult.part(m.time).uppercased()).font(Theme.mono(10)).tracking(1.6).foregroundStyle(Theme.ink3)
-                    Spacer()
-                    DatePicker("Zeit", selection: $m.time, in: ...Date.now.addingTimeInterval(3600), displayedComponents: [.hourAndMinute]).labelsHidden()
-                }
-                TextField("Name", text: $m.name, prompt: Text("Mahlzeit"))
-                    .font(.system(size: 22, weight: .heavy)).kerning(-0.6).padding(.top, 4)
-                totals(m).padding(.top, 12).opacity(saved ? 0 : 1)
-                if m.assigning {
-                    HStack(spacing: 8) { ProgressView(); Text("Haze ordnet zu …").font(.subheadline).foregroundStyle(Theme.ink2) }.padding(.top, 14)
-                }
-                if let n = m.note { Text(n).font(.caption).foregroundStyle(Theme.high).padding(.top, 10) }
-                VStack(spacing: 0) {
-                    ForEach(m.draft) { i in
-                        row(i)
-                        Divider().opacity(0.5)
-                    }
-                    add
-                }
-                .background(Theme.card, in: .rect(cornerRadius: 16))
-                .padding(.top, 14)
-                .animation(Theme.spring, value: m.draft.map(\.id))
-                .opacity(saved ? 0 : 1).scaleEffect(saved ? 0.97 : 1)
-                if let f = model.meals.factor { FactorCard(factor: f).padding(.top, 12).opacity(saved ? 0 : 1).scaleEffect(saved ? 0.97 : 1) }
-                HStack(spacing: 6) {
-                    FolioIcon(icon: .drop, size: 12, color: Theme.ink3)
-                    Text("Bolus aus der Pumpe wird zugeordnet, sobald er da ist").font(.caption).foregroundStyle(Theme.ink3)
-                }
-                .padding(.top, 12)
-                Button {
-                    // „Eintragen“ (Runde 6): kurz grün, die Listen blenden aus, dann Verlauf mit Einflug der Nährwerte.
-                    withAnimation(.easeOut(duration: 0.2)) { saved = true }
-                    Task {
-                        let id = await m.save()
-                        try? await Task.sleep(for: .milliseconds(420))
-                        ui.introMeal = id
-                        ui.open(.meal(id))
-                    }
-                } label: {
-                    let ink = saved ? Color(red: 0.043, green: 0.102, blue: 0.165) : Theme.paper
-                    HStack(spacing: 8) { FolioIcon(icon: .check, size: 18, color: ink); Text(saved ? "Eingetragen" : "Eintragen") }
-                        .font(.system(size: 16, weight: .bold)).foregroundStyle(ink)
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(saved ? Color(red: 0.188, green: 0.82, blue: 0.345) : Theme.ink, in: .rect(cornerRadius: 16))
-                }
-                .sensoryFeedback(.success, trigger: saved)
-                .buttonStyle(Press(feel: .primary))
-                .disabled(m.draft.isEmpty || m.assigning || saved)
-                .opacity(m.draft.isEmpty || m.assigning ? 0.5 : 1)
-                .padding(.top, 14)
-                Text("Nährwerte: Bundeslebensmittelschlüssel 4.0 (Max Rubner-Institut) und Open Food Facts (ODbL). KH, Fett, Eiweiß und kcal gehen nach Health, FPE bleibt in Haze. Haze sagt nichts zum Insulin.")
-                    .font(.caption).foregroundStyle(Theme.ink3).padding(.top, 10)
+        VStack(alignment: .leading, spacing: 0) {
+            StepNav(step: 1) { ui.close() }.padding(.bottom, 6)
+            HStack {
+                Text(MealResult.part(m.time).uppercased()).font(Theme.mono(10)).tracking(1.6).foregroundStyle(Theme.ink3)
+                Spacer()
+                DatePicker("Zeit", selection: $m.time, in: ...Date.now.addingTimeInterval(3600), displayedComponents: [.hourAndMinute]).labelsHidden()
             }
-            .padding(.horizontal, 20)
+            TextField("Name", text: $m.name, prompt: Text(m.assigning && m.draft.isEmpty && !m.said.isEmpty ? m.said : "Mahlzeit"))
+                .font(.system(size: 22, weight: .heavy)).kerning(-0.6).padding(.top, 4)
+            if m.assigning { working(m).padding(.top, 12).transition(.opacity) }
+            totals(m).padding(.top, 12).opacity(saved ? 0 : 1)
+            if m.note != nil || !m.fallback.isEmpty { nothing(m).padding(.top, 10).transition(.opacity) }
+            list(m)
+                .padding(.top, 10)
+                .opacity(saved ? 0 : 1).scaleEffect(saved ? 0.97 : 1)
+            Spacer(minLength: 8)
+            HStack(spacing: 6) {
+                FolioIcon(icon: .drop, size: 12, color: Theme.ink3)
+                Text("Bolus kommt aus der Pumpe dazu").font(.caption).foregroundStyle(Theme.ink3)
+                Spacer()
+                Button { info = true } label: { Image(systemName: "info.circle").font(.system(size: 16)).foregroundStyle(Theme.ink3).frame(width: 32, height: 28) }
+                    .buttonStyle(Press())
+                    .accessibilityLabel("Quellen und Hinweise")
+                    .popover(isPresented: $info) {
+                        Text("Nährwerte: Bundeslebensmittelschlüssel 4.0 (Max Rubner-Institut) und Open Food Facts (ODbL). KH, Fett, Eiweiß und kcal gehen nach Health, FPE bleibt in Haze. Die Spanne der KH folgt festen Annahmen je Herkunft. Haze sagt nichts zum Insulin.")
+                            .font(.footnote).padding(16).frame(width: 300)
+                            .presentationCompactAdaptation(.popover)
+                    }
+            }
+            .padding(.bottom, 8)
+            Button {
+                // „Eintragen“ (Runde 6): kurz grün, die Listen blenden aus, dann Verlauf mit Einflug der Nährwerte.
+                withAnimation(.easeOut(duration: 0.2)) { saved = true }
+                Task {
+                    let id = await m.save()
+                    try? await Task.sleep(for: .milliseconds(320))
+                    ui.introMeal = id
+                    ui.open(.meal(id))
+                }
+            } label: {
+                let ink = saved ? Color(red: 0.043, green: 0.102, blue: 0.165) : Theme.paper
+                HStack(spacing: 8) { FolioIcon(icon: .check, size: 18, color: ink); Text(saved ? "Eingetragen" : "Eintragen") }
+                    .font(.system(size: 16, weight: .bold)).foregroundStyle(ink)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .background(saved ? Color(red: 0.188, green: 0.82, blue: 0.345) : Theme.ink, in: .rect(cornerRadius: 16))
+            }
+            .sensoryFeedback(.success, trigger: saved)
+            .buttonStyle(Press(feel: .primary))
+            .disabled(m.draft.isEmpty || m.assigning || saved)
+            .opacity(m.draft.isEmpty || m.assigning ? 0.35 : 1)
         }
+        .padding(.horizontal, 20)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .animation(Theme.spring, value: m.assigning)
+        .animation(Theme.spring, value: m.fallback.map(\.code))
         .onAppear { if !model.meals.assigning { reveal() } }
         .onChange(of: model.meals.assigning) { was, now in if was && !now { reveal() } }
         .sensoryFeedback(.impact(weight: .light), trigger: landed.count)
         .sensoryFeedback(.impact(weight: .medium), trigger: fpeShown)
+    }
+
+    // Was gerade passiert: das Gesagte und wer zuordnet.
+    private func working(_ m: Meals) -> some View {
+        HStack(spacing: 10) {
+            ProgressView()
+            VStack(alignment: .leading, spacing: 1) {
+                Text(m.said.isEmpty ? "Haze wertet die Bilder aus" : "Haze ordnet „\(m.said)“ zu").font(.system(size: 15, weight: .semibold)).lineLimit(2)
+                Text("\(Meals.assigner) · dann Nährwerte aus dem BLS").font(.caption).foregroundStyle(Theme.ink2).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 11)
+        .background(Theme.card, in: .rect(cornerRadius: 16))
+        .accessibilityElement(children: .combine)
+    }
+
+    // Zuordnung leer oder fehlgeschlagen: Hinweis und Treffer aus dem BLS (der erste als „wahrscheinlich“).
+    private func nothing(_ m: Meals) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let n = m.note {
+                Text(n).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.high)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+            }
+            ForEach(Array(m.fallback.enumerated()), id: \.element.code) { i, f in
+                Divider().opacity(0.5)
+                Button { model.meals.take(f) } label: {
+                    HStack(spacing: 8) {
+                        Text(f.name).font(.system(size: 14)).lineLimit(1)
+                        Spacer(minLength: 4)
+                        Text("\((f.kh ?? 0).whole) g KH / 100 g").font(Theme.mono(11)).foregroundStyle(Theme.ink3)
+                        if i == 0 {
+                            Text("WAHRSCHEINLICH").font(Theme.mono(9)).foregroundStyle(Color(red: 0.043, green: 0.102, blue: 0.165))
+                                .padding(.horizontal, 6).padding(.vertical, 2).background(Theme.range, in: .rect(cornerRadius: 6))
+                        }
+                        FolioIcon(icon: .plus, size: 16, color: Theme.range)
+                    }
+                    .padding(.horizontal, 14).frame(minHeight: 44).contentShape(.rect)
+                }
+                .buttonStyle(RowPress())
+                .foregroundStyle(Theme.ink)
+                .accessibilityLabel("\(f.name) mit 100 g übernehmen")
+            }
+        }
+        .background(Theme.card, in: .rect(cornerRadius: 16))
+    }
+
+    // Bestandteile: passen sie, stehen sie einfach da; sonst scrollt nur diese Liste. „Etwas ergänzen“ bleibt unten sichtbar.
+    private func list(_ m: Meals) -> some View {
+        let rows = VStack(spacing: 0) {
+            ForEach(m.draft) { i in
+                row(i)
+                Divider().opacity(0.5)
+            }
+            if searching { hitRows }
+        }
+        return VStack(spacing: 0) {
+            ViewThatFits(in: .vertical) {
+                rows
+                ScrollView { rows }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
+                    .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.88), .init(color: .black.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom))
+            }
+            add(count: m.draft.count)
+        }
+        .background(Theme.card, in: .rect(cornerRadius: 16))
+        .animation(Theme.spring, value: m.draft.map(\.id))
+        .redacted(reason: m.assigning && m.draft.isEmpty ? .placeholder : [])
     }
 
     private func reveal() {
@@ -278,37 +359,40 @@ struct MealResult: View {
         return "\(d.formatted(date: .omitted, time: .shortened)) · \(p)"
     }
 
-    // Nährwerte als gruppierte Liste (Nojo: alles in Zeilen): KH mit Spannenbalken, dann Fett, Eiweiß, FPE.
+    // Nährwerte als vier Kacheln in einer Reihe (Runde 7): KH breiter mit Spanne, dann Fett, Eiweiß, FPE. Schimmern, solange zugeordnet wird.
     private func totals(_ m: Meals) -> some View {
-        let t = m.total
-        return VStack(spacing: 0) {
-            line("Kohlenhydrate", Theme.range, " g", value: counted ? t.kh : 0) {
+        let t = m.total, wait = m.assigning && t.kh == 0 && t.f == 0
+        return HStack(spacing: 8) {
+            tile("KH", Theme.range, " g", value: counted ? t.kh : 0) {
                 if span && t.hi > t.lo {
-                    HStack(spacing: 8) {
-                        SpanBar(lo: t.lo, mid: t.kh, hi: t.hi).frame(width: 120)
-                        Text("\(t.lo.whole)–\(t.hi.whole) g").font(.caption).monospacedDigit().foregroundStyle(Theme.ink2)
+                    HStack(spacing: 6) {
+                        SpanBar(lo: t.lo, mid: t.kh, hi: t.hi)
+                        Text("\(t.lo.whole)–\(t.hi.whole)").font(Theme.mono(10)).monospacedDigit().foregroundStyle(Theme.ink2).fixedSize()
                     }
                     .padding(.top, 3)
                 }
             }
-            Divider().opacity(0.5)
-            line("Fett", Theme.high, " g", value: counted ? t.f : 0) { EmptyView() }
-            Divider().opacity(0.5)
-            line("Eiweiß", Tone.sick, " g", value: counted ? t.ew : 0) { EmptyView() }
-            Divider().opacity(0.5)
-            line("Fett-Protein-Einheiten", Theme.ink2, " FPE", value: t.fpe, decimal: true) { EmptyView() }.opacity(fpeShown ? 1 : 0)
+            .frame(maxWidth: .infinity)
+            tile("Fett", Theme.high, " g", value: counted ? t.f : 0) { EmptyView() }.frame(width: 70)
+            tile("Eiweiß", Tone.sick, " g", value: counted ? t.ew : 0) { EmptyView() }.frame(width: 70)
+            tile("FPE", Theme.ink2, "", value: t.fpe, decimal: true) { EmptyView() }.frame(width: 62).opacity(fpeShown || wait ? 1 : 0)
         }
-        .background(Theme.card, in: .rect(cornerRadius: 16))
+        .redacted(reason: wait ? .placeholder : [])
+        .opacity(wait ? 0.6 : 1)
         .animation(Theme.spring, value: t)
     }
 
-    private func line<Sub: View>(_ l: String, _ c: Color, _ unit: String, value: Double, decimal: Bool = false, @ViewBuilder sub: () -> Sub) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 0) { Text(l).font(.system(size: 15, weight: .semibold)).foregroundStyle(c); sub() }
-            Spacer()
-            Counting(value: value, decimal: decimal, unit: unit).font(.system(size: 18, weight: .heavy)).monospacedDigit()
+    private func tile<Sub: View>(_ l: String, _ c: Color, _ unit: String, value: Double, decimal: Bool = false, @ViewBuilder sub: () -> Sub) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(l).font(.caption.weight(.semibold)).foregroundStyle(c)
+            Counting(value: value, decimal: decimal, unit: unit).font(.system(size: 20, weight: .heavy)).kerning(-0.5).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+            sub()
         }
-        .padding(.horizontal, 14).padding(.vertical, 8).frame(minHeight: 42)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 11).padding(.vertical, 9)
+        .frame(minHeight: 64, alignment: .top)
+        .background(Theme.card, in: .rect(cornerRadius: 14))
+        .accessibilityElement(children: .combine)
     }
 
     private func row(_ i: MealItem) -> some View {
@@ -334,10 +418,11 @@ struct MealResult: View {
             Text("\(i.kh.whole) g").font(Theme.mono(13, .medium)).frame(width: 46, alignment: .trailing)
         }
         .padding(.horizontal, 14).frame(minHeight: 58)
-        .opacity(revealed || landed.contains(i.id) ? 1 : 0)
+        // Während der Zuordnung stehen beim Sprechen erkannte Zeilen schon da (Menge und KH füllen sich danach).
+        .opacity(revealed || landed.contains(i.id) || model.meals.assigning ? 1 : 0)
         .background(MealInk.kh.opacity(flash.contains(i.id) ? 0.22 : 0))
         .overlay(alignment: .leading) {
-            if !revealed && !landed.contains(i.id) {
+            if !revealed && !landed.contains(i.id) && !model.meals.assigning {
                 HStack(spacing: 6) {
                     Circle().fill(i.f * 9 > i.kh * 4 ? MealInk.fat : MealInk.kh).frame(width: 8, height: 8)
                     Text(i.name).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
@@ -357,117 +442,51 @@ struct MealResult: View {
         .accessibilityAction(named: "Entfernen") { model.meals.remove(i.id) }
     }
 
-    @ViewBuilder private var add: some View {
+    private var hitRows: some View {
+        ForEach(hits, id: \.code) { f in
+            Button {
+                model.meals.add(f)
+                query = ""; hits = []; searching = false
+            } label: {
+                HStack {
+                    Text(f.name).font(.system(size: 14)).lineLimit(1)
+                    Spacer()
+                    Text("\((f.kh ?? 0).whole) g KH / 100 g").font(Theme.mono(11)).foregroundStyle(Theme.ink3)
+                }
+                .padding(.horizontal, 14).frame(minHeight: 44).contentShape(.rect)
+            }
+            .buttonStyle(RowPress())
+            .foregroundStyle(Theme.ink)
+        }
+    }
+
+    @ViewBuilder private func add(count: Int) -> some View {
         if searching {
-            VStack(spacing: 0) {
+            HStack {
                 TextField("Lebensmittel suchen", text: $query).textInputAutocapitalization(.sentences).autocorrectionDisabled()
-                    .padding(.horizontal, 14).frame(minHeight: 50)
                     .task(id: query) {
                         try? await Task.sleep(for: .milliseconds(200))
                         hits = query.count < 2 ? [] : await model.meals.search(query)
                     }
-                ForEach(hits, id: \.code) { f in
-                    Button {
-                        model.meals.add(f)
-                        query = ""; hits = []; searching = false
-                    } label: {
-                        HStack {
-                            Text(f.name).font(.system(size: 14)).lineLimit(1)
-                            Spacer()
-                            Text("\((f.kh ?? 0).whole) g KH / 100 g").font(Theme.mono(11)).foregroundStyle(Theme.ink3)
-                        }
-                        .padding(.horizontal, 14).frame(minHeight: 44).contentShape(.rect)
-                    }
-                    .buttonStyle(RowPress())
-                    .foregroundStyle(Theme.ink)
+                Button { withAnimation(Theme.spring) { searching = false; query = ""; hits = [] } } label: {
+                    FolioIcon(icon: .close, size: 16, color: Theme.ink3).frame(width: 32, height: 32)
                 }
+                .buttonStyle(Press())
+                .accessibilityLabel("Suche schließen")
             }
+            .padding(.leading, 14).padding(.trailing, 6).frame(minHeight: 50)
         } else {
             Button { withAnimation(Theme.spring) { searching = true } } label: {
                 HStack(spacing: 8) {
                     FolioIcon(icon: .plus, size: 18, color: Theme.range)
                     Text("Etwas ergänzen").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.range)
                     Spacer()
+                    if count > 0 { Text("\(count) Bestandteil\(count == 1 ? "" : "e")").font(Theme.mono(11)).foregroundStyle(Theme.ink3) }
                 }
                 .padding(.horizontal, 14).frame(minHeight: 52).contentShape(.rect)
             }
             .buttonStyle(RowPress())
         }
-    }
-}
-
-// „KH-Faktor jetzt“ (Runde 4): Schätzung aus 14 Tagen nach heutiger Belastung, daneben der Faktor aus der Pumpe, 7 Tagesbalken
-// (grün = hohe Belastung, heute umrandet). Nur Anzeige und nur privat: Haze rechnet daraus keine Einheiten und gibt keinen Rat.
-struct FactorCard: View {
-    let factor: CarbFactor
-    static let green = Color(red: 0.373, green: 0.827, blue: 0.604)
-
-    var body: some View {
-        let f = factor
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("KH-FAKTOR JETZT").font(Theme.mono(10)).tracking(1.2).foregroundStyle(Theme.ink3)
-                Spacer()
-                Text("SCHÄTZUNG · 14 TAGE").font(Theme.mono(9.5)).foregroundStyle(Theme.ink2)
-                    .padding(.horizontal, 6).padding(.vertical, 2).background(Theme.sink, in: .rect(cornerRadius: 6))
-            }
-            HStack(alignment: .bottom) {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text(f.value.map { "\($0.oneDecimal) g" } ?? "–").font(.system(size: 28, weight: .heavy)).kerning(-0.8).monospacedDigit()
-                        Text("pro E").font(.caption).foregroundStyle(Theme.ink2)
-                    }
-                    HStack(spacing: 5) {
-                        FolioIcon(icon: .bolt, size: 12, color: f.load.high ? Self.green : Theme.ink3)
-                        Text([f.load.value, f.load.reason].compactMap { $0 }.joined(separator: " · ")).lineLimit(1)
-                    }
-                    .font(.caption).foregroundStyle(Theme.ink2)
-                }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text("Pumpe").font(.caption).foregroundStyle(Theme.ink2)
-                    Text(f.pump.map { "\($0.oneDecimal) g pro E" } ?? "–").font(Theme.mono(15)).foregroundStyle(Theme.ink2)
-                }
-            }
-            .padding(.top, 6)
-            bars.padding(.top, 8)
-            Text(note).font(.caption2).foregroundStyle(Theme.ink3).padding(.top, 8)
-        }
-        .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(Theme.card, in: .rect(cornerRadius: 16))
-        .accessibilityElement(children: .combine)
-    }
-
-    private var note: String {
-        var s = f.value == nil ? "Noch zu wenige Mahlzeiten mit Bolus (\(f.n), ab 3)." : f.split ? "Aus \(f.n) Mahlzeiten mit ähnlicher Belastung." : "Aus \(f.n) Mahlzeiten; je Belastung erst ab 3."
-        if !f.isf { s += " Ohne Korrekturfaktor der Pumpe nur gebolt." }
-        return s + " Nur zum Anschauen, Haze rechnet daraus keine Einheiten."
-    }
-    private var f: CarbFactor { factor }
-
-    private var bars: some View {
-        let vals = f.days.compactMap(\.value), lo = (vals.min() ?? 9) - 1, hi = max((vals.max() ?? 13) + 0.5, lo + 2)
-        return HStack(alignment: .bottom, spacing: 6) {
-            ForEach(f.days, id: \.day) { d in
-                VStack(spacing: 4) {
-                    RoundedRectangle(cornerRadius: 5)
-                        .fill(d.value == nil ? Theme.sink : d.high ? Self.green.opacity(0.75) : Color(white: 0.28))
-                        .frame(maxWidth: 22)
-                        .frame(height: d.value.map { 5 + CGFloat(($0 - lo) / (hi - lo)) * 22 } ?? 4)
-                        .overlay { if d.today { RoundedRectangle(cornerRadius: 5).strokeBorder(Theme.ink, lineWidth: 1.5) } }
-                    Text(d.today ? "heute" : Self.weekday(d.day)).font(Theme.mono(9.5)).foregroundStyle(d.today ? Theme.ink : Theme.ink3)
-                }
-                .frame(maxWidth: .infinity)
-            }
-        }
-        .frame(height: 44, alignment: .bottom)
-        .accessibilityHidden(true)
-    }
-
-    static func weekday(_ key: String) -> String {
-        let p = DateFormatter(); p.dateFormat = "yyyy-MM-dd"; p.locale = Locale(identifier: "de_DE")
-        guard let d = p.date(from: key) else { return "" }
-        p.dateFormat = "EEEEEE"; return p.string(from: d)
     }
 }
 
@@ -545,48 +564,66 @@ struct MealLine: View {
 }
 
 // Mahlzeit im Verlauf: Glukose ab 30 min vorher, Gabel = Essen, Tropfen = Bolus, Aufnahme-Schema, Mittel ähnlicher Mahlzeiten, Kacheln.
+// Runde 7 (docs/design/feinschliff-vorschau.html, „Verlauf schneller, ohne Scrollen“): Kennzahlen als 2 × 2 Kacheln, Legende neben der
+// Zeitwahl, KH-Faktor hier (im Ergebnis nicht mehr), Bestandteile als Zeile mit Blatt, Löschen im Menü ··· neben „Fertig“,
+// Hinweis zu den Kurven hinter dem ⓘ. Der Aufbau überlappt statt nacheinander: fertig nach rund 0,9 s statt 2,6 s.
 struct MealPanel: View {
     @Environment(Model.self) private var model
     @Environment(UI.self) private var ui
     let id: String
     @State private var hours = 3
     @State private var detail: MealDetail?
-    // Aufbau nach „Eintragen“ (Runde 6): Nährwerte fliegen ein, Kurven wachsen, Ringe erscheinen, dann die Liste.
     @State private var introPending = false
     @State private var chipsIn = 3
     @State private var grow: Date?
     @State private var listIn = true
     @State private var curvesHaptic = 0
     @State private var factorHaptic = 0
+    @State private var showParts = false
+    @State private var info = false
+    @State private var confirmDelete = false
 
     var body: some View {
-        Fitting {
-            VStack(alignment: .leading, spacing: 0) {
-                StepNav(step: 2) { ui.close() }.padding(.bottom, 6)
-                if let d = detail {
-                    let pending = MealPanel.pending(d)
-                    if !pending { Text(MealPanel.day(d.meal.date).uppercased()).font(Theme.mono(10)).tracking(1.6).foregroundStyle(Theme.ink3) }
-                    Text(d.meal.name).font(.system(size: 22, weight: .heavy)).kerning(-0.6).padding(.top, 4)
-                    chips(d, pending: pending).padding(.top, 8)
-                    MealChart(detail: d, pending: pending, grow: grow).frame(height: 172).padding(.horizontal, 8).padding(.vertical, 6)
-                        .background(Theme.card, in: .rect(cornerRadius: 22)).padding(.top, 12)
-                    Seg(options: [("2 Std", 2), ("3", 3), ("4", 4)], value: $hours).frame(maxWidth: .infinity).padding(.top, 11)
-                    Group {
-                        legend(d).padding(.top, 10)
-                        if pending { pendingRows(d).padding(.top, 12) } else { rows(d).padding(.top, 12) }
-                        if let l = model.meals.loggedMeal(id) { parts(l) }
-                        Text(pending ? "Vor dem Bolus: Werte bis jetzt, danach das Aufnahme-Schema und wie es bei ähnlichen Mahlzeiten lief. Daraus entscheidest du selbst; Haze rechnet keine Einheiten aus. Nur privat."
-                             : "Kurven: Aufnahme ins Blut als Schema zum Verstehen (Gamma-Form wie in Daedalos), keine Messung. Haze zeigt nur, was war.")
-                            .font(.caption).foregroundStyle(Theme.ink3).padding(.top, 14)
-                        PrimaryButton(title: "Fertig") { ui.close() }.padding(.top, 14)
-                    }
-                    .opacity(listIn ? 1 : 0).offset(y: listIn ? 0 : 14)
-                } else {
-                    ProgressView().frame(maxWidth: .infinity, minHeight: 200)
+        VStack(alignment: .leading, spacing: 0) {
+            StepNav(step: 2) { ui.close() }.padding(.bottom, 6)
+            if let d = detail {
+                let pending = MealPanel.pending(d)
+                if !pending { Text(MealPanel.day(d.meal.date).uppercased()).font(Theme.mono(10)).tracking(1.6).foregroundStyle(Theme.ink3) }
+                Text(d.meal.name).font(.system(size: 22, weight: .heavy)).kerning(-0.6).lineLimit(1).padding(.top, 4)
+                chips(d, pending: pending).padding(.top, 8)
+                MealChart(detail: d, pending: pending, grow: grow).frame(height: 160).padding(.horizontal, 8).padding(.vertical, 6)
+                    .background(Theme.card, in: .rect(cornerRadius: 22)).padding(.top, 12)
+                HStack {
+                    Seg(options: [("2", 2), ("3", 3), ("4", 4)], value: $hours, unit: "Std")
+                    Spacer(minLength: 6)
+                    legend(d, pending: pending)
                 }
+                .padding(.top, 10)
+                Group {
+                    tiles(d, pending: pending).padding(.top, 12)
+                    group(d, pending: pending).padding(.top, 8)
+                }
+                .opacity(listIn ? 1 : 0).offset(y: listIn ? 0 : 12)
+                Spacer(minLength: 10)
+                HStack(spacing: 10) {
+                    PrimaryButton(title: "Fertig") { ui.close() }
+                    if model.meals.loggedMeal(id) != nil {
+                        Menu {
+                            Button("Mahlzeit löschen", systemImage: "trash", role: .destructive) { confirmDelete = true }
+                        } label: {
+                            Image(systemName: "ellipsis").font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.ink)
+                                .frame(width: 50, height: 50).background(Theme.sink, in: .rect(cornerRadius: 16))
+                        }
+                        .accessibilityLabel("Weitere Aktionen")
+                    }
+                }
+                .opacity(listIn ? 1 : 0)
+            } else {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 200)
             }
-            .padding(.horizontal, 20)
         }
+        .padding(.horizontal, 20)
+        .frame(maxHeight: .infinity, alignment: .top)
         .onAppear {
             if ui.introMeal == id { ui.introMeal = nil; introPending = true; chipsIn = 0; listIn = false }
         }
@@ -594,6 +631,10 @@ struct MealPanel: View {
             detail = await model.meals.detail(id, hours: hours)
             if introPending { introPending = false; await intro() }
         }
+        .sheet(isPresented: $showParts) { if let l = model.meals.loggedMeal(id) { parts(l).presentationDetents([.medium, .large]) } }
+        .confirmationDialog("Mahlzeit löschen?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Löschen", role: .destructive) { Task { await model.meals.delete(id); ui.close(); ui.say("Mahlzeit gelöscht") } }
+        } message: { Text("Auch die Nährwerte in Health werden entfernt.") }
         .sensoryFeedback(.impact(weight: .medium), trigger: curvesHaptic)
         .sensoryFeedback(.impact(weight: .light), trigger: factorHaptic)
     }
@@ -601,19 +642,20 @@ struct MealPanel: View {
     // Direkt nach dem Eintragen, bevor der Bolus aus der Pumpe kommt: Zukunft mit Schema und ähnlichen Mahlzeiten.
     static func pending(_ d: MealDetail) -> Bool { d.meal.bolus == nil && Date.now.timeIntervalSince(d.meal.date) < 3 * 3600 }
 
+    // Nährwerte mit 45 ms Abstand (je 0,32 s), Kurven ab 0,18 s, Ringe ab 0,3 s, Kacheln ab 0,52 s; fertig nach rund 0,9 s.
     private func intro() async {
         for i in 1...3 {
-            try? await Task.sleep(for: .milliseconds(i == 1 ? 60 : 90))
-            withAnimation(.timingCurve(0.3, 0.8, 0.2, 1, duration: 0.56)) { chipsIn = i }
+            if i > 1 { try? await Task.sleep(for: .milliseconds(45)) }
+            withAnimation(.timingCurve(0.3, 0.8, 0.2, 1, duration: 0.32)) { chipsIn = i }
         }
-        try? await Task.sleep(for: .milliseconds(560))
+        try? await Task.sleep(for: .milliseconds(90))
         grow = .now
         curvesHaptic += 1
-        try? await Task.sleep(for: .milliseconds(1000))
-        withAnimation(.easeOut(duration: 0.38)) { listIn = true }
-        try? await Task.sleep(for: .milliseconds(100))
+        try? await Task.sleep(for: .milliseconds(340))
+        withAnimation(.easeOut(duration: 0.24)) { listIn = true }
+        try? await Task.sleep(for: .milliseconds(80))
         factorHaptic += 1
-        try? await Task.sleep(for: .milliseconds(900))
+        try? await Task.sleep(for: .milliseconds(500))
         grow = nil
     }
 
@@ -650,134 +692,140 @@ struct MealPanel: View {
         .padding(.horizontal, 9).padding(.vertical, 5).background(Theme.sink, in: .rect(cornerRadius: 10))
     }
 
-    private func legend(_ d: MealDetail) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 12) {
-                key(Theme.range, "KH"); key(Tone.sick, "Eiweiß"); key(Theme.high, "Fett")
-                Text("Aufnahme, Schema").font(.caption2).foregroundStyle(Theme.ink3)
-            }
-            HStack(spacing: 6) {
-                Circle().strokeBorder(Theme.ink3, lineWidth: 1.2).frame(width: 8, height: 8)
-                Text(d.similar.n >= 2 ? "Mittel aus \(d.similar.n) ähnlichen Mahlzeiten (\(d.similar.names.joined(separator: ", ")))" : "Noch keine zwei ähnlichen Mahlzeiten mit Glukose")
-                    .font(.caption).foregroundStyle(Theme.ink2)
-            }
+    // Legende neben der Zeitwahl; der lange Hinweis zu den Kurven liegt hinter dem ⓘ.
+    private func legend(_ d: MealDetail, pending: Bool) -> some View {
+        HStack(spacing: 9) {
+            key(Theme.range, "KH"); key(Tone.sick, "E"); key(Theme.high, "F")
+            HStack(spacing: 4) { Circle().strokeBorder(Theme.ink3, lineWidth: 1.2).frame(width: 8, height: 8); Text("ähnlich").font(.caption2).foregroundStyle(Theme.ink2) }
+            Button { info = true } label: { Image(systemName: "info.circle").font(.system(size: 15)).foregroundStyle(Theme.ink3).frame(width: 26, height: 28) }
+                .buttonStyle(Press())
+                .accessibilityLabel("Was die Kurven zeigen")
+                .popover(isPresented: $info) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Kurven: Aufnahme ins Blut als Schema zum Verstehen (Gamma-Form wie in Daedalos), keine Messung.")
+                        Text(d.similar.n >= 2 ? "Ringe: Mittel aus \(d.similar.n) ähnlichen Mahlzeiten (\(d.similar.names.joined(separator: ", ")))." : "Ringe: noch keine zwei ähnlichen Mahlzeiten mit Glukose.")
+                        Text(pending ? "Vor dem Bolus: Werte bis jetzt, danach Schema und ähnliche Mahlzeiten. Daraus entscheidest du selbst; Haze rechnet keine Einheiten aus. Nur privat." : "Haze zeigt nur, was war.")
+                    }
+                    .font(.footnote).padding(16).frame(width: 300)
+                    .presentationCompactAdaptation(.popover)
+                }
         }
     }
 
     private func key(_ c: Color, _ t: String) -> some View {
-        HStack(spacing: 4) { RoundedRectangle(cornerRadius: 2).fill(c.opacity(0.5)).frame(width: 12, height: 7); Text(t).font(.caption2).foregroundStyle(Theme.ink2) }
+        HStack(spacing: 4) { RoundedRectangle(cornerRadius: 2).fill(c.opacity(0.5)).frame(width: 10, height: 6); Text(t).font(.caption2).foregroundStyle(Theme.ink2) }
     }
 
-    // Alles in Zeilen (Nojo): KH-Faktor mit Belastung, dann Anstieg, Spitze, später Anstieg, Zeit im Ziel; Zeit grau in der Mitte.
-    private func rows(_ d: MealDetail) -> some View {
-        let t = d.tiles, hm = { (m: Double) in let i = Int(m); return "\(i / 60):\(String(format: "%02d", i % 60))" }
+    // Vier Kacheln (2 × 2): nach dem Bolus Anstieg, Spitze, später, im Ziel; davor dasselbe aus ähnlichen Mahlzeiten und „Bolus kommt“.
+    private func tiles(_ d: MealDetail, pending: Bool) -> some View {
+        let hm = { (m: Double) in let i = Int(m); return "\(i / 60):\(String(format: "%02d", i % 60))" }
+        let cols = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+        return LazyVGrid(columns: cols, spacing: 8) {
+            if pending {
+                let t = d.similar.tiles
+                tile("Spitze", t?.peak.map { "ähnliche · \(hm($0.after))" } ?? "noch keine", t?.peak.map { $0.value.whole } ?? "–", t?.peak.map { Ink.now($0.value) })
+                let none = hours < 3 ? "ab 3 Std" : "nicht im Fenster"
+                let lateSub: String = t?.late.map { "ähnliche · \(hm($0.after))" } ?? none
+                tile("Später", lateSub, t?.late.map { $0.value.whole } ?? "–", t?.late.map { Ink.now($0.value) })
+                tile("Im Ziel", "ähnliche · \(hours) Std", t?.inRange.map { "\($0.whole) %" } ?? "–")
+                tile("Bolus", "aus der Pumpe", "–", Theme.ink3)
+            } else {
+                let t = d.tiles
+                tile("Anstieg", "ab dem Essen", t.rise.map { ($0 >= 0 ? "+" : "−") + abs($0).whole } ?? "–")
+                tile("Spitze", t.peak.map { "nach \(hm($0.after))" } ?? "keine Werte", t.peak.map { $0.value.whole } ?? "–", t.peak.map { Ink.now($0.value) })
+                let none = hours < 3 ? "ab 3 Std" : "nicht im Fenster"
+                let lateSub: String = t.late.map { "nach \(hm($0.after))" } ?? none
+                tile("Später", lateSub, t.late.map { $0.value.whole } ?? "–", t.late.map { Ink.now($0.value) })
+                tile("Im Ziel", "in \(hours) Std", t.inRange.map { "\($0.whole) %" } ?? "–")
+            }
+        }
+    }
+
+    private func tile(_ l: String, _ sub: String, _ v: String, _ c: Color? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                Text(l.uppercased()).font(Theme.mono(9.5)).tracking(0.6).foregroundStyle(Theme.ink3)
+                Spacer(minLength: 2)
+                Text(sub).font(Theme.mono(9.5)).foregroundStyle(Theme.ink3).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            Text(v).font(.system(size: 21, weight: .heavy)).kerning(-0.5).monospacedDigit().foregroundStyle(c ?? Theme.ink).lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .padding(.horizontal, 11).padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.card, in: .rect(cornerRadius: 14))
+        .accessibilityElement(children: .combine)
+    }
+
+    // KH-Faktor (nur Anzeige, nur privat) und Bestandteile als Zeile, die ein Blatt öffnet.
+    private func group(_ d: MealDetail, pending: Bool) -> some View {
+        let f = model.meals.factor, logged = model.meals.loggedMeal(id)
         return VStack(spacing: 0) {
-            if let f = d.factor {
+            if (pending ? f != nil : d.factor != nil) {
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("KH-Faktor").font(.system(size: 15, weight: .semibold))
-                        HStack(spacing: 0) {
-                            Text(f.load.value).foregroundStyle(f.load.high ? FactorCard.green : Theme.ink2)
-                            if let r = f.load.reason { Text(" · \(r)").foregroundStyle(Theme.ink2) }
+                        Text(pending ? "KH-Faktor jetzt" : "KH-Faktor").font(.system(size: 15, weight: .semibold))
+                        if let l = pending ? f?.load : d.factor?.load {
+                            HStack(spacing: 0) {
+                                Text(l.value).foregroundStyle(l.high ? MealInk.green : Theme.ink2)
+                                if let r = l.reason { Text(" · \(r)").foregroundStyle(Theme.ink2) }
+                            }
+                            .font(.caption).lineLimit(1)
                         }
-                        .font(.caption).lineLimit(1)
                     }
                     Spacer(minLength: 4)
-                    Text("gebolt").font(.caption).foregroundStyle(Theme.ink2)
-                    Text("\(f.bolused.oneDecimal) g").font(.system(size: 16, weight: .heavy)).monospacedDigit()
-                    Text("→").foregroundStyle(Theme.ink3)
-                    Text(f.after.map { "\($0.oneDecimal) g" } ?? "–").font(.system(size: 16, weight: .heavy)).monospacedDigit()
-                }
-                .padding(.horizontal, 14).padding(.vertical, 7).frame(minHeight: 44)
-                .accessibilityElement(children: .combine)
-                Divider().opacity(0.5)
-            }
-            row("Anstieg", "ab dem Essen", t.rise.map { ($0 >= 0 ? "+" : "−") + abs($0).whole + " mg/dl" } ?? "–")
-            Divider().opacity(0.5)
-            row("Spitze", t.peak.map { "nach \(hm($0.after))" } ?? "keine Werte", t.peak.map { $0.value.whole } ?? "–", t.peak.map { Ink.now($0.value) })
-            Divider().opacity(0.5)
-            if let l = t.late {
-                row("Später Anstieg", "nach \(hm(l.after))", l.value.whole, Ink.now(l.value))
-            } else {
-                row("Später Anstieg", hours < 3 ? "erst ab 3 Std" : "nicht im Fenster", "–")
-            }
-            Divider().opacity(0.5)
-            row("Im Ziel", "in \(hours) Std", t.inRange.map { "\($0.whole) %" } ?? "–")
-        }
-        .background(Theme.card, in: .rect(cornerRadius: 16))
-    }
-
-    // Vor dem Bolus: KH-Faktor jetzt (Schätzung, Pumpe, Belastung), dann was ähnliche Mahlzeiten zeigten. Haze rechnet keine Einheiten aus.
-    private func pendingRows(_ d: MealDetail) -> some View {
-        let t = d.similar.tiles, f = model.meals.factor, hm = { (m: Double) in let i = Int(m); return "\(i / 60):\(String(format: "%02d", i % 60))" }
-        return VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("KH-Faktor jetzt").font(.system(size: 15, weight: .semibold))
-                    if let l = f?.load {
-                        HStack(spacing: 0) {
-                            Text(l.value).foregroundStyle(l.high ? FactorCard.green : Theme.ink2)
-                            if let r = l.reason { Text(" · \(r)").foregroundStyle(Theme.ink2) }
+                    VStack(alignment: .trailing, spacing: 1) {
+                        if pending {
+                            Text(f?.value.map { "\($0.oneDecimal) g/E" } ?? "–").font(.system(size: 17, weight: .heavy)).monospacedDigit()
+                            if let p = f?.pump { Text("Pumpe \(p.oneDecimal)").font(.caption).foregroundStyle(Theme.ink2) }
+                        } else if let x = d.factor {
+                            Text("\(x.bolused.oneDecimal) → \(x.after.map { $0.oneDecimal } ?? "–") g").font(.system(size: 16, weight: .heavy)).monospacedDigit()
+                            Text("gebolt → laut Verlauf").font(.caption).foregroundStyle(Theme.ink2)
                         }
-                        .font(.caption).lineLimit(1)
                     }
                 }
-                Spacer(minLength: 4)
-                if let p = f?.pump { Text("Pumpe \(p.oneDecimal) g").font(.caption).foregroundStyle(Theme.ink2) }
-                Text(f?.value.map { "\($0.oneDecimal) g/E" } ?? "–").font(.system(size: 17, weight: .heavy)).monospacedDigit().frame(minWidth: 76, alignment: .trailing)
+                .padding(.horizontal, 14).padding(.vertical, 7).frame(minHeight: 50)
+                .accessibilityElement(children: .combine)
+                if logged != nil { Divider().opacity(0.5) }
             }
-            .padding(.horizontal, 14).padding(.vertical, 7).frame(minHeight: 44)
-            .accessibilityElement(children: .combine)
-            Divider().opacity(0.5)
-            row("Spitze", t?.peak.map { "ähnliche · nach \(hm($0.after))" } ?? "noch keine ähnlichen", t?.peak.map { $0.value.whole } ?? "–", t?.peak.map { Ink.now($0.value) })
-            Divider().opacity(0.5)
-            if let l = t?.late {
-                row("Später Anstieg", "ähnliche · nach \(hm(l.after))", l.value.whole, Ink.now(l.value))
-            } else {
-                row("Später Anstieg", hours < 3 ? "erst ab 3 Std" : "nicht im Fenster", "–")
+            if let l = logged {
+                Button { showParts = true } label: {
+                    HStack(spacing: 8) {
+                        Text("\(l.items.count) Bestandteil\(l.items.count == 1 ? "" : "e")").font(.system(size: 15, weight: .semibold))
+                        Spacer()
+                        Text("\(l.total.kh.whole) g KH · \(l.total.fpe.oneDecimal) FPE").font(.caption).foregroundStyle(Theme.ink2)
+                        FolioIcon(icon: .chev, size: 14, color: Theme.ink3)
+                    }
+                    .padding(.horizontal, 14).frame(minHeight: 48).contentShape(.rect)
+                }
+                .buttonStyle(RowPress())
+                .foregroundStyle(Theme.ink)
             }
-            Divider().opacity(0.5)
-            row("Im Ziel", "ähnliche · \(hours) Std", t?.inRange.map { "\($0.whole) %" } ?? "–")
-            Divider().opacity(0.5)
-            row("Bolus", "kommt aus der Pumpe", "–", Theme.ink3)
         }
         .background(Theme.card, in: .rect(cornerRadius: 16))
-    }
-
-    private func row(_ l: String, _ sub: String, _ v: String, _ c: Color? = nil) -> some View {
-        HStack(spacing: 8) {
-            Text(l).font(.system(size: 15, weight: .semibold))
-            Spacer(minLength: 4)
-            Text(sub).font(.caption).foregroundStyle(Theme.ink2)
-            Text(v).font(.system(size: 17, weight: .heavy)).monospacedDigit().foregroundStyle(c ?? Theme.ink).frame(minWidth: 76, alignment: .trailing)
-        }
-        .padding(.horizontal, 14).padding(.vertical, 7).frame(minHeight: 40)
-        .accessibilityElement(children: .combine)
     }
 
     private func parts(_ l: LoggedMeal) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Head(label: "Bestandteile") { Text("\(l.total.fpe.oneDecimal) FPE").font(Theme.mono(11)).foregroundStyle(Theme.ink2) }
-            VStack(spacing: 0) {
-                ForEach(l.items) { i in
-                    HStack {
-                        Text(i.name).font(.system(size: 14)).lineLimit(1)
-                        Spacer()
-                        Text("\(i.menge.whole) \(i.einheit)").font(.system(size: 13)).foregroundStyle(Theme.ink2).monospacedDigit()
-                        Text("\(i.kh.whole) g").font(Theme.mono(12)).frame(width: 46, alignment: .trailing)
+            Text("Bestandteile").font(.system(size: 20, weight: .heavy)).kerning(-0.4).padding(.bottom, 12)
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(l.items) { i in
+                        HStack {
+                            Text(i.name).font(.system(size: 14)).lineLimit(1)
+                            Spacer()
+                            Text("\(i.menge.whole) \(i.einheit)").font(.system(size: 13)).foregroundStyle(Theme.ink2).monospacedDigit()
+                            Text("\(i.kh.whole) g").font(Theme.mono(12)).frame(width: 46, alignment: .trailing)
+                        }
+                        .padding(.horizontal, 14).frame(minHeight: 44)
+                        if i.id != l.items.last?.id { Divider().opacity(0.5) }
                     }
-                    .padding(.horizontal, 14).frame(minHeight: 44)
                 }
+                .background(Theme.card, in: .rect(cornerRadius: 16))
             }
-            .background(Theme.card, in: .rect(cornerRadius: 16))
-            Button(role: .destructive) {
-                Task { await model.meals.delete(l.id); ui.close(); ui.say("Mahlzeit gelöscht") }
-            } label: {
-                Text("Löschen").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.low).frame(maxWidth: .infinity, minHeight: 46)
-            }
-            .buttonStyle(Press(feel: .danger))
-            .padding(.top, 8)
+            .scrollBounceBehavior(.basedOnSize)
         }
+        .padding(20)
+        .presentationBackground(Theme.paper)
     }
 }
 
@@ -791,7 +839,7 @@ struct FlyIn: ViewModifier {
 struct MealChart: View {
     let detail: MealDetail
     var pending = false
-    // Startzeit des Aufbaus: Kurven wachsen von unten (KH, Eiweiß, Fett versetzt), Ringe erscheinen von links nach rechts.
+    // Startzeit des Aufbaus: Kurven wachsen von unten (KH, Eiweiß, Fett versetzt, je 0,42 s), Ringe erscheinen in 0,3 s von links nach rechts.
     var grow: Date?
 
     var body: some View {
@@ -834,7 +882,7 @@ struct MealChart: View {
         // Aufnahme-Schema als Flächen am Boden, gemeinsam skaliert (höchste Rate = 42 % der Höhe).
         let top = max(1, detail.curves.flatMap { $0.dropFirst() }.max() ?? 1), base = padT + h
         for (k, c) in [(1, Theme.range), (2, Tone.sick), (3, Theme.high)] {
-            let pts = detail.curves.filter { $0.count == 4 }, g = CGFloat(ease((t - 0.15 * Double(k - 1)) / 0.65))
+            let pts = detail.curves.filter { $0.count == 4 }, g = CGFloat(ease((t - 0.07 * Double(k - 1)) / 0.42))
             guard pts.contains(where: { $0[k] > 0 }), g > 0 else { continue }
             var a = Path()
             a.move(to: CGPoint(x: x(pts[0][0]), y: base))
@@ -846,7 +894,7 @@ struct MealChart: View {
         }
 
         let ghost = detail.similar.points.filter { $0.count == 2 }
-        for p in ghost.prefix(Int(Double(ghost.count) * min(1, max(0, (t - 0.5) / 0.6)))) {
+        for p in ghost.prefix(Int(Double(ghost.count) * min(1, max(0, (t - 0.12) / 0.3)))) {
             ctx.stroke(Path(ellipseIn: CGRect(x: x(p[0]) - 2.6, y: y(p[1]) - 2.6, width: 5.2, height: 5.2)), with: .color(Theme.ink3.opacity(0.8)), lineWidth: 1.1)
         }
         for p in detail.points where p.count == 2 {

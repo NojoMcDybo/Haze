@@ -24,11 +24,13 @@ function sleepGroups(samples){
  for(const s of list){const g=groups.at(-1);if(g&&s.start-g.end<=2*HOUR){g.items.push(s);g.end=Math.max(g.end,s.end);}else groups.push({start:s.start,end:s.end,items:[s]});}
  return groups;
 }
-// Phasen der letzten Nacht (ab 3 h Schlaf) für das Widget Schlaf + Glukose: [[start,end,deep|light|rem|awake]].
-export function lastNight(samples=[]){
- const g=sleepGroups(samples).filter(g=>g.items.reduce((m,s)=>m+(s.stage!=='awake'?s.end-s.start:0),0)>=3*HOUR).at(-1);
- return g?{start:g.start,end:g.end,stages:g.items.map(s=>[s.start,s.end,STAGE[s.stage]])}:null;
+// Nächte mit Phasen (ab 3 h Schlaf), älteste zuerst: [[start,end,deep|light|rem|awake]]. Für den Verlauf auf „Jetzt“.
+export function sleepStages(samples=[]){
+ return sleepGroups(samples).filter(g=>g.items.reduce((m,s)=>m+(s.stage!=='awake'?s.end-s.start:0),0)>=3*HOUR)
+  .map(g=>({start:g.start,end:g.end,stages:g.items.map(s=>[s.start,s.end,STAGE[s.stage]])}));
 }
+// Phasen der letzten Nacht für das Widget Schlaf + Glukose.
+export function lastNight(samples=[]){return sleepStages(samples).at(-1)??null;}
 export function sleepNights(samples=[],tz){
  return sleepGroups(samples).map(g=>{
   const m={deep:0,light:0,rem:0,awake:0};for(const s of g.items)m[STAGE[s.stage]]+=(s.end-s.start)/MIN;

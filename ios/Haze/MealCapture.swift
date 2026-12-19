@@ -10,14 +10,21 @@ import Vision
 // von welchen Seiten gefilmt wurde. Loslassen = fertig. Nach links ziehen schaltet die Kamera aus (nur Ton).
 
 // Spracherkennung auf dem Gerät, solange gehalten wird. Nicht an den Main Actor gebunden: Tap und Erkennung laufen im Audio-Thread.
+// Runde 7: Audio-Sitzung und Engine starten und stoppen auf einer eigenen Warteschlange (vorher ruckelte der Haupt-Thread beim
+// Aufsetzen des Fingers), der Pegel geht höchstens 30-mal je Sekunde an die Oberfläche, und beim Stoppen wartet Haze auf das
+// letzte Ergebnis (bis 2 s) statt nach festen 600 ms abzubrechen – sonst fehlte oft das letzte Wort, bei „Apfel“ also alles.
 @Observable
 final class Listener: @unchecked Sendable {
     private(set) var text = ""
     private(set) var level = 0.0
+    private(set) var failed: String?
     @ObservationIgnored private let audio = AVAudioEngine()
     @ObservationIgnored private var request: SFSpeechAudioBufferRecognitionRequest?
     @ObservationIgnored private var task: SFSpeechRecognitionTask?
     @ObservationIgnored private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "de-DE"))
+    @ObservationIgnored private let queue = DispatchQueue(label: "de.nojo.haze.audio", qos: .userInitiated)
+    // Letztes Ergebnis: wird beim Stoppen erfüllt, sobald die Erkennung „fertig“ meldet (oder abbricht).
+    @ObservationIgnored private let lastBox = Once()
 
     static var allowed: Bool { SFSpeechRecognizer.authorizationStatus() == .authorized && AVAudioApplication.shared.recordPermission == .granted }
 
@@ -27,7 +34,15 @@ final class Listener: @unchecked Sendable {
         return speech && mic
     }
 
-    func start() throws {
+    func start() {
+        queue.async { [self] in
+            do { try run() } catch {
+                DispatchQueue.main.async { self.failed = "Mikrofon startet nicht: \(error.localizedDescription)" }
+            }
+        }
+    }
+
+    private func run() throws {
         let s = AVAudioSession.sharedInstance()
         try s.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker])
         try s.setActive(true)
@@ -38,21 +53,31 @@ final class Listener: @unchecked Sendable {
         if recognizer?.supportsOnDeviceRecognition == true { req.requiresOnDeviceRecognition = true }
         request = req
         let input = audio.inputNode
-        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0), block: Self.tap(req) { [weak self] v in
+        let meter = Meter()
+        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0), block: Self.tap(req, meter) { [weak self] v in
             DispatchQueue.main.async { self?.level = self.map { $0.level * 0.5 + v * 0.5 } ?? v }
         })
         audio.prepare()
         try audio.start()
-        task = recognizer?.recognitionTask(with: req) { [weak self] r, _ in
-            guard let t = r?.bestTranscription.formattedString else { return }
-            DispatchQueue.main.async { self?.text = t }
+        let done = lastBox
+        task = recognizer?.recognitionTask(with: req) { [weak self] r, e in
+            if let t = r?.bestTranscription.formattedString { DispatchQueue.main.async { self?.text = t } }
+            if r?.isFinal == true || e != nil { done.fire(r?.bestTranscription.formattedString) }
         }
     }
 
-    private static func tap(_ req: SFSpeechAudioBufferRecognitionRequest, level: @escaping @Sendable (Double) -> Void) -> AVAudioNodeTapBlock {
+    fileprivate var hasTask: Bool { task != nil }
+    fileprivate func finalResult(seconds: Double) async -> String? { await lastBox.wait(seconds: seconds) }
+
+    // Pegel je Puffer (~47 je Sekunde), weitergegeben höchstens alle 33 ms.
+    private final class Meter: @unchecked Sendable { var at = 0.0 }
+
+    private static func tap(_ req: SFSpeechAudioBufferRecognitionRequest, _ meter: Meter, level: @escaping @Sendable (Double) -> Void) -> AVAudioNodeTapBlock {
         { buf, _ in
             req.append(buf)
-            guard let ch = buf.floatChannelData?[0], buf.frameLength > 0 else { return }
+            let now = CACurrentMediaTime()
+            guard now - meter.at >= 1.0 / 30, let ch = buf.floatChannelData?[0], buf.frameLength > 0 else { return }
+            meter.at = now
             var sum: Float = 0
             for i in 0..<Int(buf.frameLength) { sum += ch[i] * ch[i] }
             // RMS in dB, −50 … −10 dB auf 0 … 1
@@ -61,51 +86,111 @@ final class Listener: @unchecked Sendable {
         }
     }
 
-    /// Hält an und wartet kurz auf das letzte Ergebnis.
+    /// Hält an und wartet auf das letzte Ergebnis (höchstens 2 s).
     func stop() async -> String {
-        audio.stop()
-        audio.inputNode.removeTap(onBus: 0)
-        request?.endAudio()
-        try? await Task.sleep(for: .milliseconds(600))
-        task?.cancel()
-        task = nil; request = nil
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        level = 0
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            queue.async { [self] in
+                if audio.isRunning { audio.stop() }
+                audio.inputNode.removeTap(onBus: 0)
+                request?.endAudio()
+                c.resume()
+            }
+        }
+        let last = await lastResult()
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            queue.async { [self] in
+                task?.cancel()
+                task = nil; request = nil
+                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+                c.resume()
+            }
+        }
+        await MainActor.run { if let last, !last.isEmpty { text = last }; level = 0 }
         return text
     }
 }
 
+extension Listener {
+    fileprivate func lastResult() async -> String? {
+        guard hasTask else { return nil }
+        return await finalResult(seconds: 2)
+    }
+}
+
+// Einmal erfüllbares Ergebnis mit Wartezeit; sicher aus beliebigen Threads.
+final class Once: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: String??
+    private var waiters: [CheckedContinuation<String?, Never>] = []
+
+    func fire(_ v: String?) {
+        lock.lock()
+        guard value == nil else { lock.unlock(); return }
+        value = .some(v)
+        let w = waiters; waiters = []
+        lock.unlock()
+        for c in w { c.resume(returning: v) }
+    }
+
+    func wait(seconds: Double) async -> String? {
+        Task { [weak self] in try? await Task.sleep(for: .seconds(seconds)); self?.fire(nil) }
+        return await withCheckedContinuation { c in
+            lock.lock()
+            if let v = value { lock.unlock(); c.resume(returning: v); return }
+            waiters.append(c)
+            lock.unlock()
+        }
+    }
+}
+
+// Runde 7: ARKit liefert die Bilder auf eine eigene Warteschlange (vorher auf den Haupt-Thread, der dann mit SwiftUI um
+// jedes Bild rang). Vision und JPEG laufen auf einer zweiten; höchstens zwei Aufträge gleichzeitig, damit ARKit seine
+// Bildpuffer zurückbekommt (sonst stockt die Kamera). An die Oberfläche geht nur, was sich wirklich ändert.
 @Observable
 final class Capture: NSObject, ARSessionDelegate, @unchecked Sendable {
     enum Mode { case video, ton }
-    var mode = Mode.video { didSet { if mode != oldValue { mode == .ton ? session.pause() : runAR(reset: false) } } }
+    var mode = Mode.video {
+        didSet {
+            guard mode != oldValue else { return }
+            filming = mode == .video
+            mode == .ton ? session.pause() : runAR(reset: false)
+        }
+    }
     let started = Date.now
     let listener = Listener()
     @ObservationIgnored let session = ARSession()
     private(set) var plateCm: Double?
     // 32 Sektoren rund um den Teller; voll ist der Ring bei einem halben Kreis (90–180° schafft man in 5 s am Tisch).
-    private(set) var covered = Set<Int>()
-    var progress: Double { min(1, Double(covered.count) / 16) }
+    private(set) var progress = 0.0
     private(set) var found: [MealItem] = []
     private(set) var keyframes: [Data] = []
     private(set) var plateEvents = 0
     // Erstes Kamerabild da: bis dahin „Mikro läuft · Kamera startet“.
     private(set) var cameraReady = false
-    @ObservationIgnored private var sawFrame = false
     @ObservationIgnored var lookup: ((String) async -> Food?)?
+    // Ab hier nur auf `arQueue` (Zustand der Bildauswertung).
+    @ObservationIgnored private var filming = true
+    @ObservationIgnored private var sawFrame = false
+    @ObservationIgnored private var covered = Set<Int>()
     @ObservationIgnored private var codes = Set<String>()
     @ObservationIgnored private var center: simd_float3?
     @ObservationIgnored private var samples: [Double] = []
     @ObservationIgnored private var visionAt = Date.distantPast
     @ObservationIgnored private var keyAt = Date.distantPast
     @ObservationIgnored private var busy = false
-    @ObservationIgnored private let queue = DispatchQueue(label: "de.nojo.haze.capture", qos: .userInitiated)
+    @ObservationIgnored private var jobs = 0
+    @ObservationIgnored private var kept = 0
+    @ObservationIgnored private var measured = false
+    @ObservationIgnored private let arQueue = DispatchQueue(label: "de.nojo.haze.ar", qos: .userInteractive)
+    @ObservationIgnored private let work = DispatchQueue(label: "de.nojo.haze.capture", qos: .userInitiated)
     @ObservationIgnored private let ci = CIContext()
     static let maxKeyframes = 12
 
     // video: false beim Diktat über das Mikro rechts, dann startet ARKit gar nicht.
     func start(video: Bool = true) {
-        try? listener.start()
+        listener.start()
+        filming = mode == .video
+        session.delegateQueue = arQueue
         session.delegate = self
         // Mikro läuft schon; ARKit braucht einen Moment und kommt danach.
         if video { DispatchQueue.main.async { self.runAR(reset: true) } }
@@ -124,25 +209,31 @@ final class Capture: NSObject, ARSessionDelegate, @unchecked Sendable {
 
     func session(_ session: ARSession, didUpdate frame: ARFrame) {
         if !sawFrame { sawFrame = true; DispatchQueue.main.async { self.cameraReady = true } }
-        guard mode == .video else { return }
+        guard filming else { return }
         let cam = frame.camera.transform.columns.3
         var tracking = false
         if case .normal = frame.camera.trackingState { tracking = true }
         if let c = center, tracking {
             let v = simd_float3(cam.x, cam.y, cam.z) - c
             let a = atan2(Double(v.z), Double(v.x)), s = Int(((a + .pi) / (2 * .pi) * 32).rounded(.down)) % 32
-            if v.y > 0.08, !covered.contains(s) { covered.insert(s); keyframe(frame.capturedImage) }
+            if v.y > 0.08, !covered.contains(s) {
+                covered.insert(s)
+                let p = min(1, Double(covered.count) / 16)
+                DispatchQueue.main.async { self.progress = p }
+                keyframe(frame.capturedImage)
+            }
         } else if center == nil, Date.now.timeIntervalSince(started) > 2, Date.now.timeIntervalSince(keyAt) > 0.8 {
             // Kein Teller gefunden: trotzdem ein paar Bilder fürs Modell.
             keyframe(frame.capturedImage)
         }
-        guard !busy, Date.now.timeIntervalSince(visionAt) > 0.4 else { return }
+        guard !busy, jobs < 2, Date.now.timeIntervalSince(visionAt) > 0.4 else { return }
         busy = true
+        jobs += 1
         visionAt = .now
         let buf = frame.capturedImage
-        queue.async { [weak self] in
+        work.async { [weak self] in
             let r = Self.detect(buf)
-            DispatchQueue.main.async { self?.busy = false; self?.handle(r) }
+            self?.arQueue.async { self?.busy = false; self?.jobs -= 1; self?.handle(r) }
         }
     }
 
@@ -179,23 +270,31 @@ final class Capture: NSObject, ARSessionDelegate, @unchecked Sendable {
         guard d > 0.12, d < 0.4 else { return }
         samples.append(d)
         guard samples.count >= 3 else { return }
-        let m = samples.sorted()[samples.count / 2]
-        if plateCm == nil { plateEvents += 1; center = p(b.midX, b.midY); keyframe(frame.capturedImage) }
-        plateCm = (m * 100).rounded()
+        let m = samples.sorted()[samples.count / 2], cm = (m * 100).rounded()
+        if !measured { measured = true; center = p(b.midX, b.midY); keyframe(frame.capturedImage); DispatchQueue.main.async { self.plateEvents += 1 } }
+        DispatchQueue.main.async { if self.plateCm != cm { self.plateCm = cm } }
     }
 
     // Scharfes Hochformat-Bild, lange Seite 1000 px, als JPEG ohne Metadaten (CIImage aus dem Kamerapuffer hat kein EXIF/GPS).
+    // Läuft gerade schon ein Auftrag mehr, fällt das Bild weg (der nächste Sektor bringt ein neues).
     private func keyframe(_ buf: CVPixelBuffer) {
-        guard keyframes.count < Self.maxKeyframes else { return }
+        guard kept < Self.maxKeyframes, jobs < 2 else { return }
         keyAt = .now
+        kept += 1
+        jobs += 1
         let img = CIImage(cvPixelBuffer: buf).oriented(.right)
-        queue.async { [weak self] in
+        work.async { [weak self] in
             guard let self else { return }
             let s = 1000 / max(img.extent.width, img.extent.height)
             let small = img.transformed(by: CGAffineTransform(scaleX: s, y: s))
-            guard let cs = CGColorSpace(name: CGColorSpace.sRGB),
-                  let jpg = self.ci.jpegRepresentation(of: small, colorSpace: cs, options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.7]) else { return }
-            DispatchQueue.main.async { if self.keyframes.count < Self.maxKeyframes { self.keyframes.append(jpg) } }
+            let jpg = CGColorSpace(name: CGColorSpace.sRGB).flatMap {
+                self.ci.jpegRepresentation(of: small, colorSpace: $0, options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.7])
+            }
+            self.arQueue.async {
+                self.jobs -= 1
+                guard let jpg else { self.kept -= 1; return }
+                DispatchQueue.main.async { if self.keyframes.count < Self.maxKeyframes { self.keyframes.append(jpg) } }
+            }
         }
     }
 }
@@ -217,13 +316,14 @@ struct RecButton: View {
     enum Phase { case idle, live, done }
     var size: CGFloat = 76
     var phase = Phase.idle
-    var level = 0.0
+    // Pegel direkt vom Listener, gelesen nur im Zeitstrahl: so zeichnet nur der Knopf neu, nicht die ganze Leiste.
+    var listener: Listener?
     var progress = 0.0
 
     var body: some View {
         let live = phase == .live, core = live ? size * 0.34 : size * 0.6
         TimelineView(.animation(minimumInterval: 1 / 30, paused: !live)) { tl in
-            let seed = tl.date.timeIntervalSinceReferenceDate * 7
+            let seed = tl.date.timeIntervalSinceReferenceDate * 7, level = live ? listener?.level ?? 0 : 0
             Canvas { ctx, sz in
                 let c = CGPoint(x: sz.width / 2, y: sz.height / 2), r0 = size * 0.4, rm = size * 0.5 - 2
                 for i in 0..<40 {
@@ -234,7 +334,8 @@ struct RecButton: View {
                     var p = Path()
                     p.move(to: CGPoint(x: c.x + r0 * cos(a), y: c.y + r0 * sin(a)))
                     p.addLine(to: CGPoint(x: c.x + l * cos(a), y: c.y + l * sin(a)))
-                    ctx.stroke(p, with: .color(Double(i) / 40 < progress ? Tone.range : .white.opacity(0.7)), style: StrokeStyle(lineWidth: size * 0.032, lineCap: .round))
+                    // Ruhend ohne dunkle Kapsel (Runde 7): Balken in der Textfarbe, damit sie auch im hellen Modus zu sehen sind.
+                    ctx.stroke(p, with: .color(Double(i) / 40 < progress ? Tone.range : phase == .idle ? Theme.ink2 : .white.opacity(0.7)), style: StrokeStyle(lineWidth: size * 0.032, lineCap: .round))
                 }
             }
         }
@@ -255,7 +356,7 @@ struct RecButton: View {
 struct RecordControl: View {
     static let reach: CGFloat = 100
     var phase: RecButton.Phase
-    var level: Double
+    var listener: Listener?
     var progress: Double
     var locked: Bool
     @Binding var pull: Double
@@ -268,7 +369,7 @@ struct RecordControl: View {
 
     var body: some View {
         let holding = down != nil || locked || phase == .done
-        RecButton(size: holding ? 100 : 76, phase: phase, level: level, progress: progress)
+        RecButton(size: holding ? 100 : 76, phase: phase, listener: listener, progress: progress)
             .padding(holding ? 0 : 7)
             .keyframeAnimator(initialValue: 1.0, trigger: taps) { v, k in v.scaleEffect(k) } keyframes: { _ in
                 SpringKeyframe(0.82, duration: 0.07); SpringKeyframe(1.06, duration: 0.12); SpringKeyframe(1, duration: 0.1)
@@ -405,7 +506,9 @@ struct CaptureLayer: View {
                 .padding(.top, 58)
                 if video { chips.padding(.top, 14) }
                 Spacer()
-                if video { said.padding(.horizontal, 14).padding(.bottom, 170) }
+                // Feste Knopfzone unten (Runde 7): gehaltener Knopf 100 pt plus Hinweis reichen bis ~190 pt über den Rand,
+                // die Zeile endet 16 pt über der Zone (vorher 170 pt, beide überschnitten sich).
+                if video { said.padding(.horizontal, 14).padding(.bottom, CaptureLayer.zone + 16) }
             }
         }
         .animation(.easeInOut(duration: 0.25), value: video)
@@ -438,6 +541,7 @@ struct CaptureLayer: View {
     }
 
     private var video: Bool { capture.mode == .video }
+    static let zone: CGFloat = 200
 
     private var chips: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -468,9 +572,10 @@ struct CaptureLayer: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 5) { FolioIcon(icon: .mic, size: 12, color: Color(white: 0.63)); Text("DU SAGST").font(Theme.mono(10.5)).tracking(0.8) }
                 .foregroundStyle(Color(white: 0.63))
-            Text(capture.listener.text.isEmpty ? "…" : capture.listener.text)
-                .font(.system(size: 17, weight: .medium)).foregroundStyle(capture.listener.text.isEmpty ? Color(white: 0.49) : .white)
-                .lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
+            // Höchstens drei Zeilen; ältere Wörter fallen oben weg, statt dass die Zeile nach unten wächst.
+            Text(capture.listener.failed ?? (capture.listener.text.isEmpty ? "…" : capture.listener.text))
+                .font(.system(size: 17, weight: .medium)).foregroundStyle(capture.listener.failed != nil ? Theme.high : capture.listener.text.isEmpty ? Color(white: 0.49) : .white)
+                .lineLimit(3).truncationMode(.head).frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 16).padding(.vertical, 13)
         .background(.ultraThinMaterial, in: .rect(cornerRadius: 24))
@@ -483,7 +588,7 @@ struct CaptureLayer: View {
             RadialGradient(colors: [Color(red: 0.122, green: 0.259, blue: 0.4), Color(red: 0.067, green: 0.086, blue: 0.11), Color(red: 0.043, green: 0.043, blue: 0.047)],
                            center: UnitPoint(x: 0.5, y: 1.05), startRadius: 0, endRadius: 700)
             Fog().padding(.top, 330)
-            SoundBand(count: 56, height: 120, minHeight: 14, level: capture.listener.level).padding(.horizontal, 14).padding(.top, 330)
+            SoundBand(count: 56, height: 120, minHeight: 14, listener: capture.listener).padding(.horizontal, 14).padding(.top, 330)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 5) { FolioIcon(icon: .mic, size: 12, color: Color(white: 0.63)); Text("DU SAGST · KAMERA AUS").font(Theme.mono(10.5)).tracking(0.8) }
                     .foregroundStyle(Color(white: 0.63))
@@ -492,7 +597,8 @@ struct CaptureLayer: View {
                     .frame(maxWidth: .infinity, minHeight: 140, alignment: .topLeading)
                     .padding(.top, 12)
                 Spacer(minLength: 0).frame(height: 200)
-                HeardChips(heard: model.meals.heard, empty: Assistant.onDevice ? "Lebensmittel erscheinen beim Sprechen" : "Lebensmittel erscheinen nach dem Loslassen")
+                HeardChips(heard: model.meals.heard, empty: Assistant.onDevice ? "Lebensmittel erscheinen beim Sprechen" : "Lebensmittel erscheinen nach dem Loslassen",
+                           searching: model.meals.listening)
             }
             .padding(.horizontal, 22).padding(.top, 112)
         }

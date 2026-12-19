@@ -79,9 +79,13 @@ struct Load: Decodable, Hashable {
     var value: String { load.map { "Belastung \(Int($0))" } ?? (minutes > 0 ? "\(minutes) min Training" : "ruhiger Tag") }
     var reason: String? {
         guard let t = top else { return nil }
-        let kind = ["running": "Lauf", "trail_running": "Lauf", "treadmill_running": "Lauf", "cycling": "Rad", "road_biking": "Rad", "indoor_cycling": "Rad", "mountain_biking": "Rad",
-                    "walking": "Gehen", "hiking": "Wandern", "swimming": "Schwimmen", "lap_swimming": "Schwimmen", "strength_training": "Kraft", "soccer": "Fußball", "basketball": "Basketball"][t.type ?? ""] ?? "Training"
-        return "\(kind) \(t.minutes) min am \(t.part)"
+        return "\(Load.kind(t.type)) \(t.minutes) min am \(t.part)"
+    }
+
+    // Kurzname der Trainingsart (Garmin- und Health-Namen), sonst „Training“.
+    static func kind(_ type: String?) -> String {
+        ["running": "Lauf", "trail_running": "Lauf", "treadmill_running": "Lauf", "cycling": "Rad", "road_biking": "Rad", "indoor_cycling": "Rad", "mountain_biking": "Rad",
+         "walking": "Gehen", "hiking": "Wandern", "swimming": "Schwimmen", "lap_swimming": "Schwimmen", "strength_training": "Kraft", "soccer": "Fußball", "basketball": "Basketball"][type ?? ""] ?? "Training"
     }
 }
 
@@ -162,12 +166,19 @@ final class Meals {
     var plateCm: Double?
     private(set) var assigning = false
     var note: String?
-    // Beim Sprechen (nur Ton): erkannte Zeilen, noch ohne Nährwerte.
+    // Beim Sprechen (nur Ton): erkannte Zeilen, noch ohne Nährwerte; `listening` = die Zuordnung rechnet gerade.
     private(set) var heard: [Heard] = []
+    private(set) var listening = false
+    // Nach dem Loslassen: was gesagt wurde und wer zuordnet (für die Karte „Haze ordnet zu“).
+    private(set) var said = ""
+    // Zuordnung leer: Treffer der gesagten Wörter direkt im BLS, zum Antippen.
+    private(set) var fallback: [Food] = []
     private(set) var factor: CarbFactor?
     @ObservationIgnored weak var model: Model?
     @ObservationIgnored private var hearing: Task<Void, Never>?
     @ObservationIgnored private var heardAt = Date.distantPast
+    @ObservationIgnored private var heardText = ""
+    @ObservationIgnored private var latest = ""
     @ObservationIgnored private var barcodes: [String: Food] = [:]
 
     private var engine: Engine? { model?.engine }
@@ -178,6 +189,8 @@ final class Meals {
         guard let engine else { return }
         list = (try? await engine.meals(Self.payload(logged))) ?? []
         factor = try? await engine.factor(Self.payload(logged))
+        // Verlauf auf „Jetzt“ (48 h) mit denselben Einträgen, damit eine neue Mahlzeit gleich dort erscheint.
+        if let t = try? await engine.timeline(Self.payload(logged)) { model?.timeline = t }
     }
 
     func detail(_ id: String, hours: Int) async -> MealDetail? {
@@ -196,7 +209,9 @@ final class Meals {
     // MARK: Entwurf
 
     func begin() {
+        hearing?.cancel(); hearing = nil
         draft = []; total = MealTotal(); name = ""; time = .now; plateCm = nil; note = nil; heard = []; assigning = false
+        listening = false; said = ""; fallback = []; heardText = ""; latest = ""; heardAt = .distantPast
     }
 
     func resolve() async {
@@ -241,20 +256,35 @@ final class Meals {
 
     // MARK: Zuordnung durch die KI
 
-    // Live beim Sprechen (nur Ton): höchstens alle 1,5 s und nur mit dem Modell auf dem Gerät (kostet nichts, verlässt das iPhone nicht).
+    // Live beim Sprechen: höchstens alle 1,5 s und nur mit dem Modell auf dem Gerät (kostet nichts, verlässt das iPhone nicht).
+    // Runde 7: schon ab einem Wort mit 3 Buchstaben (vorher erst ab 7 Zeichen, „Apfel“ kam nie an), und was während einer
+    // laufenden Zuordnung dazukommt, wird danach noch einmal zugeordnet (vorher fehlten die letzten Wörter).
     func hear(_ text: String) {
-        guard Assistant.onDevice, hearing == nil, Date.now.timeIntervalSince(heardAt) > 1.5, text.count > 6 else { return }
-        heardAt = .now
+        latest = text
+        guard Assistant.onDevice, text != heardText, text.contains(where: \.isLetter),
+              text.split(whereSeparator: { !$0.isLetter }).contains(where: { $0.count >= 3 }) else { return }
+        listening = true
+        guard hearing == nil else { return }
+        let wait = max(0, 1.5 - Date.now.timeIntervalSince(heardAt))
         hearing = Task {
-            if let p = try? await Assistant.local(Assistant.prompt(text: text, bisher: [], plateCm: nil, images: 0)) {
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            guard !Task.isCancelled else { return }
+            let t = latest
+            heardText = t
+            heardAt = .now
+            if let p = try? await Assistant.local(Assistant.prompt(text: t, bisher: [], plateCm: nil, images: 0)), !Task.isCancelled {
                 let items = p.map { MealItem(name: $0.name, suche: $0.suche, menge: $0.menge, einheit: $0.einheit == "ml" ? "ml" : "g", src: "gesagt") }
                 let rows = (try? await engine?.nutrients(items))?.0 ?? items
+                guard !Task.isCancelled else { return }
                 heard = rows.map { r in
                     let kind = r.f * 9 > r.kh * 4 && r.f * 9 >= r.ew * 4 ? "f" : r.ew > r.kh && r.ew * 4 > r.f * 9 ? "ew" : "kh"
-                    return Heard(name: r.name, menge: r.menge, einheit: r.einheit, kind: kind, stated: Meals.stated(r.name, in: text))
+                    return Heard(name: r.name, menge: r.menge, einheit: r.einheit, kind: kind, stated: Meals.stated(r.name, in: t))
                 }
             }
+            guard !Task.isCancelled else { return }
             hearing = nil
+            listening = false
+            if latest != heardText { hear(latest) }
         }
     }
 
@@ -267,22 +297,35 @@ final class Meals {
         return words[max(0, i - 3)..<i].contains { units.contains($0) || $0.allSatisfy(\.isNumber) }
     }
 
+    /// Sofort beim Loslassen, noch bevor das Ergebnis aufgeht: Haze zeigt dort gleich „ordnet zu“ statt kurz einer leeren Liste.
+    func prepare(said text: String) {
+        said = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        note = nil
+        fallback = []
+        assigning = true
+    }
+
     /// Nach der Aufnahme: Gesagtes, Bilder (nur mit eigenem Schlüssel) und Barcode-Zeilen → Bestandteile → Nährwerte.
+    /// Was beim Sprechen schon erkannt war, steht sofort als Zeile da und wird danach durch die genaue Zuordnung ersetzt.
     func assign(text: String, images: [Data], found: [MealItem]) async {
-        hearing?.cancel(); hearing = nil
-        draft = found
-        await resolve()
+        hearing?.cancel(); hearing = nil; listening = false
         let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.said = said
         guard !said.isEmpty || !images.isEmpty else {
-            if found.isEmpty { note = "Nichts erkannt. Unten kannst du etwas ergänzen." }
+            draft = found
+            await resolve()
+            assigning = false
+            if found.isEmpty { note = "Nichts gehört oder gesehen. Unten kannst du etwas ergänzen." }
             return
         }
         assigning = true
         defer { assigning = false }
+        draft = found + heard.map { MealItem(name: $0.name, suche: $0.name, menge: $0.menge, einheit: $0.einheit, src: "gesagt") }
+        await resolve()
         do {
             let parsed = try await Assistant.entries(text: said, bisher: found, images: images, plateCm: plateCm)
             let lower = said.lowercased()
-            draft = parsed.map { p in
+            let rows: [MealItem] = parsed.map { p in
                 if p.von >= 0, p.von < found.count {
                     var i = found[p.von]
                     if i.menge != p.menge { i.menge = p.menge; i.src = "gesagt" }
@@ -292,13 +335,42 @@ final class Meals {
                 let spoken = lower.contains(p.name.lowercased()) || lower.contains(p.suche.lowercased())
                 return MealItem(name: p.name, suche: p.suche, menge: p.menge, einheit: p.einheit == "ml" ? "ml" : "g", src: spoken ? "gesagt" : images.isEmpty ? "geschaetzt" : "video")
             }
+            // Leere Antwort, aber beim Sprechen schon etwas erkannt: das Erkannte behalten statt alles zu löschen.
+            if !rows.isEmpty || draft.isEmpty { draft = rows }
             name = ""
             await resolve()
+            if draft.isEmpty { await nothing(said) }
             if !images.isEmpty && !Assistant.cloudReady { note = "Bilder ausgewertet nur mit eigenem Schlüssel (Einstellungen › Mahlzeit)." }
         } catch {
             note = error.localizedDescription
+            if draft.isEmpty { fallback = await words(said) }
         }
     }
+
+    // Zuordnung ohne Ergebnis: sagen, dass nichts kam, und die gesagten Wörter direkt im BLS suchen.
+    private func nothing(_ said: String) async {
+        fallback = await words(said)
+        note = said.isEmpty ? "Auf den Bildern nichts erkannt." : "Zu „\(said)“ hat die Zuordnung nichts geliefert."
+    }
+
+    private func words(_ said: String) async -> [Food] {
+        var out: [Food] = []
+        let words = said.split(whereSeparator: { !$0.isLetter }).map(String.init).filter { $0.count >= 3 }
+        for q in [said] + words where out.count < 3 {
+            for f in await search(q) where out.count < 3 && !out.contains(where: { $0.code == f.code }) { out.append(f) }
+        }
+        return out
+    }
+
+    // Treffer aus dem BLS übernehmen (100 g, wie beim Ergänzen von Hand).
+    func take(_ food: Food) {
+        fallback = []
+        note = nil
+        draft.append(MealItem(name: food.name, suche: food.name, menge: 100, einheit: food.unit == "ml" ? "ml" : "g", src: "getippt", food: food))
+        Task { await resolve() }
+    }
+
+    static var assigner: String { Assistant.onDevice ? "Apple Intelligence auf dem iPhone" : Assistant.cloudReady ? "Claude mit deinem Schlüssel" : "keine KI verfügbar" }
 
     // MARK: Speichern
 

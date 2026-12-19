@@ -367,3 +367,22 @@ Plan: `docs/PLAN-TANDEM-SICHER.md`.
 
 ### Offen
 - In der installierten App nach dem Merge ansehen. Die Browser-Vorschau zeigt nur den leeren Zustand, weil die Demodaten keinen Dauerpuls haben.
+
+## Branch claude/ios-feinschliff – 19. Dezember 2026: iPhone Feinschliff Runde 7 (Mahlzeit und Verlauf)
+
+### Bestanden
+- **Entwürfe** in `docs/design/feinschliff-vorschau.html`, mit Nojo abgestimmt: Knopf frei, Aufnahme ohne Überschneiden, sichtbare Suche, Ergebnis und Verlauf ohne Scrollen, Verlauf zum Wischen mit Schlaf im Graphen und Essen/Bolus darunter. In der Browser-Vorschau durchgespielt (Wischen, Schwung zurück, Einrasten, Antippen von Essen und Bolus, Zeitwahl), keine Konsolenfehler.
+- **Fehler beim Diktieren und in der Videoerkennung, aus dem Code gefunden und behoben:**
+  - Live-Zuordnung erst ab 7 Zeichen: „Apfel“ bekam nie eine Marke.
+  - Stoppen brach nach festen 600 ms ab: das letzte Wort ging oft verloren.
+  - Keine zweite Runde für Wörter, die während einer laufenden Zuordnung dazukamen.
+  - Audio-Sitzung und Engine starteten synchron auf dem Haupt-Thread beim Aufsetzen des Fingers (Ruckeln).
+  - Mikropegel ~47-mal je Sekunde als beobachteter Wert, die ganze Aufnahme-Leiste zeichnete mit.
+  - ARKit-Bilder auf dem Haupt-Thread, Bildpuffer blieben in einer Warteschlange hängen.
+  - Ergebnis öffnete mit „nicht zuordnen“-Zustand, bevor die Zuordnung begann; eine leere Antwort zeigte keinen Hinweis.
+- **Neu: `timeline()`** in der Engine (48 h Glukose, Nächte mit Phasen, Training, Essen, Bolus) mit Tests; `sleepStages()` liefert alle Nächte, `lastNight()` nutzt es.
+- `npm test`: 169 grün (2 neue Tests für den Verlauf, Bündel-Test um `timeline` ergänzt).
+
+### Offen
+- **Nicht kompiliert:** Auf diesem PC gibt es kein Xcode; der Swift-Teil wird erst im CI des PR gebaut.
+- Nur auf dem iPhone prüfbar: Wischen gegen Seitenwechsel und senkrechtes Scrollen, Schwung, Einrasten mit Haptik, Diktat mit „Apfel“, Kamera und Sprache zugleich (Ruckeln), Layout ohne Scrollen auf kleinen Geräten.

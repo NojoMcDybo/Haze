@@ -4,7 +4,7 @@ import {longterm as runLongterm} from '../shared/analysis/longterm.mjs';
 import {bodyDay,bodyDays,bodyTrends,bodyAverage} from '../shared/analysis/body.mjs';
 import {merge} from '../shared/analysis/glucose.mjs';
 import {DAY,HOUR,MIN} from '../shared/analysis/time.mjs';
-import {fromHealth,lastNight} from '../shared/sync/health.mjs';
+import {fromHealth,sleepStages} from '../shared/sync/health.mjs';
 import {shareEntries} from '../shared/sync/dexcom-share.mjs';
 import {g7Entries,checkG7} from '../shared/sync/dexcom-g7.mjs';
 import {pumpData} from '../shared/sync/tandem-source.mjs';
@@ -18,16 +18,17 @@ import {ciqCheck,ciqNow} from '../shared/analysis/controliq.mjs';
 import {basalNeed} from '../shared/analysis/basal.mjs';
 import {demoData} from '../shared/analysis/demo.mjs';
 import {mealList,mealView} from '../shared/analysis/meal.mjs';
+import {timeline as buildTimeline} from '../shared/analysis/timeline.mjs';
 import {carbFactor,mealFactor,loadAt} from '../shared/analysis/carbfactor.mjs';
 import {searchFoods} from '../shared/food/foods.mjs';
 import {foodFromOff,validGtin} from '../shared/food/barcode.mjs';
 import {resolve} from '../shared/food/nutrients.mjs';
 import BLS from '../shared/food/bls.json';
 import {arrows,freshness,delta,statusText,category} from '../shared/model.mjs';
-let data=null,tz,effort=null,fc=null,ciq=null,pumpStatus=null,basal,night=null,g7check=null;
+let data=null,tz,effort=null,fc=null,ciq=null,pumpStatus=null,basal,night=null,nights=[],g7check=null;
 export function load(input){
  const {health,share,tandem,garmin,g7,zone,now=Date.now()}=JSON.parse(input);tz=zone||undefined;
- const d=fromHealth(health,{tz}),pump=pumpData(tandem,{tz});night=lastNight(health?.sleep);
+ const d=fromHealth(health,{tz}),pump=pumpData(tandem,{tz});nights=sleepStages(health?.sleep);night=nights.at(-1)??null;
  // G7 per Bluetooth nur, soweit Share nicht widerspricht (shared/sync/dexcom-g7.mjs); Share hat beim Zusammenführen Vorrang.
  const sh=shareEntries(share,now),c=checkG7(sh,g7Entries(g7,now),now);g7check={matched:c.matched,mismatch:c.mismatch};
  d.treatments=pump.treatments;d.deviceEvents=pump.deviceEvents;d.glucose=merge([...d.glucose,...sh,...c.entries]);
@@ -37,7 +38,7 @@ export function load(input){
 // Entwicklermodus: dieselben Ausgaben aus simulierten Daten (shared/analysis/demo.mjs), ohne Konten.
 export function demo(input){
  const {zone,now=Date.now()}=JSON.parse(input||'{}');tz=zone||undefined;
- const d=demoData({now,tz});night=demoNight(d.data.sleeps.at(-1));g7check=null;
+ const d=demoData({now,tz});nights=d.data.sleeps.slice(-3).map(demoNight).filter(Boolean);night=nights.at(-1)??null;g7check=null;
  return publish(d.data,d.status,now);
 }
 // Simulation hat nur Minuten je Phase: vier Zyklen leicht → tief → leicht → REM (→ wach) über die Nacht verteilen.
@@ -196,3 +197,8 @@ export function factor(input){
 export function foods(input){const {query,n=8}=JSON.parse(input);return JSON.stringify(searchFoods(BLS,query||'',n));}
 export function nutrients(input){return JSON.stringify(resolve(BLS,JSON.parse(input).items));}
 export function offFood(input){const {code,json}=JSON.parse(input);return JSON.stringify(validGtin(code)?foodFromOff(code,json):null);}
+// Verlauf auf „Jetzt“: 48 h Glukose, Schlafphasen, Training, Essen (eingetragen und Pumpen-KH) und Bolus.
+export function timeline(input){
+ const {logged=[],now=Date.now(),hours=48}=JSON.parse(input||'{}');if(!data)return JSON.stringify(null);
+ return JSON.stringify(buildTimeline(data,{nights,logged,now,hours}));
+}

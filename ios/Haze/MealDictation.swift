@@ -9,6 +9,7 @@ enum MealInk {
     static let fat = Color(red: 0.929, green: 0.737, blue: 0.337) // #edbc56
     static let pro = Color(red: 0.898, green: 0.541, blue: 0.816) // #e58ad0
     static let micTint = Color(red: 0.624, green: 0.816, blue: 1) // #9fd0ff
+    static let green = Color(red: 0.373, green: 0.827, blue: 0.604) // #5fd39a Belastung, Training
     static func of(_ kind: String) -> Color { kind == "f" ? fat : kind == "ew" ? pro : kh }
 }
 
@@ -17,12 +18,12 @@ struct SoundBand: View {
     var count: Int
     var height: CGFloat
     var minHeight: CGFloat
-    var level: Double
+    var listener: Listener?
     var live = true
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 30, paused: !live)) { tl in
-            let s = tl.date.timeIntervalSinceReferenceDate
+            let s = tl.date.timeIntervalSinceReferenceDate, level = listener?.level ?? 0
             Canvas { ctx, size in
                 let step = size.width / CGFloat(count), w: CGFloat = 3
                 for i in 0..<count {
@@ -86,13 +87,14 @@ struct SaidText: View {
     }
 }
 
-// Marken wie im Video: Farbpunkt, Name, Menge oder „Menge?“.
+// Marken wie im Video: Farbpunkt, Name, Menge oder „Menge?“. Solange die Zuordnung rechnet, steht am Ende „sucht …“ mit Kreisel.
 struct HeardChips: View {
     let heard: [Heard]
     var empty: String
+    var searching = false
 
     var body: some View {
-        if heard.isEmpty {
+        if heard.isEmpty && !searching {
             Text(empty).font(.system(size: 13)).foregroundStyle(Color(white: 0.63))
         } else {
             Flow(spacing: 8) {
@@ -107,8 +109,21 @@ struct HeardChips: View {
                     .background(Color(white: 0.086).opacity(0.82), in: .rect(cornerRadius: 12))
                     .transition(.scale(scale: 0.9).combined(with: .opacity))
                 }
+                if searching {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.mini).tint(MealInk.micTint)
+                        Text("sucht …").font(.system(size: 12.5, weight: .semibold))
+                    }
+                    .foregroundStyle(Color(white: 0.82))
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(Color(white: 0.086).opacity(0.82), in: .rect(cornerRadius: 12))
+                    .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(MealInk.kh.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [3, 3])) }
+                    .transition(.opacity)
+                    .accessibilityLabel("Haze sucht")
+                }
             }
             .animation(Theme.spring, value: heard)
+            .animation(Theme.spring, value: searching)
         }
     }
 }
@@ -162,10 +177,11 @@ struct MicControl: View {
                     FolioIcon(icon: .lock, size: 18, color: state == .locked ? Color(red: 0.043, green: 0.102, blue: 0.165) : .white)
                     if state == .hold { Spacer(minLength: 0); FolioIcon(icon: .up, size: 16, color: Color(white: 0.63)) }
                 }
-                .padding(.vertical, state == .hold ? 10 : 13)
-                .frame(width: 44, height: state == .hold ? 84 : 44)
+                // Runde 7: kürzer und tiefer (vorher 84 pt bei −96), bleibt so in der Knopfzone unter Satz und Marken.
+                .padding(.vertical, state == .hold ? 9 : 13)
+                .frame(width: 44, height: state == .hold ? 64 : 44)
                 .background(state == .locked ? MealInk.kh : Color(white: 0.17).opacity(0.92), in: .capsule)
-                .offset(y: state == .hold ? -96 : -66)
+                .offset(y: state == .hold ? -80 : -62)
                 .transition(.opacity.combined(with: .offset(y: 12)))
             }
             Circle()
@@ -184,7 +200,7 @@ struct MicControl: View {
                 guard state != .locked else { return }
                 if down == nil { down = .now; begin() }
                 let y = min(0, v.translation.height)
-                if y < -70 { dy = 0; lock() } else { dy = y }
+                if y < -64 { dy = 0; lock() } else { dy = y }
             }
             .onEnded { _ in
                 dy = 0
@@ -231,20 +247,27 @@ struct DictationCard: View {
                     timer
                 }
                 .padding(.top, 6)
-                SoundBand(count: 34, height: 50, minHeight: 8, level: capture.listener.level, live: !full).padding(.top, 14).padding(.bottom, 8)
-                SaidText(text: capture.listener.text, heard: model.meals.heard, size: 24)
-                    .frame(maxWidth: .infinity, minHeight: 128, alignment: .topLeading)
-                HeardChips(heard: model.meals.heard, empty: Assistant.onDevice ? "Lebensmittel erscheinen beim Sprechen" : "Lebensmittel erscheinen nach dem Loslassen")
+                SoundBand(count: 34, height: 50, minHeight: 8, listener: capture.listener, live: !full).padding(.top, 14).padding(.bottom, 8)
+                SaidText(text: capture.listener.failed ?? capture.listener.text, heard: model.meals.heard, size: 24)
+                    .lineLimit(3).truncationMode(.head)
+                    .frame(maxWidth: .infinity, minHeight: 88, alignment: .topLeading)
+                HeardChips(heard: model.meals.heard, empty: Assistant.onDevice ? "Lebensmittel erscheinen beim Sprechen" : "Lebensmittel erscheinen nach dem Loslassen",
+                           searching: model.meals.listening)
                     .padding(.top, 14)
-                Spacer()
-                if !locked && !full {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Halten zum Sprechen").foregroundStyle(Color(white: 0.63))
-                        Text("nach oben ziehen: feststellen").foregroundStyle(Color(white: 0.82))
+                Spacer(minLength: 0)
+                // Knopfzone (Runde 7): darin nur Mikro, Schloss und der Hinweis links; Satz und Marken enden darüber.
+                ZStack(alignment: .bottomLeading) {
+                    Color.clear
+                    if !locked && !full {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Halten zum Sprechen").foregroundStyle(Color(white: 0.63))
+                            Text("nach oben ziehen: feststellen").foregroundStyle(Color(white: 0.82))
+                        }
+                        .font(.system(size: 13))
+                        .padding(.bottom, max(inset.bottom, 14) + 40)
                     }
-                    .font(.system(size: 13))
-                    .padding(.bottom, max(inset.bottom, 14) + 40)
                 }
+                .frame(height: full ? 0 : DictationCard.zone)
             }
             .padding(.horizontal, 22)
             .padding(.top, full ? inset.top + 62 : 10)
@@ -263,6 +286,8 @@ struct DictationCard: View {
         .ignoresSafeArea()
         .onChange(of: capture.listener.text) { _, t in model.meals.hear(t) }
     }
+
+    static let zone: CGFloat = 210
 
     private var timer: some View {
         TimelineView(.periodic(from: capture.started, by: 1)) { tl in
