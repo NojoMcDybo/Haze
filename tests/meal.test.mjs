@@ -10,7 +10,7 @@ const curve=(base=0)=>Array.from({length:60},(_,i)=>{const t=(i-6)*5;return {tim
 test('Bolus: nächster manueller im Fenster ± 45 min, Automatik nie, jeder nur einmal',()=>{
  const tr=[bolus(-5,7.5),bolus(2,1.2,null,'Automatische Korrektur'),bolus(60,2)];
  const l=mealList(tr,[{id:'a',time:t0,name:'Nudeln',kh:76}]);
- assert.deepEqual(l[0].bolus,{time:t0-5*M,insulin:7.5,carbs:null});
+ assert.deepEqual(l[0].bolus,{time:t0-5*M,insulin:7.5,carbs:null,ratio:null,isf:null});
  // zwei Mahlzeiten, ein Bolus: nur die erste bekommt ihn
  const two=mealList([bolus(10,4)],[{id:'a',time:t0,kh:30},{id:'b',time:t0+20*M,kh:20}]);
  assert.ok(two[0].bolus);assert.equal(two[1].bolus,null);

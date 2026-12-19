@@ -3,7 +3,8 @@ import os
 import RealityKit
 import SwiftUI
 
-// Knopf im Glas unten auf „Jetzt“ und die Aufnahme darüber. Halten startet sofort, Loslassen führt direkt zum Ergebnis.
+// Glas-Leiste unten auf „Jetzt“ (Runde 5): großer Aufnahmeknopf (Video + Ton, nach links ziehen = nur Ton) und rechts das Mikro
+// fürs Diktat. Halten startet sofort, Loslassen führt in beiden Fällen direkt zum Ergebnis.
 struct MealRecorder: View {
     @Environment(Model.self) private var model
     @Environment(UI.self) private var ui
@@ -12,35 +13,56 @@ struct MealRecorder: View {
     @State private var phase = RecButton.Phase.idle
     @State private var mode = Capture.Mode.video
     @State private var center = CGPoint.zero
+    @State private var dictation: Capture?
+    @State private var mic = MicControl.Phase.idle
+    @State private var full = false
     @State private var starts = 0
     @State private var done = 0
 
     var body: some View {
+        let idle = capture == nil && dictation == nil
         ZStack {
             if let capture { CaptureLayer(capture: capture, from: center).transition(.opacity) }
+            if let d = dictation {
+                Color.black.opacity(0.55).ignoresSafeArea().transition(.opacity)
+                DictationCard(capture: d, locked: mic == .locked, full: full, inset: inset).transition(.move(edge: .bottom))
+            }
             VStack(spacing: 8) {
-                RecordControl(phase: phase, level: capture?.listener.level ?? 0, progress: capture?.progress ?? 0, mode: $mode, begin: begin, end: end)
-                    .onGeometryChange(for: CGPoint.self) { p in let f = p.frame(in: .global); return CGPoint(x: f.midX, y: f.midY) } action: { center = $0 }
-                Text("Halten: Video und Ton · nach links ziehen: nur Ton").font(.system(size: 12)).foregroundStyle(Theme.ink3)
-                    .opacity(capture == nil ? 1 : 0)
+                HStack(spacing: 12) {
+                    RecordControl(phase: phase, level: capture?.listener.level ?? 0, progress: capture?.progress ?? 0, mode: $mode, begin: begin, end: end)
+                        .onGeometryChange(for: CGPoint.self) { p in let f = p.frame(in: .global); return CGPoint(x: f.midX, y: f.midY) } action: { center = $0 }
+                        .opacity(dictation == nil ? 1 : 0).allowsHitTesting(dictation == nil)
+                    MicControl(state: mic, begin: beginMic, lock: { if mic == .hold { mic = .locked } }, end: endMic, finish: finishMic)
+                        .opacity(capture == nil && !full ? 1 : 0).allowsHitTesting(capture == nil)
+                }
+                .padding(7)
+                // Dunkles Glas auch im hellen Modus: die weißen Ton-Balken brauchen Grund.
+                .background { if idle { Capsule().fill(Color(white: 0.09).opacity(0.86)).background(.ultraThinMaterial, in: .capsule) } }
+                Text("Halten: Video und Ton · Mikro halten: nur Stimme").font(.system(size: 12)).foregroundStyle(Theme.ink3)
+                    .opacity(idle ? 1 : 0)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             .padding(.bottom, max(inset.bottom, 14) + 26)
         }
+        .animation(.spring(duration: 0.38, bounce: 0), value: dictation != nil)
+        .animation(.spring(duration: 0.5, bounce: 0), value: full)
         .onChange(of: mode) { _, m in capture?.mode = m }
         .sensoryFeedback(.impact(weight: .medium), trigger: starts)
         .sensoryFeedback(.success, trigger: done)
     }
+
+    // MARK: Video und Ton
 
     private func begin() {
         guard Listener.allowed, AVCaptureDevice.authorizationStatus(for: .video) == .authorized else {
             Task {
                 let ok = await Listener.ask()
                 let cam = await AVCaptureDevice.requestAccess(for: .video)
-                ui.say(ok ? (cam ? "Erlaubt. Jetzt halten zum Aufnehmen" : "Ohne Kamera: nach links ziehen für nur Ton") : "Mikrofon und Spracherkennung in den iOS-Einstellungen erlauben")
+                ui.say(ok ? (cam ? "Erlaubt. Jetzt halten zum Aufnehmen" : "Ohne Kamera: Mikro rechts halten") : "Mikrofon und Spracherkennung in den iOS-Einstellungen erlauben")
             }
             return
         }
+        model.meals.begin()
         let c = Capture()
         let m = model
         c.lookup = { [weak m] code in await m?.meals.barcode(code) }
@@ -77,6 +99,57 @@ struct MealRecorder: View {
         withAnimation(.easeIn(duration: 0.22)) { capture = nil }
         phase = .idle
         mode = .video
+        ui.capturing = false
+    }
+
+    // MARK: Diktat (Mikro rechts)
+
+    private func beginMic() {
+        guard Listener.allowed else {
+            Task { ui.say(await Listener.ask() ? "Erlaubt. Jetzt Mikro halten" : "Mikrofon und Spracherkennung in den iOS-Einstellungen erlauben") }
+            return
+        }
+        model.meals.begin()
+        let c = Capture()
+        c.mode = .ton
+        c.start(video: false)
+        starts += 1
+        mic = .hold
+        ui.capturing = true
+        dictation = c
+    }
+
+    private func endMic(_ held: Bool) {
+        guard let c = dictation else { mic = .idle; return }
+        guard held else {
+            Task { _ = await c.stop() }
+            closeMic()
+            ui.say("Halten zum Diktieren")
+            return
+        }
+        finishMic()
+    }
+
+    // Fertig: Mikro grün mit Haken, die Karte zieht über den ganzen Bildschirm und geht ins Ergebnis über.
+    private func finishMic() {
+        guard let c = dictation, mic != .done else { return }
+        mic = .done
+        done += 1
+        Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            full = true
+            let text = await c.stop()
+            model.meals.time = c.started
+            ui.open(.mealResult)
+            closeMic()
+            await model.meals.assign(text: text, images: [], found: [])
+        }
+    }
+
+    private func closeMic() {
+        dictation = nil
+        mic = .idle
+        full = false
         ui.capturing = false
     }
 }
@@ -116,6 +189,7 @@ struct MealResult: View {
                 .background(Theme.card, in: .rect(cornerRadius: 16))
                 .padding(.top, 14)
                 .animation(Theme.spring, value: m.draft.map(\.id))
+                if let f = model.meals.factor { FactorCard(factor: f).padding(.top, 12) }
                 HStack(spacing: 6) {
                     FolioIcon(icon: .drop, size: 12, color: Theme.ink3)
                     Text("Bolus aus der Pumpe wird zugeordnet, sobald er da ist").font(.caption).foregroundStyle(Theme.ink3)
@@ -123,8 +197,9 @@ struct MealResult: View {
                 .padding(.top, 12)
                 Button {
                     Task {
-                        await m.save()
-                        ui.close()
+                        // Weiter zur Mahlzeit im Verlauf; dort führt „Fertig“ zurück zu „Jetzt“ (Vorschau Runde 4).
+                        let id = await m.save()
+                        ui.open(.meal(id))
                         ui.say("Mahlzeit eingetragen")
                     }
                 } label: {
@@ -149,41 +224,37 @@ struct MealResult: View {
         return "\(d.formatted(date: .omitted, time: .shortened)) · \(p)"
     }
 
+    // Nährwerte als gruppierte Liste (Nojo: alles in Zeilen): KH mit Spannenbalken, dann Fett, Eiweiß, FPE.
     private func totals(_ m: Meals) -> some View {
         let t = m.total
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Kohlenhydrate").font(.system(size: 15)).foregroundStyle(Theme.ink2)
-                Spacer()
-                Text("\(t.kh.whole) g").font(.system(size: 30, weight: .heavy)).kerning(-1).monospacedDigit().contentTransition(.numericText(value: t.kh))
+        return VStack(spacing: 0) {
+            line("Kohlenhydrate", Theme.range, "\(t.kh.whole) g", value: t.kh) {
+                if span && t.hi > t.lo {
+                    HStack(spacing: 8) {
+                        SpanBar(lo: t.lo, mid: t.kh, hi: t.hi).frame(width: 120)
+                        Text("\(t.lo.whole)–\(t.hi.whole) g").font(.caption).monospacedDigit().foregroundStyle(Theme.ink2)
+                    }
+                    .padding(.top, 3)
+                }
             }
-            if span && t.hi > t.lo {
-                SpanBar(lo: t.lo, mid: t.kh, hi: t.hi)
-                Text("Spanne \(t.lo.whole)–\(t.hi.whole) g (Annahme je Herkunft, nicht gemessen)").font(.caption).foregroundStyle(Theme.ink3)
-            }
-            HStack(spacing: 18) {
-                macro("Fett", "\(t.f.whole) g", Theme.high)
-                macro("Eiweiß", "\(t.ew.whole) g", Tone.sick)
-                macro("kcal", t.kcal.whole, Theme.ink2)
-                Spacer()
-            }
-            HStack {
-                Text("Fett-Protein-Einheiten").font(.system(size: 14)).foregroundStyle(Theme.ink2)
-                Spacer()
-                Text("\(t.fpe.oneDecimal) FPE").font(Theme.mono(14, .medium))
-            }
+            Divider().opacity(0.5)
+            line("Fett", Theme.high, "\(t.f.whole) g", value: t.f) { EmptyView() }
+            Divider().opacity(0.5)
+            line("Eiweiß", Tone.sick, "\(t.ew.whole) g", value: t.ew) { EmptyView() }
+            Divider().opacity(0.5)
+            line("Fett-Protein-Einheiten", Theme.ink2, "\(t.fpe.oneDecimal) FPE", value: t.fpe) { EmptyView() }
         }
-        .padding(14)
-        .background(Theme.card, in: .rect(cornerRadius: 18))
+        .background(Theme.card, in: .rect(cornerRadius: 16))
         .animation(Theme.spring, value: t)
     }
 
-    private func macro(_ label: String, _ v: String, _ c: Color) -> some View {
-        HStack(spacing: 6) {
-            Circle().fill(c).frame(width: 7, height: 7)
-            Text(label).font(.system(size: 13)).foregroundStyle(Theme.ink2)
-            Text(v).font(.system(size: 14, weight: .semibold)).monospacedDigit()
+    private func line<Sub: View>(_ l: String, _ c: Color, _ v: String, value: Double, @ViewBuilder sub: () -> Sub) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 0) { Text(l).font(.system(size: 15, weight: .semibold)).foregroundStyle(c); sub() }
+            Spacer()
+            Text(v).font(.system(size: 18, weight: .heavy)).monospacedDigit().contentTransition(.numericText(value: value))
         }
+        .padding(.horizontal, 14).padding(.vertical, 8).frame(minHeight: 42)
     }
 
     private func row(_ i: MealItem) -> some View {
@@ -250,6 +321,81 @@ struct MealResult: View {
             }
             .buttonStyle(RowPress())
         }
+    }
+}
+
+// „KH-Faktor jetzt“ (Runde 4): Schätzung aus 14 Tagen nach heutiger Belastung, daneben der Faktor aus der Pumpe, 7 Tagesbalken
+// (grün = hohe Belastung, heute umrandet). Nur Anzeige und nur privat: Haze rechnet daraus keine Einheiten und gibt keinen Rat.
+struct FactorCard: View {
+    let factor: CarbFactor
+    static let green = Color(red: 0.373, green: 0.827, blue: 0.604)
+
+    var body: some View {
+        let f = factor
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("KH-FAKTOR JETZT").font(Theme.mono(10)).tracking(1.2).foregroundStyle(Theme.ink3)
+                Spacer()
+                Text("SCHÄTZUNG · 14 TAGE").font(Theme.mono(9.5)).foregroundStyle(Theme.ink2)
+                    .padding(.horizontal, 6).padding(.vertical, 2).background(Theme.sink, in: .rect(cornerRadius: 6))
+            }
+            HStack(alignment: .bottom) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text(f.value.map { "\($0.oneDecimal) g" } ?? "–").font(.system(size: 28, weight: .heavy)).kerning(-0.8).monospacedDigit()
+                        Text("pro E").font(.caption).foregroundStyle(Theme.ink2)
+                    }
+                    HStack(spacing: 5) {
+                        FolioIcon(icon: .bolt, size: 12, color: f.load.high ? Self.green : Theme.ink3)
+                        Text([f.load.value, f.load.reason].compactMap { $0 }.joined(separator: " · ")).lineLimit(1)
+                    }
+                    .font(.caption).foregroundStyle(Theme.ink2)
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("Pumpe").font(.caption).foregroundStyle(Theme.ink2)
+                    Text(f.pump.map { "\($0.oneDecimal) g pro E" } ?? "–").font(Theme.mono(15)).foregroundStyle(Theme.ink2)
+                }
+            }
+            .padding(.top, 6)
+            bars.padding(.top, 8)
+            Text(note).font(.caption2).foregroundStyle(Theme.ink3).padding(.top, 8)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .background(Theme.card, in: .rect(cornerRadius: 16))
+        .accessibilityElement(children: .combine)
+    }
+
+    private var note: String {
+        var s = f.value == nil ? "Noch zu wenige Mahlzeiten mit Bolus (\(f.n), ab 3)." : f.split ? "Aus \(f.n) Mahlzeiten mit ähnlicher Belastung." : "Aus \(f.n) Mahlzeiten; je Belastung erst ab 3."
+        if !f.isf { s += " Ohne Korrekturfaktor der Pumpe nur gebolt." }
+        return s + " Nur zum Anschauen, Haze rechnet daraus keine Einheiten."
+    }
+    private var f: CarbFactor { factor }
+
+    private var bars: some View {
+        let vals = f.days.compactMap(\.value), lo = (vals.min() ?? 9) - 1, hi = max((vals.max() ?? 13) + 0.5, lo + 2)
+        return HStack(alignment: .bottom, spacing: 6) {
+            ForEach(f.days, id: \.day) { d in
+                VStack(spacing: 4) {
+                    RoundedRectangle(cornerRadius: 5)
+                        .fill(d.value == nil ? Theme.sink : d.high ? Self.green.opacity(0.75) : Color(white: 0.28))
+                        .frame(maxWidth: 22)
+                        .frame(height: d.value.map { 5 + CGFloat(($0 - lo) / (hi - lo)) * 22 } ?? 4)
+                        .overlay { if d.today { RoundedRectangle(cornerRadius: 5).strokeBorder(Theme.ink, lineWidth: 1.5) } }
+                    Text(d.today ? "heute" : Self.weekday(d.day)).font(Theme.mono(9.5)).foregroundStyle(d.today ? Theme.ink : Theme.ink3)
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .frame(height: 44, alignment: .bottom)
+        .accessibilityHidden(true)
+    }
+
+    static func weekday(_ key: String) -> String {
+        let p = DateFormatter(); p.dateFormat = "yyyy-MM-dd"; p.locale = Locale(identifier: "de_DE")
+        guard let d = p.date(from: key) else { return "" }
+        p.dateFormat = "EEEEEE"; return p.string(from: d)
     }
 }
 
@@ -332,14 +478,15 @@ struct MealPanel: View {
                     Text(MealPanel.day(d.meal.date).uppercased()).font(Theme.mono(10)).tracking(1.6).foregroundStyle(Theme.ink3)
                     Text(d.meal.name).font(.system(size: 22, weight: .heavy)).kerning(-0.6).padding(.top, 4)
                     chips(d).padding(.top, 8)
-                    MealChart(detail: d).frame(height: 206).padding(.horizontal, 8).padding(.vertical, 6)
+                    MealChart(detail: d).frame(height: 172).padding(.horizontal, 8).padding(.vertical, 6)
                         .background(Theme.card, in: .rect(cornerRadius: 22)).padding(.top, 12)
                     Seg(options: [("2 Std", 2), ("3", 3), ("4", 4)], value: $hours).frame(maxWidth: .infinity).padding(.top, 11)
                     legend(d).padding(.top, 10)
-                    tiles(d).padding(.top, 14)
+                    rows(d).padding(.top, 12)
                     if let l = model.meals.loggedMeal(id) { parts(l) }
                     Text("Kurven: Aufnahme ins Blut als Schema zum Verstehen (Gamma-Form wie in Daedalos), keine Messung. Haze zeigt nur, was war.")
                         .font(.caption).foregroundStyle(Theme.ink3).padding(.top, 14)
+                    PrimaryButton(title: "Fertig") { ui.close() }.padding(.top, 14)
                 } else {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 200)
                 }
@@ -397,30 +544,54 @@ struct MealPanel: View {
         HStack(spacing: 4) { RoundedRectangle(cornerRadius: 2).fill(c.opacity(0.5)).frame(width: 12, height: 7); Text(t).font(.caption2).foregroundStyle(Theme.ink2) }
     }
 
-    private func tiles(_ d: MealDetail) -> some View {
+    // Alles in Zeilen (Nojo): KH-Faktor mit Belastung, dann Anstieg, Spitze, später Anstieg, Zeit im Ziel; Zeit grau in der Mitte.
+    private func rows(_ d: MealDetail) -> some View {
         let t = d.tiles, hm = { (m: Double) in let i = Int(m); return "\(i / 60):\(String(format: "%02d", i % 60))" }
-        return LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible())], spacing: 8) {
-            tile("Anstieg", t.rise.map { ($0 >= 0 ? "+" : "−") + abs($0).whole } ?? "–", "mg/dL ab dem Essen")
-            tile("Spitze", t.peak.map { $0.value.whole } ?? "–", t.peak.map { "nach \(hm($0.after))" } ?? "keine Werte", t.peak.map { Ink.now($0.value) })
-            if let l = t.late {
-                tile("Später Anstieg", l.value.whole, "nach \(hm(l.after))", Ink.now(l.value))
-            } else {
-                tile("Später Anstieg", "–", hours < 3 ? "erst ab 3 Std zu sehen" : "keiner im Fenster")
+        return VStack(spacing: 0) {
+            if let f = d.factor {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("KH-Faktor").font(.system(size: 15, weight: .semibold))
+                        HStack(spacing: 0) {
+                            Text(f.load.value).foregroundStyle(f.load.high ? FactorCard.green : Theme.ink2)
+                            if let r = f.load.reason { Text(" · \(r)").foregroundStyle(Theme.ink2) }
+                        }
+                        .font(.caption).lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    Text("gebolt").font(.caption).foregroundStyle(Theme.ink2)
+                    Text("\(f.bolused.oneDecimal) g").font(.system(size: 16, weight: .heavy)).monospacedDigit()
+                    Text("→").foregroundStyle(Theme.ink3)
+                    Text(f.after.map { "\($0.oneDecimal) g" } ?? "–").font(.system(size: 16, weight: .heavy)).monospacedDigit()
+                }
+                .padding(.horizontal, 14).padding(.vertical, 7).frame(minHeight: 44)
+                .accessibilityElement(children: .combine)
+                Divider().opacity(0.5)
             }
-            tile("Im Ziel", t.inRange.map { "\($0.whole) %" } ?? "–", "in \(hours) Std")
+            row("Anstieg", "ab dem Essen", t.rise.map { ($0 >= 0 ? "+" : "−") + abs($0).whole + " mg/dl" } ?? "–")
+            Divider().opacity(0.5)
+            row("Spitze", t.peak.map { "nach \(hm($0.after))" } ?? "keine Werte", t.peak.map { $0.value.whole } ?? "–", t.peak.map { Ink.now($0.value) })
+            Divider().opacity(0.5)
+            if let l = t.late {
+                row("Später Anstieg", "nach \(hm(l.after))", l.value.whole, Ink.now(l.value))
+            } else {
+                row("Später Anstieg", hours < 3 ? "erst ab 3 Std" : "nicht im Fenster", "–")
+            }
+            Divider().opacity(0.5)
+            row("Im Ziel", "in \(hours) Std", t.inRange.map { "\($0.whole) %" } ?? "–")
         }
+        .background(Theme.card, in: .rect(cornerRadius: 16))
     }
 
-    private func tile(_ l: String, _ v: String, _ s: String, _ c: Color? = nil) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(l.uppercased()).font(Theme.mono(10)).tracking(1).foregroundStyle(Theme.ink3)
-            Spacer(minLength: 6)
-            Text(v).font(.system(size: 26, weight: .heavy)).kerning(-0.8).monospacedDigit().foregroundStyle(c ?? Theme.ink)
-            Text(s).font(.caption).foregroundStyle(Theme.ink2)
+    private func row(_ l: String, _ sub: String, _ v: String, _ c: Color? = nil) -> some View {
+        HStack(spacing: 8) {
+            Text(l).font(.system(size: 15, weight: .semibold))
+            Spacer(minLength: 4)
+            Text(sub).font(.caption).foregroundStyle(Theme.ink2)
+            Text(v).font(.system(size: 17, weight: .heavy)).monospacedDigit().foregroundStyle(c ?? Theme.ink).frame(minWidth: 76, alignment: .trailing)
         }
-        .frame(maxWidth: .infinity, minHeight: 96, alignment: .leading)
-        .padding(.horizontal, 13).padding(.vertical, 12)
-        .background(Theme.card, in: .rect(cornerRadius: 18))
+        .padding(.horizontal, 14).padding(.vertical, 7).frame(minHeight: 40)
+        .accessibilityElement(children: .combine)
     }
 
     private func parts(_ l: LoggedMeal) -> some View {

@@ -66,6 +66,35 @@ struct MealDetail: Decodable {
     let curves: [[Double]]
     let similar: Similar
     let tiles: Tiles
+    // KH-Faktor bei diesem Essen: gebolt (KH / Bolus) → laut Verlauf nachträglich, mit der Belastung des Tages. Nur privat.
+    struct Factor: Decodable { let bolused: Double, after: Double?, auto: Double, load: Load }
+    let factor: Factor?
+}
+
+// Belastung des Tages bis zur Mahlzeit (shared/analysis/carbfactor.mjs): Garmin-Trainingslast, sonst Trainingsminuten.
+struct Load: Decodable, Hashable {
+    struct Top: Decodable, Hashable { let type: String?, minutes: Int, part: String }
+    let load: Double?, minutes: Int, high: Bool, top: Top?
+
+    var value: String { load.map { "Belastung \(Int($0))" } ?? (minutes > 0 ? "\(minutes) min Training" : "ruhiger Tag") }
+    var reason: String? {
+        guard let t = top else { return nil }
+        let kind = ["running": "Lauf", "trail_running": "Lauf", "treadmill_running": "Lauf", "cycling": "Rad", "road_biking": "Rad", "indoor_cycling": "Rad", "mountain_biking": "Rad",
+                    "walking": "Gehen", "hiking": "Wandern", "swimming": "Schwimmen", "lap_swimming": "Schwimmen", "strength_training": "Kraft", "soccer": "Fußball", "basketball": "Basketball"][t.type ?? ""] ?? "Training"
+        return "\(kind) \(t.minutes) min am \(t.part)"
+    }
+}
+
+// KH-Faktor jetzt (Schätzung aus 14 Tagen, getrennt nach Belastung) und der Faktor aus der Pumpe. Nur Anzeige, nur privat.
+struct CarbFactor: Decodable {
+    struct Day: Decodable, Hashable { let day: String, value: Double?, high: Bool, today: Bool }
+    let value: Double?, n: Int, split: Bool, load: Load, pump: Double?, isf: Bool, days: [Day]
+}
+
+// Beim Sprechen erkannt: Name, Menge (oder „Menge?“, wenn keine genannt wurde) und ob KH, Fett oder Eiweiß überwiegt.
+struct Heard: Hashable {
+    let name: String, menge: Double, einheit: String, kind: String, stated: Bool
+    var label: String { stated ? "\(Int(menge)) \(einheit)" : "Menge?" }
 }
 
 // Antwort der Zuordnung: wie Daedalos /eintraege, nur was und wie viel.
@@ -81,6 +110,12 @@ extension Engine {
     func meals(_ logged: [[String: Any]], now: Date = .now) async throws -> [MealSummary] {
         let data = try await run { try self.call("meals", ["logged": logged, "now": now.timeIntervalSince1970 * 1000]) }
         return try JSONDecoder().decode([MealSummary].self, from: data)
+    }
+
+    func factor(_ logged: [[String: Any]], now: Date = .now) async throws -> CarbFactor? {
+        let data = try await run { try self.call("factor", ["logged": logged, "now": now.timeIntervalSince1970 * 1000]) }
+        if data == Data("null".utf8) { return nil }
+        return try JSONDecoder().decode(CarbFactor.self, from: data)
     }
 
     func meal(_ logged: [[String: Any]], id: String, hours: Int) async throws -> MealDetail? {
@@ -128,7 +163,8 @@ final class Meals {
     private(set) var assigning = false
     var note: String?
     // Beim Sprechen (nur Ton): erkannte Zeilen, noch ohne Nährwerte.
-    private(set) var heard: [Parsed] = []
+    private(set) var heard: [Heard] = []
+    private(set) var factor: CarbFactor?
     @ObservationIgnored weak var model: Model?
     @ObservationIgnored private var hearing: Task<Void, Never>?
     @ObservationIgnored private var heardAt = Date.distantPast
@@ -141,6 +177,7 @@ final class Meals {
     func refresh() async {
         guard let engine else { return }
         list = (try? await engine.meals(Self.payload(logged))) ?? []
+        factor = try? await engine.factor(Self.payload(logged))
     }
 
     func detail(_ id: String, hours: Int) async -> MealDetail? {
@@ -209,9 +246,25 @@ final class Meals {
         guard Assistant.onDevice, hearing == nil, Date.now.timeIntervalSince(heardAt) > 1.5, text.count > 6 else { return }
         heardAt = .now
         hearing = Task {
-            if let p = try? await Assistant.local(Assistant.prompt(text: text, bisher: [], plateCm: nil, images: 0)) { heard = p }
+            if let p = try? await Assistant.local(Assistant.prompt(text: text, bisher: [], plateCm: nil, images: 0)) {
+                let items = p.map { MealItem(name: $0.name, suche: $0.suche, menge: $0.menge, einheit: $0.einheit == "ml" ? "ml" : "g", src: "gesagt") }
+                let rows = (try? await engine?.nutrients(items))?.0 ?? items
+                heard = rows.map { r in
+                    let kind = r.f * 9 > r.kh * 4 && r.f * 9 >= r.ew * 4 ? "f" : r.ew > r.kh && r.ew * 4 > r.f * 9 ? "ew" : "kh"
+                    return Heard(name: r.name, menge: r.menge, einheit: r.einheit, kind: kind, stated: Meals.stated(r.name, in: text))
+                }
+            }
             hearing = nil
         }
+    }
+
+    // shortcut: Menge gilt als genannt, wenn bis zu drei Wörter vor dem Lebensmittel eine Zahl oder ein Mengenwort steht; reicht für „Menge?“, ersetzt keine Grammatik.
+    static func stated(_ name: String, in text: String) -> Bool {
+        let words = text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        let key = name.lowercased().split { !$0.isLetter }.first.map { String($0.prefix(5)) } ?? ""
+        guard !key.isEmpty, let i = words.firstIndex(where: { $0.hasPrefix(key) }) else { return false }
+        let units: Set<String> = ["ein", "eine", "einen", "einem", "zwei", "drei", "vier", "halbe", "halben", "halb", "viertel", "löffel", "el", "tl", "esslöffel", "teelöffel", "packung", "scheibe", "scheiben", "stück", "glas", "tasse", "portion", "schüssel", "becher", "dose", "hand", "handvoll", "prise", "g", "gramm", "ml", "liter", "kilo"]
+        return words[max(0, i - 3)..<i].contains { units.contains($0) || $0.allSatisfy(\.isNumber) }
     }
 
     /// Nach der Aufnahme: Gesagtes, Bilder (nur mit eigenem Schlüssel) und Barcode-Zeilen → Bestandteile → Nährwerte.
@@ -249,7 +302,7 @@ final class Meals {
 
     // MARK: Speichern
 
-    func save() async {
+    @discardableResult func save() async -> String {
         await resolve()
         let id = UUID().uuidString
         var m = LoggedMeal(id: id, time: time, name: name.isEmpty ? Self.title(draft) : name, items: draft, total: total, plateCm: plateCm)
@@ -258,6 +311,7 @@ final class Meals {
         logged.sort { $0.time < $1.time }
         Self.write(logged)
         await refresh()
+        return id
     }
 
     func delete(_ id: String) async {

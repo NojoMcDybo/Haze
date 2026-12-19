@@ -100,11 +100,12 @@ final class Capture: NSObject, ARSessionDelegate, @unchecked Sendable {
     @ObservationIgnored private let ci = CIContext()
     static let maxKeyframes = 12
 
-    func start() {
+    // video: false beim Diktat über das Mikro rechts, dann startet ARKit gar nicht.
+    func start(video: Bool = true) {
         try? listener.start()
         session.delegate = self
         // Mikro läuft schon; ARKit braucht einen Moment und kommt danach.
-        DispatchQueue.main.async { self.runAR(reset: true) }
+        if video { DispatchQueue.main.async { self.runAR(reset: true) } }
     }
 
     private func runAR(reset: Bool) {
@@ -378,36 +379,26 @@ struct CaptureLayer: View {
         .background(.ultraThinMaterial, in: .rect(cornerRadius: 24))
     }
 
+    // Nur Ton (Runde 4): aufgebaut wie die Videoaufnahme, statt Kamerabild ein Klangfeld im Nebel mit 56 Balken,
+    // der Satz groß oben, erkannte Lebensmittel als Marken; Marke oben und Knopf unten bleiben gleich.
     private var ton: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 5) { FolioIcon(icon: .mic, size: 12, color: Theme.ink2); Text("NUR TON · KAMERA AUS").font(Theme.mono(10.5)).tracking(0.8) }
-                .foregroundStyle(Color(white: 0.63))
-            Text(capture.listener.text.isEmpty ? "Sprich einfach los …" : capture.listener.text)
-                .font(.system(size: 24, weight: .semibold)).foregroundStyle(capture.listener.text.isEmpty ? Color(white: 0.49) : .white)
-                .frame(maxWidth: .infinity, minHeight: 64, alignment: .topLeading)
-                .padding(.top, 14).padding(.bottom, 22)
-            VStack(spacing: 0) {
-                if model.meals.heard.isEmpty {
-                    Text(Assistant.onDevice ? "Lebensmittel erscheinen beim Sprechen" : "Lebensmittel erscheinen nach dem Loslassen")
-                        .font(.system(size: 13)).foregroundStyle(Color(white: 0.63)).frame(maxWidth: .infinity, minHeight: 56, alignment: .leading).padding(.horizontal, 14)
-                }
-                ForEach(Array(model.meals.heard.enumerated()), id: \.offset) { _, h in
-                    HStack(spacing: 11) {
-                        Text(h.name).font(.system(size: 15, weight: .semibold))
-                        Spacer()
-                        Text("GESAGT").font(Theme.mono(9.5)).foregroundStyle(Color(white: 0.63)).padding(.horizontal, 6).padding(.vertical, 2).background(Color(white: 0.17), in: .rect(cornerRadius: 6))
-                        Text("\(Int(h.menge)) \(h.einheit)").monospacedDigit().frame(width: 70, alignment: .trailing)
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 14).frame(minHeight: 56)
-                }
+        ZStack(alignment: .top) {
+            RadialGradient(colors: [Color(red: 0.122, green: 0.259, blue: 0.4), Color(red: 0.067, green: 0.086, blue: 0.11), Color(red: 0.043, green: 0.043, blue: 0.047)],
+                           center: UnitPoint(x: 0.5, y: 1.05), startRadius: 0, endRadius: 700)
+            Fog().padding(.top, 330)
+            SoundBand(count: 56, height: 120, minHeight: 14, level: capture.listener.level).padding(.horizontal, 14).padding(.top, 330)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 5) { FolioIcon(icon: .mic, size: 12, color: Color(white: 0.63)); Text("DU SAGST · KAMERA AUS").font(Theme.mono(10.5)).tracking(0.8) }
+                    .foregroundStyle(Color(white: 0.63))
+                SaidText(text: capture.listener.text, heard: model.meals.heard, size: 27)
+                    .lineSpacing(4)
+                    .frame(maxWidth: .infinity, minHeight: 140, alignment: .topLeading)
+                    .padding(.top, 12)
+                Spacer(minLength: 0).frame(height: 200)
+                HeardChips(heard: model.meals.heard, empty: Assistant.onDevice ? "Lebensmittel erscheinen beim Sprechen" : "Lebensmittel erscheinen nach dem Loslassen")
             }
-            .background(Color(white: 0.14), in: .rect(cornerRadius: 16))
-            .animation(Theme.spring, value: model.meals.heard)
-            Spacer()
+            .padding(.horizontal, 22).padding(.top, 112)
         }
-        .padding(.horizontal, 22).padding(.top, 110)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Color(red: 0.11, green: 0.11, blue: 0.118))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

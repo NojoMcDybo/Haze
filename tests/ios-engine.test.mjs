@@ -147,6 +147,9 @@ test('Bündel: Mahlzeiten aus Pumpen-KH und Eintrag, Ansicht, BLS und Barcode',a
  assert.equal(l.length,pump.length);assert.equal(l.find(m=>m.id==='h1').bolus.carbs,pump[3].kh);
  const v=JSON.parse(E.meal(JSON.stringify({logged,id:'h1',hours:4})));
  assert.ok(v.points.length>40&&v.curves.length===55&&v.tiles.peak);
+ assert.ok(v.factor.bolused>0&&v.factor.load);// Demo ohne ISF: nur gebolt
+ const f=JSON.parse(E.factor(JSON.stringify({logged,now})));
+ assert.equal(f.days.length,7);assert.ok(f.n>=3&&f.value>0);
  assert.equal(JSON.parse(E.foods(JSON.stringify({query:'Banane',n:1})))[0].name,'Banane roh');
  const n=JSON.parse(E.nutrients(JSON.stringify({items:[{name:'Banane',suche:'Banane',menge:120,einheit:'g',src:'gesagt'}]})));
  assert.equal(n.rows[0].food.name,'Banane roh');assert.ok(n.total.kh>15&&n.total.kh<25);

@@ -4,7 +4,7 @@ import {offset,MIN} from '../analysis/time.mjs';
 const norm=o=>Object.fromEntries(Object.entries(o||{}).map(([k,v])=>[k.toLowerCase().replace(/[^a-z0-9]/g,''),v]));
 // Die Pumpe schreibt Ortszeit ohne Zone ("2026-12-16T10:05:00").
 export function localToUtc(s,tz){const g=Date.parse(String(s).replace(/(Z|[+-]\d\d:?\d\d)$/,'')+'Z');return Number.isFinite(g)?g-offset(g-offset(g,tz),tz):null;}
-export const CODES={suspend:11,resume:12,bolus:20,cartridge:33,cannula:61,bolusRequest:64,userMode:229,pcm:230,basal:279,bolusDelivery:280};
+export const CODES={suspend:11,resume:12,bolus:20,cartridge:33,cannula:61,bolusRequest:64,bolusRequest2:65,userMode:229,pcm:230,basal:279,bolusDelivery:280};
 const BASAL_SOURCE=['Pause','Profil','Temporär','Control-IQ','Temporär + Control-IQ'];
 const MODE=[null,'sleep_mode','exercise_mode','eating_soon'],MODE_TEXT=['Normal','Schlaf','Sport','Bald essen'];
 const num=v=>v==null||v===''?null:Number.isFinite(Number(v))?Number(v):null;
@@ -25,9 +25,13 @@ export function pumpData(events,{tz}={}){
   if(rate!=null)treatments.push({id:id(e),time:e.time,type:'basal',event:'Basal',rate:r2(rate/1000),duration,profile:num(e.p.profilebasalrate)!=null?r2(e.p.profilebasalrate/1000):null,notes:BASAL_SOURCE[src]??null,source:'pump'});});
  spans(of(CODES.userMode),(e,duration)=>{const type=MODE[num(e.p.currentusermode)];if(type)treatments.push({id:id(e),time:e.time,type,event:MODE_TEXT[e.p.currentusermode],duration,source:'pump'});});
  const carbs=new Map(of(CODES.bolusRequest).filter(e=>num(e.p.carbamount)>0).map(e=>[e.p.bolusid,num(e.p.carbamount)]));
+ // Faktor und ISF, mit denen die Pumpe den Bolus gerechnet hat (LidBolusRequestedMsg1/2); am echten Export ungeprüft.
+ // shortcut: Tandem speichert den Faktor vermutlich ×1000 (wie die Basalrate); Werte über 200 werden geteilt, bis ein echter Export das klärt.
+ const ratio=new Map(of(CODES.bolusRequest).filter(e=>num(e.p.carbratio)>0).map(e=>{const v=num(e.p.carbratio);return [e.p.bolusid,v>200?v/1000:v];}));
+ const isf=new Map(of(CODES.bolusRequest2).filter(e=>num(e.p.isf)>0).map(e=>[e.p.bolusid,num(e.p.isf)]));
  const auto=new Set(of(CODES.bolusDelivery).filter(e=>num(e.p.bolussource)===7).map(e=>e.p.bolusid));
  for(const e of of(CODES.bolus)){const u=num(e.p.insulindelivered);if(!(u>0))continue;
-  treatments.push({id:id(e),time:e.time,type:'bolus',event:auto.has(e.p.bolusid)?'Automatische Korrektur':'Bolus',insulin:r2(u),carbs:carbs.get(e.p.bolusid)??null,source:'pump'});}
+  treatments.push({id:id(e),time:e.time,type:'bolus',event:auto.has(e.p.bolusid)?'Automatische Korrektur':'Bolus',insulin:r2(u),carbs:carbs.get(e.p.bolusid)??null,ratio:ratio.get(e.p.bolusid)??null,isf:isf.get(e.p.bolusid)??null,source:'pump'});}
  for(const e of of(CODES.suspend))treatments.push({id:id(e),time:e.time,type:'suspend',event:'Pause',source:'pump'});
  for(const e of of(CODES.resume))treatments.push({id:id(e),time:e.time,type:'resume',event:'Fortgesetzt',source:'pump'});
  for(const [c,type] of [[CODES.cartridge,'cartridge'],[CODES.cannula,'site']])for(const e of of(c))deviceEvents.push({id:id(e),time:e.time,type,source:'pump'});

@@ -18,6 +18,7 @@ import {ciqCheck,ciqNow} from '../shared/analysis/controliq.mjs';
 import {basalNeed} from '../shared/analysis/basal.mjs';
 import {demoData} from '../shared/analysis/demo.mjs';
 import {mealList,mealView} from '../shared/analysis/meal.mjs';
+import {carbFactor,mealFactor,loadAt} from '../shared/analysis/carbfactor.mjs';
 import {searchFoods} from '../shared/food/foods.mjs';
 import {foodFromOff,validGtin} from '../shared/food/barcode.mjs';
 import {resolve} from '../shared/food/nutrients.mjs';
@@ -181,7 +182,15 @@ export function meals(input){
 }
 export function meal(input){
  const {logged=[],id,hours=3}=JSON.parse(input);if(!data)return JSON.stringify(null);
- return JSON.stringify(mealView(data.glucose,data.treatments,mealList(data.treatments,logged),id,hours));
+ const v=mealView(data.glucose,data.treatments,mealList(data.treatments,logged),id,hours);
+ if(v){const isf=data.treatments.filter(t=>t.isf>0&&t.time<=v.meal.time).at(-1)?.isf??null,f=mealFactor(v.meal,data.glucose,data.treatments,{isf});
+  v.factor=f&&{...f,load:loadAt(data.activities,v.meal.time,tz)};}
+ return JSON.stringify(v);
+}
+// KH-Faktor jetzt (nur Anzeige, nur privat): eingetragene Mahlzeiten und Pumpen-KH der letzten 14 Tage, getrennt nach Belastung.
+export function factor(input){
+ const {logged=[],now=Date.now()}=JSON.parse(input);if(!data)return JSON.stringify(null);
+ return JSON.stringify(carbFactor(mealList(data.treatments,logged),{glucose:data.glucose,treatments:data.treatments,activities:data.activities,tz,now}));
 }
 // Nährwerte: BLS 4.0 (Max Rubner-Institut) im Bündel, Barcode-Antwort von Open Food Facts kommt aus Swift.
 export function foods(input){const {query,n=8}=JSON.parse(input);return JSON.stringify(searchFoods(BLS,query||'',n));}

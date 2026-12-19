@@ -38,7 +38,7 @@ export function mealList(treatments=[],logged=[],{from=-Infinity,to=Infinity}={}
   const b=m.source==='pump'?boluses.find(b=>b.time===m.time&&!used.has(b))
    :boluses.filter(b=>!used.has(b)&&Math.abs(b.time-m.time)<=BOLUS_WINDOW).sort((a,b)=>((b.carbs>0)-(a.carbs>0))||Math.abs(a.time-m.time)-Math.abs(b.time-m.time))[0];
   if(b)used.add(b);
-  m.bolus=b?{time:b.time,insulin:b.insulin,carbs:b.carbs??null}:null;
+  m.bolus=b?{time:b.time,insulin:b.insulin,carbs:b.carbs??null,ratio:b.ratio??null,isf:b.isf??null}:null;
  }
  return meals.filter(m=>m.time>=from&&m.time<to);
 }
