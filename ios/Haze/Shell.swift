@@ -20,6 +20,8 @@ final class UI {
     var introMeal: String?
     // Inhalt des Blatts steht ganz oben: erst dann zieht Wischen nach unten das Blatt mit.
     var panelAtTop = true
+    // Zurück im Ergebnis: Karte weicht, die Aufnahme öffnet sich wieder (MealRecorder hört darauf).
+    var recapture = 0
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     @ObservationIgnored private var remarkTask: Task<Void, Never>?
 
@@ -48,6 +50,7 @@ final class UI {
     // Auf mit leichter Feder, zu schneller und ohne Nachschwingen.
     func open(_ p: Panel) { panelAtTop = true; withAnimation(panel == nil ? Theme.sheetIn : Theme.spring) { panel = p } }
     func close() { withAnimation(Theme.sheetOut) { panel = nil } }
+    func back() { close(); recapture += 1 }
 }
 
 private let pageNames = ["Jetzt", "Auswertung", "Körper"]
@@ -411,9 +414,11 @@ struct ThemeToggle: View {
 }
 
 // Segment mit federndem Knopf (Nebel .seg).
+// Mit `unit` (Runde 7) steht die Einheit nur im gewählten Feld und rutscht beim Wechsel mit der Markierung hinüber („3 Std“ → „12 Std“).
 struct Seg<V: Hashable>: View {
     let options: [(label: String, value: V)]
     @Binding var value: V
+    var unit: String?
     @Namespace private var ns
 
     var body: some View {
@@ -421,7 +426,11 @@ struct Seg<V: Hashable>: View {
             ForEach(Array(options.enumerated()), id: \.offset) { _, o in
                 let selected = o.value == value
                 Button { withAnimation(Theme.bounce) { value = o.value } } label: {
-                    Text(o.label).font(Theme.mono(11.5))
+                    HStack(spacing: 4) {
+                        Text(o.label)
+                        if selected, let unit { Text(unit).transition(.opacity.combined(with: .scale(scale: 0.6, anchor: .leading))) }
+                    }
+                    .font(Theme.mono(11.5))
                         .foregroundStyle(selected ? Theme.paper : Theme.ink2)
                         .padding(.horizontal, 10)
                         .frame(minWidth: 36, minHeight: 30)

@@ -112,7 +112,40 @@ Vorlage: `docs/design/mahlzeit-vorschau.html` (Runde 6), Grundlage: Bericht „M
   - Faktor und ISF stammen aus der Tandem-Bolusanfrage. Feldnamen und Skalierung sind am echten Export ungeprüft.
 - **Regel:** keine Dosis, keine Hinweise zum Insulin, keine Übergabe an Pumpe oder Rechner. Aus dem Faktor rechnet Haze keine Einheiten.
 
+**Feinschliff (Runde 7, `docs/design/feinschliff-vorschau.html`):**
+- **Knopf frei:** Aufnahmeknopf und Mikro schweben ohne graue Kapsel, mit weichem Schatten; die Seite blendet unten aus.
+- **Keine Überschneidung:** In der Videoaufnahme endet die Zeile „Du sagst“ 16 pt über einer festen Knopfzone (200 pt), höchstens drei Zeilen, ältere Wörter fallen oben weg. Im Diktat ist das Schloss kürzer und bleibt in der Knopfzone (210 pt).
+- **Diktat und Video flüssiger** (`Listener`, `Capture` in `Haze/MealCapture.swift`):
+  - Audio-Sitzung und Engine starten und stoppen auf einer eigenen Warteschlange, nicht mehr beim Aufsetzen des Fingers auf dem Haupt-Thread.
+  - Beim Stoppen wartet Haze auf das letzte Ergebnis der Erkennung (bis 2 s) statt nach 600 ms abzubrechen. Vorher fehlte oft das letzte Wort.
+  - Der Mikropegel geht höchstens 30-mal je Sekunde an die Oberfläche und wird nur noch in den Ton-Balken gelesen (vorher zeichnete die ganze Leiste ~47-mal je Sekunde neu).
+  - ARKit liefert die Bilder auf eine eigene Warteschlange; Vision und JPEG laufen mit höchstens zwei Aufträgen, damit ARKit seine Bildpuffer zurückbekommt.
+- **„Apfel“ wird gefunden und die Suche ist sichtbar** (`Meals.hear`, `assign`): Live-Zuordnung ab einem Wort mit 3 Buchstaben (vorher ab 7 Zeichen), mit Marke „sucht …“; was während einer Zuordnung dazukommt, wird danach noch zugeordnet. Das Ergebnis öffnet sofort mit „Haze ordnet „…“ zu“ und wer zuordnet; beim Sprechen Erkanntes steht schon als Zeile da. Liefert die Zuordnung nichts, sagt Haze das und zeigt Treffer der gesagten Wörter aus dem BLS zum Antippen.
+- **Ohne Scrollen:** Ergebnis mit vier Nährwert-Kacheln, nur die Liste der Bestandteile scrollt, „Eintragen“ fest unten, Quellen hinter dem ⓘ. Der KH-Faktor steht nicht mehr im Ergebnis, nur im Verlauf.
+- **Verlauf:** Aufbau in rund 0,9 s statt 2,6 s (alles überlappt), Kennzahlen als 2 × 2 Kacheln, Bestandteile als Zeile mit Blatt, Löschen im Menü ···.
+- **Verlauf auf „Jetzt“** (`Haze/GlucoseChart.swift`, `shared/analysis/timeline.mjs`):
+  - Wischen verschiebt bis 48 h zurück. Langsam losgelassen gleitet er aus und rastet nahe „jetzt“ mit Haptik ein; ein schneller Schwung nach links fliegt ganz zurück. Kein eigener Knopf dafür; unter der Zeitwahl steht der gezeigte Zeitraum.
+  - Das Wischen ist eine UIKit-Geste, die nur waagerecht beginnt; die Seiten wechselt man außerhalb des Graphen. Tippen zeigt einen Wert, Halten fährt durch die Werte.
+  - Schlaf mit Phasen über die ganze Höhe des Graphen (wie Health, Wach orange), Training als grüner Schleier.
+  - Essen und Bolus in einer Spur darunter, mit feiner Linie durch den Graphen; Antippen zeigt Name, Menge und Uhrzeit.
+- **Zeitwahl:** „Std“ steht nur im gewählten Feld und rutscht beim Wechsel mit (`Seg(unit:)`).
+
+**Runde 8:**
+- **Ganzes Diktat:** `Listener` sammelt Abschnitte (`Said` mit Zeit ab Start). Zuerst `SpeechTranscriber` (iOS 26); fehlt das deutsche Modell, lädt iOS es im Hintergrund und die ältere Erkennung hängt Abschnitte nach Pausen aneinander. Lange Diktate werden kleiner statt abgeschnitten.
+- **Zuordnung Satz für Satz** auf dem Gerät (`Assistant.chunks`, `Meals.merge`); mit Bildern Zeitpunkte von Bildern und Gesagtem an Claude (`Assistant.prompt(said:…)`, `Assistant.pick`). Beim Sprechen nimmt die Aufnahme zusätzliche Bilder.
+- **Protokoll** (`MealStep`, `StepRow`): live im Ergebnis, danach „So wurde ausgewertet“.
+- **Graph:** alle Berührungen in `ChartTouch` (UIKit); Spur ohne überlappende Zahlen, Antippen zeigt alles bis 12 min zusammen.
+
+**Runde 9 und 10:**
+- **Auswertung hängt nicht mehr:** `Listener.stop` wartet höchstens 2,5 s; Modellaufrufe mit Zeitlimit (`Meals.deadline`).
+- **Suche:** BLS-Rangfolge in `shared/food/foods.mjs`; Online-Ergänzung über Open Food Facts (`Meals.offSearch`); Etikett (`NutritionLabel.swift`, Vision mit Kontrollrechnung); eigene Produkte (`own-foods.json`); Apple schlägt Suchbegriffe vor (`Assistant.terms`), Claude schätzt als letzter Ausweg (`Assistant.estimate`).
+- **Werte von Hand:** `NutritionEditor.swift`, erreichbar über langes Drücken auf eine Zeile.
+- **Zurück:** Ergebnis → Aufnahme (ergänzt), Verlauf → Ergebnis (`Meals.reopen`, „Eintragen“ ersetzt).
+- **Führung beim Filmen:** `PlateRing` um den Teller im Bild (ARKit-Projektion), Marken für Gesagtes mit Bild, ein Hinweis zur Zeit.
+
 **Offen, nur auf dem iPhone prüfbar:**
+- Wischen im Graphen gegen Seitenwechsel und senkrechtes Scrollen; Schwung und Einrasten mit Haptik.
+- „Apfel“ allein: kommt die Marke, und stimmt das Ergebnis?
 - Kamera, Barcode und Sprache zugleich (Ruckeln, Wärme).
 - Läuft das Mikro sofort, auch während ARKit startet?
 - Genauigkeit des Tellermaßes aus 20–40 cm.

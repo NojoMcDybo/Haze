@@ -367,3 +367,58 @@ Plan: `docs/PLAN-TANDEM-SICHER.md`.
 
 ### Offen
 - In der installierten App nach dem Merge ansehen. Die Browser-Vorschau zeigt nur den leeren Zustand, weil die Demodaten keinen Dauerpuls haben.
+
+## Branch claude/ios-feinschliff – 19. Dezember 2026: iPhone Feinschliff Runde 7 (Mahlzeit und Verlauf)
+
+### Bestanden
+- **Entwürfe** in `docs/design/feinschliff-vorschau.html`, mit Nojo abgestimmt: Knopf frei, Aufnahme ohne Überschneiden, sichtbare Suche, Ergebnis und Verlauf ohne Scrollen, Verlauf zum Wischen mit Schlaf im Graphen und Essen/Bolus darunter. In der Browser-Vorschau durchgespielt (Wischen, Schwung zurück, Einrasten, Antippen von Essen und Bolus, Zeitwahl), keine Konsolenfehler.
+- **Fehler beim Diktieren und in der Videoerkennung, aus dem Code gefunden und behoben:**
+  - Live-Zuordnung erst ab 7 Zeichen: „Apfel“ bekam nie eine Marke.
+  - Stoppen brach nach festen 600 ms ab: das letzte Wort ging oft verloren.
+  - Keine zweite Runde für Wörter, die während einer laufenden Zuordnung dazukamen.
+  - Audio-Sitzung und Engine starteten synchron auf dem Haupt-Thread beim Aufsetzen des Fingers (Ruckeln).
+  - Mikropegel ~47-mal je Sekunde als beobachteter Wert, die ganze Aufnahme-Leiste zeichnete mit.
+  - ARKit-Bilder auf dem Haupt-Thread, Bildpuffer blieben in einer Warteschlange hängen.
+  - Ergebnis öffnete mit „nicht zuordnen“-Zustand, bevor die Zuordnung begann; eine leere Antwort zeigte keinen Hinweis.
+- **Neu: `timeline()`** in der Engine (48 h Glukose, Nächte mit Phasen, Training, Essen, Bolus) mit Tests; `sleepStages()` liefert alle Nächte, `lastNight()` nutzt es.
+- `npm test`: 169 grün (2 neue Tests für den Verlauf, Bündel-Test um `timeline` ergänzt).
+
+### Offen
+- **Nicht kompiliert:** Auf diesem PC gibt es kein Xcode; der Swift-Teil wird erst im CI des PR gebaut.
+- Nur auf dem iPhone prüfbar: Wischen gegen Seitenwechsel und senkrechtes Scrollen, Schwung, Einrasten mit Haptik, Diktat mit „Apfel“, Kamera und Sprache zugleich (Ruckeln), Layout ohne Scrollen auf kleinen Geräten.
+
+### Runde 8 (gleicher Branch, nach Test auf dem iPhone)
+- **Gemeldet:** Nach einer Pause verschwand das Diktat davor; mehrere Lebensmittel wurden nicht alle erfasst; keine Einsicht in die Auswertung; Text in der Spur unter dem Graphen überlagert sich; Essen und Bolus schwer anzutippen; Wischen im Graphen ging nicht.
+- **Ursache Diktat:** Die Spracherkennung beginnt nach einer Pause von vorn, Haze behielt nur den letzten Abschnitt, auch für die Zuordnung. Behoben: zuerst `SpeechTranscriber` (iOS 26, lange Diktate, Zeitpunkte je Abschnitt), sonst hängt die ältere Erkennung die Abschnitte aneinander.
+- **Zuordnung:** ohne Bilder Satz für Satz durch Apple Intelligence; was das Modell weglässt, bleibt, außer der Satz streicht etwas. Mit Bildern bekommt Claude Zeitpunkte von Bildern und Gesagtem; beim Sprechen nimmt die Aufnahme zusätzliche Bilder, bis zu 24, ausgewählt werden 8.
+- **Protokoll** der Auswertung live im Ergebnis, danach „So wurde ausgewertet“.
+- **Graph:** Tippen, Halten und Wischen in einer UIKit-Ebene; Zahlen in der Spur nur mit Platz; automatische Korrekturen ohne Zahl; Antippen zeigt alles bis 12 min zusammen.
+- iOS-Build im PR grün, ohne Warnungen in den geänderten Dateien; TestFlight `testflight-0.5.0-5`.
+- **Offen, nur auf dem iPhone:** ob `SpeechTranscriber` auf dem Gerät greift (beim ersten Mal lädt iOS das deutsche Modell im Hintergrund), Wischen gegen Seitenwechsel, Zuordnung langer Diktate.
+
+### Runde 9 (gleicher Branch, nach Test von Build 61)
+- **Gemeldet:** Auswertung blieb manchmal stehen (Diktat und Video); viele Supermarkt-Lebensmittel „nicht gefunden“; Text und Zeichen überlagern sich noch; Blase schließt nicht beim Tippen daneben; Reihenfolge in der Blase; Schlaf lud sehr spät.
+- **Ursache Stehenbleiben:** `Listener.stop` wartete in einer Task-Gruppe auf die neue Spracherkennung. Eine Task-Gruppe wartet am Ende auf alle Teile, auch wenn das Zeitlimit schon abgelaufen ist; meldete die Erkennung nie „fertig“, ging es nicht weiter. Jetzt höchstens 2,5 s. Apple Intelligence (20 s je Satz) und Claude (75 s) haben ein Zeitlimit, Fehler stehen im Protokoll.
+- **Lebensmittelsuche (BLS, `shared/food/foods.mjs`):** Messung mit 107 typischen Lebensmitteln: vorher 18 ohne Treffer und viele falsche (Brötchen → glutenfrei, Reis → Reismehl, Chips → Fish and Chips, Erdbeeren → gezuckert). Jetzt 1 ohne Treffer (Kombucha). Grundform vor Sonderform und Gericht, Mehrzahl, Alltagswörter (Hafermilch, Blaubeeren, Hüttenkäse …), Füllwörter (Natur, griechisch). Passt nur ein Teil der Wörter, ist der Treffer als ähnlich markiert.
+- **Online-Ergänzung:** Fehlt ein Lebensmittel im BLS oder passt es nur ähnlich, sucht Haze in Open Food Facts (deutsche Produkte, meistgescannt zuerst). Hinaus geht nur das Suchwort.
+- **Barcode:** zweiter Versuch bei Netzfehler; hat das Produkt keine Nährwerte, Werte aus dem BLS über den Produktnamen; nicht gefundene Codes im Protokoll.
+- **Graph:** Blase Uhrzeit · was · Menge; Tippen daneben schließt; Zahlen nie über anderen Zeichen oder Zahlen; Linien lassen die Uhrzeiten frei.
+- **Laden:** Der Verlauf (Schlaf, Training, Essen, Bolus) wird gleich nach den Werten berechnet, nicht erst nach Prognose und Auswertungen. Simulation mit einem Training von gestern.
+- `npm test`: 171 grün (2 neue für die Suche).
+- **Offen:** Ist Open Food Facts schnell genug unterwegs? Treffen die Online-Ergebnisse? Bleibt die Auswertung auf dem iPhone wirklich nicht mehr stehen?
+
+### Runde 10 (gleicher Branch)
+- **Nährwert-Etikett:** Beim Filmen liest Haze die Nährwerttabelle mit der Texterkennung des iPhones (Vision, ohne Internet). Übernommen wird nur, was die Kontrollrechnung besteht (4 × KH + 4 × Eiweiß + 9 × Fett höchstens 15 % neben dem gedruckten Brennwert) oder zweimal gleich gelesen wurde. Marke „Etikett erkannt“ während der Aufnahme, Schritt im Protokoll.
+- **Eigene Produkte:** Etikett und von Hand Eingetragenes merkt sich Haze (mit Barcode, wenn einer im Bild war; Datei ohne iCloud-Backup). Gefunden vor BLS und Open Food Facts.
+- **Nährwerte bearbeiten:** langes Drücken auf eine Zeile im Ergebnis oder in den Bestandteilen des Verlaufs; nur bei nicht gefundenen Zeilen ein kleiner Link „Werte eintragen“. Geänderte gespeicherte Mahlzeiten werden in Health neu geschrieben.
+- **Wenn noch etwas fehlt:** Apple Intelligence schlägt andere Suchbegriffe für den BLS vor (keine Nährwerte, die würde das kleine Modell erfinden); danach schätzt Claude mit eigenem Schlüssel Werte je 100 g, markiert als „Werte geschätzt“. Hinaus gehen nur die Namen.
+- **Zurück:** im Ergebnis zur Aufnahme (Kamera läuft eingerastet, das Bisherige bleibt und wird ergänzt); im Verlauf zur Mahlzeit im Ergebnis, „Eintragen“ ersetzt sie.
+- **Führung beim Filmen (nach der Face-ID-Einrichtung):** Ring aus Strichen direkt um den erkannten Teller im Bild; gefilmte Seiten werden lang und blau, jede neue tickt leicht, voll (halber Kreis) wird grün mit Erfolgs-Haptik. Gesagtes erscheint als Marke mit Bild vom Moment des Sprechens und Menge, „Menge?“ orange. Höchstens ein Hinweis: beim ersten Mal das Prinzip, sonst „Wie viel?“ oder „Langsam um den Teller schwenken“.
+- `npm test`: 171 grün. Swift nur im CI gebaut.
+- **Offen (nur auf dem iPhone prüfbar):** Wie zuverlässig liest Vision echte Etiketten (gewölbt, spiegelnd, mehrsprachig)? Sitzt der Ring genau auf dem Teller? Ist die Haptik angenehm oder zu viel?
+
+### Runde 11 (gleicher Branch)
+- **Ergebnis im Vordergrund:** Die Auswertung läuft als Reihe kleiner Schritte von links nach rechts (rückt mit), darunter eine Zeile zum Schritt, der gerade arbeitet; danach „Fertig · n Schritte · Details“, Antippen öffnet das Protokoll. Darunter KH, Fett, Eiweiß (FPE), dann nimmt die Liste den ganzen restlichen Platz.
+- Swift nur im CI gebaut; auf dem iPhone offen: Lesbarkeit der Reihe bei vielen Sätzen.
+- **Hängen nach „Gehört“ (gemeldet nach Build 71):** Alle Rechnungen liefen über eine einzige Engine-Warteschlange; lief gerade die Auswertung der Glukosewerte (ohne JIT langsam), warteten Suche und Nährwerte dahinter. Lebensmittel (Suche, Nährwerte, Open Food Facts) rechnen jetzt auf einer eigenen Engine; Nährwerte mit 10 s Zeitlimit.
+

@@ -39,3 +39,23 @@ test('Menge rechnet je 100 g, fehlende Werte als 0', () => {
   assert.equal(perAmount(quark, 150).ew, Math.round(quark.ew * 15) / 10);
   assert.equal(perAmount({ kcal: 41, ew: 0.8, f: null, kh: 8.5 }, 200).f, 0);
 });
+
+test('Runde 8: Alltagswörter treffen das Grundlebensmittel, nicht Sonderform oder Gericht', () => {
+  const cases = {
+    Brötchen: /^Weizenbrötchen$/, Reis: /^Reis gekocht/, Toastbrot: /toastbrot$/i, Chips: /^Kartoffelchips/, Erdbeeren: /^Erdbeere roh/,
+    Tomaten: /^Tomate roh/, Blaubeeren: /^Heidelbeere roh/, Hafermilch: /^Haferdrink/, Gummibärchen: /^Fruchtgummi/, Hüttenkäse: /^Körniger Frischkäse/,
+    Quark: /^Speisequark/, Ei: /^Hühnerei roh/, 'Cola Zero': /Süßungsmitteln/, 'Skyr Natur': /^Skyr/, 'Griechischer Joghurt': /^Joghurt/,
+    Spätzle: /Spätzle/, Haferflocken: /^Hafer Flocken$/, Bier: /^Pilsner Bier$/, Ketchup: /^Tomatenketchup/,
+  };
+  for (const [q, re] of Object.entries(cases)) assert.match(top(q) ?? '', re, q);
+  // Sonderformen, wenn danach gefragt wird
+  assert.match(top('Toastbrot glutenfrei'), /glutenfrei/);
+  assert.match(top('Brötchen mit Fleischkäse'), /Fleischkäse/);
+});
+
+test('Runde 8: passt nur ein Teil der Wörter, kommt ein Ersatz mit loose = true', () => {
+  const [pizza] = searchFoods(db, 'Tiefkühlpizza', 1);
+  assert.match(pizza.name, /Pizza/);
+  assert.equal(pizza.loose, true);
+  assert.equal(searchFoods(db, 'Banane', 1)[0].loose, undefined);
+});

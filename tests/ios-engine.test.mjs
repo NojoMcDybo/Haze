@@ -96,6 +96,12 @@ test('Bündel: Entwicklermodus liefert alle Karten ohne Konten',async()=>{
  const ln=r.body.lastNight;assert.ok(ln&&ln.stages.length>3&&ln.end>ln.start&&ln.end<=now);
  assert.ok(ln.glucose.length>20&&ln.glucose.every(([t])=>t>=ln.start&&t<=ln.end));
  assert.ok(r.body.rhr===null||r.body.rhr.value>0);
+ // Verlauf auf „Jetzt“: 48 h, die letzte Nacht mit Phasen, Bolus und Essen aus der Simulation.
+ const tl=JSON.parse(E.timeline(JSON.stringify({now})));
+ assert.ok(tl.glucose.length>400&&tl.glucose.every(([t])=>t>=now-48*60*M&&t<=now+5*M));
+ assert.ok(tl.nights.length>=1&&tl.nights.at(-1).stages.length>3&&tl.nights.at(-1).asleep>180);
+ assert.ok(tl.boluses.length>0&&tl.boluses.every(b=>b.insulin>0&&typeof b.auto==='boolean'));
+ assert.ok(Array.isArray(tl.meals)&&Array.isArray(tl.workouts));
  await new Promise(x=>setTimeout(x,0));
  const c=JSON.parse(E.controlIq(JSON.stringify({now})));assert.ok(c.check.shown);assert.ok(c.check.agreement<1);
  const o=JSON.parse(E.outlook(JSON.stringify({hr:140,glucose:150})));assert.ok(o.horizons[1].change<0);
