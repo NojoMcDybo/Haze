@@ -9,6 +9,9 @@ struct NowPage: View {
     @AppStorage("forecast") private var forecastOn = false
     @State private var hours = 3
     @State private var pick: Model.Point?
+    @State private var event: ChartEvent?
+    // Sekunden, um die der Verlauf in die Vergangenheit geschoben ist (GlucoseChart.swift).
+    @State private var back = 0.0
     let inset: EdgeInsets
 
     var body: some View {
@@ -19,21 +22,29 @@ struct NowPage: View {
         }) {
             PageTitle(text: "haze.")
             readout
-            GlucoseChart(hours: Double(hours), ahead: ahead.isEmpty ? 15 : 60, points: model.recent, forecast: ahead, now: .now, pick: $pick)
+            GlucoseChart(hours: Double(hours), ahead: ahead.isEmpty ? 15 : 60, back: back, setBack: $back,
+                         points: model.history, forecast: ahead, timeline: model.timeline,
+                         now: .now, pick: $pick, event: $event)
                 .padding(.horizontal, 8).padding(.top, 12).padding(.bottom, 4)
                 .sensoryFeedback(.selection, trigger: pick?.date)
+                .sensoryFeedback(.selection, trigger: event)
                 .task(id: pick?.date) {
                     guard pick != nil else { return }
                     try? await Task.sleep(for: .seconds(6))
                     if !Task.isCancelled { withAnimation(.easeOut(duration: 0.25)) { pick = nil } }
                 }
-                .onChange(of: hours) { pick = nil }
+                .onChange(of: hours) { pick = nil; event = nil; back = min(back, max(0, GlucoseChart.history - Double(hours) * 3600)) }
                 .background(Theme.card, in: .rect(cornerRadius: 22))
                 .animation(.spring(duration: 0.62, bounce: 0), value: hours)
                 .animation(.spring(duration: 0.62, bounce: 0), value: ahead.isEmpty)
-            Seg(options: [("3 Std", 3), ("6", 6), ("12", 12), ("24", 24)], value: $hours)
+            Seg(options: [("3", 3), ("6", 6), ("12", 12), ("24", 24)], value: $hours, unit: "Std")
                 .frame(maxWidth: .infinity)
                 .padding(.top, 11)
+            // Gezeigter Zeitraum, solange man nicht bei „jetzt“ ist (zurück per schnellem Wischen nach links).
+            Text(window).font(.system(size: 12.5)).foregroundStyle(Theme.ink3).monospacedDigit()
+                .frame(maxWidth: .infinity).frame(height: 18).padding(.top, 6)
+                .opacity(back > 60 ? 1 : 0)
+                .animation(.easeOut(duration: 0.2), value: back > 60)
             MealRows()
             Head(label: "Dazu") { ViewSwitch(value: $view) }
             Facts(items: facts, tiles: view == "tiles") { ui.open(.detail($0)) }
@@ -91,6 +102,14 @@ struct NowPage: View {
         .rotationEffect(.degrees(t.deg))
         .animation(.spring(duration: 0.9, bounce: 0), value: t.deg)
         .accessibilityLabel(t.label)
+    }
+
+    private var window: String {
+        guard back > 60 else { return " " }
+        let end = Date.now.addingTimeInterval(-back), start = end.addingTimeInterval(-Double(hours) * 3600), c = Calendar.current
+        let day = { (d: Date) in c.isDateInToday(d) ? "heute" : c.isDateInYesterday(d) ? "gestern" : d.formatted(.dateTime.weekday(.wide)) }
+        let t = { (d: Date) in d.formatted(date: .omitted, time: .shortened) }
+        return c.isDate(start, inSameDayAs: end) ? "\(day(start)) \(t(start)) – \(t(end))" : "\(day(start)) \(t(start)) – \(day(end)) \(t(end))"
     }
 
     private var delta: String? {
@@ -188,139 +207,6 @@ struct Trend {
         case "↓": (deg, double, label) = (180, false, "fällt")
         case "⇊": (deg, double, label) = (180, true, "fällt schnell")
         default: return nil
-        }
-    }
-}
-
-// Verlauf wie Nebel: Messpunkte statt Linie, logarithmische Achse 40–400, Zielband, 70 / 180 / 250 rechts,
-// Dunst rechts vom letzten Wert (mit Prognose, wenn eingeschaltet). Zeitraum und Vorschau gleiten mit der Feder.
-struct GlucoseChart: View, Animatable {
-    var hours: Double
-    var ahead: Double
-    let points: [Model.Point]
-    let forecast: [Forecast.Point]
-    let now: Date
-    // Angetippter Messwert: antippen wählt (nochmals antippen löst), halten und ziehen fährt durch die Werte.
-    @Binding var pick: Model.Point?
-    @State private var width: CGFloat = 0
-    private static let padL: CGFloat = 8, padR: CGFloat = 30
-
-    var animatableData: AnimatablePair<Double, Double> {
-        get { AnimatablePair(hours, ahead) }
-        set { hours = newValue.first; ahead = newValue.second }
-    }
-
-    var body: some View {
-        let hold = LongPressGesture(minimumDuration: 0.18).sequenced(before: DragGesture(minimumDistance: 0))
-            .onChanged { v in if case .second(true, let d?) = v { pick = nearest(d.location.x) } }
-        Canvas { ctx, size in draw(ctx, size) }
-            .frame(height: 206)
-            .contentShape(.rect)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .onTapGesture { loc in
-                let p = nearest(loc.x)
-                pick = p?.date == pick?.date ? nil : p
-            }
-            .gesture(hold)
-            // Mit gewähltem Wert zieht ein Wisch über den Verlauf weiter statt die Seite zu wechseln.
-            .highPriorityGesture(DragGesture(minimumDistance: 2).onChanged { pick = nearest($0.location.x) }, including: pick == nil ? .subviews : .all)
-            .accessibilityElement()
-            .accessibilityLabel("Verlauf der letzten \(Int(hours.rounded())) Stunden")
-    }
-
-    private func nearest(_ px: CGFloat) -> Model.Point? {
-        let w = width - Self.padL - Self.padR
-        guard w > 0 else { return nil }
-        let t0 = now.timeIntervalSince1970 - hours * 3600, t1 = now.timeIntervalSince1970 + ahead * 60
-        let t = t0 + Double((px - Self.padL) / w) * (t1 - t0)
-        return points.filter { $0.date.timeIntervalSince1970 >= t0 }
-            .min { abs($0.date.timeIntervalSince1970 - t) < abs($1.date.timeIntervalSince1970 - t) }
-    }
-
-    private func draw(_ ctx: GraphicsContext, _ size: CGSize) {
-        let padL = Self.padL, padR = Self.padR, padT: CGFloat = 12, padB: CGFloat = 20
-        let t0 = now.timeIntervalSince1970 - hours * 3600, t1 = now.timeIntervalSince1970 + ahead * 60
-        let w = size.width - padL - padR, h = size.height - padT - padB
-        let x = { (t: Double) -> CGFloat in padL + CGFloat((t - t0) / (t1 - t0)) * w }
-        let y = { (v: Double) -> CGFloat in padT + h - CGFloat(log(min(max(v, 40), 400) / 40) / log(10)) * h }
-
-        ctx.fill(Path(CGRect(x: padL, y: y(180), width: w, height: y(70) - y(180))), with: .color(Theme.ink.opacity(0.06)))
-        let rules: [(Double, Color, [CGFloat], Double)] = [(70, Theme.low, [], 0.9), (180, Theme.high, [], 0.78), (250, Theme.high, [3, 4], 0.3)]
-        for (v, c, dash, o) in rules {
-            var p = Path()
-            p.move(to: CGPoint(x: padL, y: y(v)))
-            p.addLine(to: CGPoint(x: padL + w, y: y(v)))
-            ctx.stroke(p, with: .color(c.opacity(o)), style: StrokeStyle(lineWidth: 1.2, dash: dash))
-            ctx.draw(Text("\(Int(v))").font(Theme.mono(10, .medium)).foregroundStyle(c.opacity(o)), at: CGPoint(x: padL + w + 8, y: y(v)), anchor: .leading)
-        }
-
-        let lastT = points.last?.date.timeIntervalSince1970 ?? now.timeIntervalSince1970
-        let xf = x(lastT), xn = padL + w
-        let ahead = forecast.filter { $0.time / 1000 > lastT && $0.time / 1000 <= t1 }
-        if let lastV = points.last?.value, !ahead.isEmpty {
-            var band = Path()
-            band.move(to: CGPoint(x: xf, y: y(lastV)))
-            for p in ahead { band.addLine(to: CGPoint(x: x(p.time / 1000), y: y(p.hi))) }
-            for p in ahead.reversed() { band.addLine(to: CGPoint(x: x(p.time / 1000), y: y(p.lo))) }
-            band.closeSubpath()
-            ctx.fill(band, with: .color(Theme.ink.opacity(0.12)))
-        }
-        if xn - xf > 1 {
-            let fog = Gradient(colors: [Theme.card.opacity(0), Theme.card.opacity(0.74), Theme.card.opacity(0.98)])
-            ctx.fill(Path(CGRect(x: xf, y: padT - 8, width: xn - xf, height: h + 10)),
-                     with: .linearGradient(fog, startPoint: CGPoint(x: xf, y: 0), endPoint: CGPoint(x: xn, y: 0)))
-        }
-        for p in ahead {
-            let c = CGPoint(x: x(p.time / 1000), y: y(p.value))
-            ctx.stroke(Path(ellipseIn: CGRect(x: c.x - 2.2, y: c.y - 2.2, width: 4.4, height: 4.4)), with: .color(Ink.now(p.value).opacity(0.75)), lineWidth: 1.2)
-        }
-        var line = Path()
-        line.move(to: CGPoint(x: xf + 0.5, y: padT - 6))
-        line.addLine(to: CGPoint(x: xf + 0.5, y: padT + h))
-        ctx.stroke(line, with: .color(Theme.ink.opacity(0.22)), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
-        if xn - xf > 14 {
-            var label = ctx
-            label.translateBy(x: (xf + xn) / 2 + 1, y: padT + 34)
-            label.rotate(by: .degrees(-90))
-            label.draw(Text(ahead.isEmpty ? "HAZE" : "PROGNOSE").font(Theme.mono(8.5, .medium)).tracking(3).foregroundStyle(Theme.ink.opacity(0.5)), at: .zero)
-        }
-
-        var dots = ctx
-        dots.clip(to: Path(CGRect(x: padL - 3, y: 0, width: w + 6, height: size.height)))
-        for p in points where p.date.timeIntervalSince1970 >= t0 - 300 {
-            let c = CGPoint(x: x(p.date.timeIntervalSince1970), y: y(p.value))
-            dots.fill(Path(ellipseIn: CGRect(x: c.x - 2.5, y: c.y - 2.5, width: 5, height: 5)), with: .color(Ink.now(p.value).opacity(pick == nil ? 1 : 0.45)))
-        }
-        if let p = pick, p.date.timeIntervalSince1970 >= t0 - 300 {
-            let c = CGPoint(x: x(p.date.timeIntervalSince1970), y: y(p.value)), tone = Ink.now(p.value)
-            var rule = Path()
-            rule.move(to: CGPoint(x: c.x, y: padT - 6))
-            rule.addLine(to: CGPoint(x: c.x, y: padT + h))
-            ctx.stroke(rule, with: .color(Theme.ink.opacity(0.35)), lineWidth: 1)
-            ctx.fill(Path(ellipseIn: CGRect(x: c.x - 7, y: c.y - 7, width: 14, height: 14)), with: .color(Theme.card))
-            ctx.stroke(Path(ellipseIn: CGRect(x: c.x - 6, y: c.y - 6, width: 12, height: 12)), with: .color(tone), lineWidth: 2.5)
-            ctx.fill(Path(ellipseIn: CGRect(x: c.x - 3, y: c.y - 3, width: 6, height: 6)), with: .color(tone))
-            let label = ctx.resolve(Text("\(p.value.whole) · \(p.date.formatted(date: .omitted, time: .shortened))")
-                .font(Theme.mono(11.5, .semibold)).foregroundStyle(Theme.paper))
-            let s = label.measure(in: size), bw = s.width + 18, bh = s.height + 8
-            let bx = min(max(c.x - bw / 2, padL), padL + w - bw), by = c.y - 14 - bh >= 0 ? c.y - 14 - bh : c.y + 14
-            let box = CGRect(x: bx, y: by, width: bw, height: bh)
-            ctx.fill(Path(roundedRect: box, cornerRadius: bh / 2), with: .color(Theme.ink))
-            ctx.draw(label, at: CGPoint(x: box.midX, y: box.midY))
-        }
-
-        // Uhrzeiten zur vollen Stunde in Ortszeit, Abstand je nach Zeitraum.
-        let step = (hours <= 3.5 ? 1.0 : hours <= 7 ? 2 : hours <= 13 ? 3 : 6) * 3600
-        let off = Double(TimeZone.current.secondsFromGMT(for: now))
-        var t = ((t0 + off) / step).rounded(.up) * step - off
-        while t <= now.timeIntervalSince1970 {
-            let px = x(t)
-            if px > padL + 14 && px < padL + w - 8 {
-                let hh = Calendar.current.component(.hour, from: Date(timeIntervalSince1970: t))
-                ctx.draw(Text(String(format: "%02d:00", hh)).font(Theme.mono(10)).foregroundStyle(Theme.ink.opacity(0.55)),
-                         at: CGPoint(x: px, y: size.height - 5), anchor: .bottom)
-            }
-            t += step
         }
     }
 }

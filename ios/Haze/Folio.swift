@@ -41,3 +41,16 @@ struct FolioIcon: View {
         .accessibilityHidden(true)
     }
 }
+
+// Schlafphasen wie Apple Health (Widget Schlaf + Glukose und Verlauf auf „Jetzt“). Runde 7: Wach orange statt rot, wie in Health.
+enum SleepTone {
+    static func of(_ stage: String) -> Color {
+        switch stage {
+        case "awake": Color(red: 1, green: 0.604, blue: 0.235)     // #ff9a3c
+        case "rem": Color(red: 0.369, green: 0.831, blue: 1)       // #5ed4ff
+        case "deep": Color(red: 0.431, green: 0.361, blue: 0.941)  // #6e5cf0
+        default: Color(red: 0.102, green: 0.549, blue: 1)          // #1a8cff Kern
+        }
+    }
+    static func row(_ stage: String) -> Int { ["awake": 0, "rem": 1, "light": 2, "deep": 3][stage] ?? 2 }
+}
