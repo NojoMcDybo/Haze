@@ -249,7 +249,7 @@ final class Meals {
     }
 
     /// Zurück im Ergebnis: neue Aufnahme, die das Bisherige behält (und bei einer gespeicherten Mahlzeit diese ersetzt).
-    func again() -> (kept: [MealItem], editing: String?, name: String) {
+    func again() -> (items: [MealItem], editing: String?, name: String) {
         let out = (draft, editing, name)
         begin()
         return out
