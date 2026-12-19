@@ -233,14 +233,14 @@ struct MealResult: View {
             }
             TextField("Name", text: $m.name, prompt: Text(m.assigning && m.draft.isEmpty && !m.said.isEmpty ? m.said : "Mahlzeit"))
                 .font(.system(size: 22, weight: .heavy)).kerning(-0.6).padding(.top, 4)
-            if m.assigning { working(m).padding(.top, 12).transition(.opacity) }
-            else if !m.steps.isEmpty { review(m).padding(.top, 8).transition(.opacity) }
+            if m.assigning || !m.steps.isEmpty { pipeline(m).padding(.top, 10).transition(.opacity) }
             totals(m).padding(.top, 12).opacity(saved ? 0 : 1)
             if m.note != nil || !m.fallback.isEmpty { nothing(m).padding(.top, 10).transition(.opacity) }
+            // Runde 11: Die Liste nimmt den ganzen restlichen Platz bis zur Fußzeile.
             list(m)
                 .padding(.top, 10)
                 .opacity(saved ? 0 : 1).scaleEffect(saved ? 0.97 : 1)
-            Spacer(minLength: 8)
+                .padding(.bottom, 8)
             HStack(spacing: 6) {
                 FolioIcon(icon: .drop, size: 12, color: Theme.ink3)
                 Text("Bolus kommt aus der Pumpe dazu").font(.caption).foregroundStyle(Theme.ink3)
@@ -284,40 +284,58 @@ struct MealResult: View {
         .onChange(of: model.meals.assigning) { was, now in if was && !now { reveal() } }
         .sensoryFeedback(.impact(weight: .light), trigger: landed.count)
         .sensoryFeedback(.impact(weight: .medium), trigger: fpeShown)
+        .sheet(item: $editing) { i in NutritionEditor(item: i) { model.meals.setItem($0, remember: $1) } }
     }
 
-    // Was gerade passiert (Runde 8): die letzten Schritte der Auswertung live, darunter wer zuordnet.
-    private func working(_ m: Meals) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            ForEach(m.steps.suffix(4)) { s in StepRow(step: s, compact: true) }
-            if m.steps.isEmpty { StepRow(step: MealStep(title: "Haze wertet aus"), compact: true) }
-            Text(Meals.assigner).font(.caption2).foregroundStyle(Theme.ink3).padding(.leading, 28)
+    // Runde 11: Die Auswertung läuft als Reihe von links nach rechts (die Reihe rückt mit), darunter in einer Zeile nur der Schritt,
+    // der gerade arbeitet. Danach steht dort „Fertig“; Antippen öffnet das ganze Protokoll. So bleibt das Ergebnis im Vordergrund.
+    private static let short = [
+        "Letzte Wörter abwarten": "Zuhören", "Gehört": "Gehört", "Bisher": "Bisher", "Bilder ausgewählt": "Bilder",
+        "Claude sieht Bilder und Gesagtes": "Claude", "Claude ordnet das Gesagte zu": "Claude", "Nährwerte aus dem BLS": "BLS",
+        "Online gesucht (Open Food Facts)": "Online", "Etikett gelesen": "Etikett", "Apple sucht andere Begriffe": "Apple",
+        "Claude schätzt Nährwerte": "Schätzung", "Haze wertet aus": "Start",
+    ]
+
+    private func pipeline(_ m: Meals) -> some View {
+        let steps = m.steps.isEmpty ? [MealStep(title: "Haze wertet aus")] : m.steps
+        var n = 0
+        let labels = steps.map { s -> String in
+            if s.title.hasPrefix("„") { n += 1; return "Satz \(n)" }
+            return Self.short[s.title] ?? (s.title.hasPrefix("Barcode") ? "Barcode" : String(s.title.split(separator: " ").first ?? ""))
         }
-        .padding(.horizontal, 14).padding(.vertical, 11)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.card, in: .rect(cornerRadius: 16))
-        .animation(.spring(duration: 0.32, bounce: 0), value: m.steps)
-        .accessibilityElement(children: .combine)
-    }
-
-    // Danach: eine Zeile, die das ganze Protokoll öffnet.
-    private func review(_ m: Meals) -> some View {
-        let failed = m.steps.contains { $0.state == .failed }
-        return Button { protocolShown = true } label: {
-            HStack(spacing: 8) {
-                Image(systemName: failed ? "exclamationmark.circle" : "list.bullet.rectangle").font(.system(size: 14))
-                Text("So wurde ausgewertet").font(.system(size: 14, weight: .semibold))
-                Spacer()
-                Text("\(m.steps.count) Schritte").font(Theme.mono(11)).foregroundStyle(Theme.ink3)
-                Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.ink3)
+        let current = m.assigning ? (steps.last { $0.state == .running } ?? steps.last) : nil
+        let failed = steps.contains { $0.state == .failed }
+        return Button { if !m.assigning { protocolShown = true } } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 0) {
+                            ForEach(Array(steps.enumerated()), id: \.element.id) { k, s in
+                                if k > 0 { Capsule().fill(Theme.ink3.opacity(0.4)).frame(width: 8, height: 1.5) }
+                                StepChip(step: s, label: labels[k], active: s.id == current?.id).id(s.id)
+                            }
+                        }
+                        .padding(.vertical, 1)
+                    }
+                    .scrollIndicators(.hidden)
+                    .onChange(of: steps.map(\.id)) { _, ids in withAnimation(.spring(duration: 0.35, bounce: 0)) { proxy.scrollTo(ids.last, anchor: .trailing) } }
+                }
+                Group {
+                    if let c = current {
+                        Text("\(Text(c.title).fontWeight(.semibold).foregroundStyle(Theme.ink))\(Text(c.detail.map { " · \($0)" } ?? " · \(Meals.assigner)"))")
+                            .contentTransition(.opacity)
+                    } else {
+                        Text("\(Text(failed ? "Fertig, mit Hinweisen" : "Fertig").fontWeight(.semibold).foregroundStyle(failed ? Theme.high : Theme.ink)) · \(steps.count) Schritte · Details \(Image(systemName: "chevron.right"))")
+                    }
+                }
+                .font(.system(size: 12.5)).foregroundStyle(Theme.ink2).lineLimit(1).truncationMode(.middle)
+                .padding(.leading, 2)
             }
-            .foregroundStyle(Theme.ink2)
-            .padding(.horizontal, 14).frame(minHeight: 40)
-            .background(Theme.card, in: .rect(cornerRadius: 14))
             .contentShape(.rect)
         }
-        .buttonStyle(Press())
-        .sheet(item: $editing) { i in NutritionEditor(item: i) { model.meals.setItem($0, remember: $1) } }
+        .buttonStyle(.plain)
+        .animation(.spring(duration: 0.32, bounce: 0), value: m.steps)
+        .accessibilityElement(children: .combine)
         .sheet(isPresented: $protocolShown) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -379,6 +397,7 @@ struct MealResult: View {
             }
             add(count: m.draft.count)
         }
+        .frame(maxHeight: .infinity, alignment: .top)
         .background(Theme.card, in: .rect(cornerRadius: 16))
         .animation(Theme.spring, value: m.draft.map(\.id))
         .redacted(reason: m.assigning && m.draft.isEmpty ? .placeholder : [])
@@ -1056,3 +1075,25 @@ struct MealSettings: View {
             .padding(.horizontal, 15).padding(.vertical, 11).background(Theme.card, in: .rect(cornerRadius: 15)).padding(.top, 8)
     }
 }
+
+// Ein Schritt der Auswertung als kleine Kapsel in der Reihe (Runde 11): arbeitet = Kreisel und dunkel umrandet, fertig = grüner Haken, Fehler = orange.
+struct StepChip: View {
+    let step: MealStep
+    let label: String
+    let active: Bool
+    var body: some View {
+        HStack(spacing: 4) {
+            switch step.state {
+            case .running: ProgressView().controlSize(.mini)
+            case .done: Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(MealInk.green)
+            case .failed: Image(systemName: "exclamationmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.high)
+            }
+            Text(label).font(.system(size: 11.5, weight: active ? .semibold : .medium)).foregroundStyle(active ? Theme.ink : Theme.ink2).lineLimit(1)
+        }
+        .padding(.horizontal, 8).frame(height: 24)
+        .background(Theme.card, in: .capsule)
+        .overlay(Capsule().strokeBorder(Theme.ink.opacity(active ? 0.5 : 0), lineWidth: 1))
+        .transition(.scale(scale: 0.8, anchor: .leading).combined(with: .opacity))
+    }
+}
+

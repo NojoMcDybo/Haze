@@ -417,3 +417,7 @@ Plan: `docs/PLAN-TANDEM-SICHER.md`.
 - `npm test`: 171 grün. Swift nur im CI gebaut.
 - **Offen (nur auf dem iPhone prüfbar):** Wie zuverlässig liest Vision echte Etiketten (gewölbt, spiegelnd, mehrsprachig)? Sitzt der Ring genau auf dem Teller? Ist die Haptik angenehm oder zu viel?
 
+### Runde 11 (gleicher Branch)
+- **Ergebnis im Vordergrund:** Die Auswertung läuft als Reihe kleiner Schritte von links nach rechts (rückt mit), darunter eine Zeile zum Schritt, der gerade arbeitet; danach „Fertig · n Schritte · Details“, Antippen öffnet das Protokoll. Darunter KH, Fett, Eiweiß (FPE), dann nimmt die Liste den ganzen restlichen Platz.
+- Swift nur im CI gebaut; auf dem iPhone offen: Lesbarkeit der Reihe bei vielen Sätzen.
+
