@@ -75,6 +75,49 @@ Entworfen in `docs/design/widget-vorschau.html`. Gezeigt werden nur Daten und Au
 **Wartet auf Nojo:**
 - Schalter „auch in Nightscout“: braucht Schreibrechte und ist deshalb nicht gebaut.
 
+## Mahlzeit erfassen (0.5)
+
+Vorlage: `docs/design/mahlzeit-vorschau.html` (Runde 3), Grundlage: Bericht „Mahlzeiten Erkennung für Haze“ (Stufen 1–3, Teil von 4).
+
+- **Knopf im Glas** unten auf „Jetzt“ (`MealRecorder`, `RecordControl` in `Haze/MealCapture.swift`):
+  - Halten startet sofort, das Mikro vor ARKit.
+  - Nach links ziehen heißt „nur Ton“: Die Kamera ist aus.
+  - Loslassen führt zum Ergebnis. Unter 0,4 s passiert nichts.
+  - Der Auslöser ist ein roter Kern mit 40 Ton-Balken (`RecButton`). Die Balken werden blau, je mehr vom Teller gefilmt ist.
+- **Aufnahme** (`Capture`): Vision sucht Barcodes (Open Food Facts) und den Teller.
+  - ARKit misst den Tellerdurchmesser per Raycast auf der Tischebene und zählt 32 Sektoren rundherum.
+  - Bis zu 12 Bilder als JPEG ohne EXIF.
+  - Spracherkennung auf dem Gerät, wenn iOS sie anbietet.
+- **Zuordnung** (`Assistant` in `Haze/Meals.swift`): die KI sagt nur, was und wie viel (wie Daedalos `/eintraege`).
+  - Zuerst Apple Foundation Models auf dem Gerät (nur Text).
+  - Bilder nur mit eigenem Claude-Schlüssel (Schlüsselbund, `WhenUnlockedThisDeviceOnly`). In die Cloud gehen nur Bilder, Gesagtes und Tellermaß.
+- **Nährwerte:** BLS 4.0 (`shared/food/bls.json`, Max Rubner-Institut, kostenfrei mit Quellenangabe) und Open Food Facts (ODbL).
+  - Spanne je Herkunft: feste Annahme, nicht gemessen.
+  - FPE nur als Nährwert.
+- **Eintragen:** Gespeichert wird nur auf diesem iPhone, ohne iCloud-Backup. KH, Fett, Eiweiß und kcal gehen als Lebensmittel nach Health.
+- **Verlauf** (`shared/analysis/meal.mjs`, `MealPanel`):
+  - Glukose ab 30 min vorher.
+  - Bolus aus dem Tandem-Export (±45 min, manuell, jeder nur einmal). Pumpen-KH ohne Eintrag als eigene Mahlzeit.
+  - Aufnahme-Schema wie Daedalos `curves.js` und Mittel ähnlicher Mahlzeiten.
+  - Kacheln: Anstieg, Spitze, später Anstieg, Zeit im Ziel. Fenster 2, 3 oder 4 Stunden.
+- **Regel:** keine Dosis, keine Hinweise zum Insulin, keine Übergabe an Pumpe oder Rechner.
+
+**Offen, nur auf dem iPhone prüfbar:**
+- Kamera, Barcode und Sprache zugleich (Ruckeln, Wärme).
+- Läuft das Mikro sofort, auch während ARKit startet?
+- Genauigkeit des Tellermaßes aus 20–40 cm.
+- Findet die Teller-Erkennung den Teller?
+- Halten und Ziehen beim Öffnen der Ansicht.
+- Zuordnung durch das Apple-Modell auf Deutsch.
+- Antwort der Claude-API.
+- `ObjectCaptureSession.isSupported` auf dem iPhone 16 (Einstellungen › Mahlzeit).
+
+**Nicht gebaut:**
+- Volumen aus Tiefe und Posen.
+- Striche um den Teller im Kamerabild.
+- Rückfragen und Favoriten.
+- Kamera-Taste und „Zwei Knöpfe“ (nicht gewählt).
+
 ## Daten am iPhone
 
 | Quelle | Was | Grenze |
@@ -86,6 +129,7 @@ Entworfen in `docs/design/widget-vorschau.html`. Gezeigt werden nur Daten und Au
 | Widget (`HazeWidget/`) | Wert, Pfeil, 30-min-Tendenz, Belastung | holt Share selbst (Schlüsselbund in der App Group), Rest aus der Momentaufnahme der App (`Snapshot.swift`); Neuladen etwa alle 15–30 min |
 | Bluetooth (`HeartRate.swift`) | Live-Puls der Uhr (Herzfrequenz übertragen) | Sekunden; bleibt im Hintergrund verbunden (bluetooth-central) und weckt die App, die dann Share höchstens alle 5 min liest; speist die Belastungs-Vorschau (`shared/analysis/effort.mjs`) |
 | G7 direkt (`DexcomBLE.swift`, Schalter in den Einstellungen) | Wert und Trend direkt vom Sensor, etwa alle 5 min | liest nur mit, solange die Dexcom-App gekoppelt ist (wie G7SensorKit von LoopKit, MIT, und Gluroo); Haze schreibt nichts an den Sensor. Meldung wird in `DexcomG7Message.swift` gelesen (im CI mit Beispielen aus G7SensorKit geprüft, `ios/Checks`). Abgleich mit Share in `shared/sync/dexcom-g7.mjs`: weicht ein Wert um mehr als 10 mg/dl und 10 % ab, zeigt Haze 2 h nur Share. Share hat beim Zusammenführen Vorrang; der Sensorwert gilt, bis Share nachzieht. Werte nur im Speicher |
+| Mahlzeiten (`Meals.swift`) | Bestandteile mit Gramm, KH, Fett, Eiweiß, kcal, FPE; Tellermaß | nur auf diesem iPhone; Nährwerte nach Health, FPE nicht |
 | Ketone (`KetoneEntry.swift`) | Blut (mmol/l), Urin (negativ bis +++), Atem (ppm), selbst eingetragen | nur auf diesem iPhone; nichts geht an Nightscout |
 | Tandem Source (direkt, `Tandem.swift`) | Bolus, Kohlenhydrate, Basal mit Quelle (Profil/Control-IQ), Modus, Pause, Katheter, Kartusche | etwa stündlicher Upload der Tandem-App; inoffizielle Schnittstelle wie tconnectsync 3.0.3, übersetzt in `shared/sync/tandem-source.mjs` |
 

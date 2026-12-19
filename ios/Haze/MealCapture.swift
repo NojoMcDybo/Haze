@@ -120,7 +120,9 @@ final class Capture: NSObject, ARSessionDelegate, @unchecked Sendable {
 
     func session(_ session: ARSession, didUpdate frame: ARFrame) {
         guard mode == .video else { return }
-        let cam = frame.camera.transform.columns.3, tracking = frame.camera.trackingState == .normal
+        let cam = frame.camera.transform.columns.3
+        var tracking = false
+        if case .normal = frame.camera.trackingState { tracking = true }
         if let c = center, tracking {
             let v = simd_float3(cam.x, cam.y, cam.z) - c
             let a = atan2(Double(v.z), Double(v.x)), s = Int(((a + .pi) / (2 * .pi) * 32).rounded(.down)) % 32
@@ -146,9 +148,9 @@ final class Capture: NSObject, ARSessionDelegate, @unchecked Sendable {
         let sal = VNGenerateObjectnessBasedSaliencyImageRequest()
         try? VNImageRequestHandler(cvPixelBuffer: buf, orientation: .up).perform([bars, sal])
         let codes = (bars.results ?? []).compactMap(\.payloadStringValue)
-        let box = (sal.results?.first?.salientObjects ?? []).map(\.boundingBox)
-            .filter { abs($0.midX - 0.5) < 0.25 && abs($0.midY - 0.5) < 0.25 }
-            .max { $0.width * $0.height < $1.width * $1.height }
+        let boxes: [CGRect] = (sal.results?.first?.salientObjects ?? []).map { $0.boundingBox }
+        let central = boxes.filter { (b: CGRect) -> Bool in abs(b.midX - 0.5) < 0.25 && abs(b.midY - 0.5) < 0.25 }
+        let box = central.max { (a: CGRect, b: CGRect) -> Bool in a.width * a.height < b.width * b.height }
         return (codes, box)
     }
 
@@ -257,7 +259,8 @@ struct RecordControl: View {
         let holding = down != nil || phase == .done
         RecButton(size: holding ? 100 : 76, phase: phase, level: level, progress: mode == .video ? progress : 0)
             .padding(holding ? 0 : 7)
-            .background { if !holding { Circle().fill(.ultraThinMaterial) } }
+            // Dunkles Glas auch im hellen Modus: die weißen Ton-Balken brauchen Grund.
+            .background { if !holding { Circle().fill(Color(white: 0.09).opacity(0.86)).background(.ultraThinMaterial, in: .circle) } }
             .overlay(alignment: .leading) {
                 if holding && phase != .done {
                     VStack(spacing: 2) {
