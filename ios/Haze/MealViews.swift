@@ -752,7 +752,7 @@ struct MealPanel: View {
         return HStack(spacing: 6) {
             if let kh = m.kh { chip("KH", "\(kh.whole) g", Theme.range).modifier(FlyIn(on: chipsIn >= 1)) }
             if let f = m.f { chip("F", f.whole, Theme.high).modifier(FlyIn(on: chipsIn >= 2)) }
-            if let e = m.ew { chip("E", e.whole, Tone.sick).modifier(FlyIn(on: chipsIn >= 3)) }
+            if let e = m.ew { chip("P", e.whole, Tone.sick).modifier(FlyIn(on: chipsIn >= 3)) }
             if pending {
                 Text("jetzt · \(m.time.clock)").font(Theme.mono(11.5)).foregroundStyle(Theme.ink2)
                     .padding(.horizontal, 9).padding(.vertical, 5).background(Theme.sink, in: .rect(cornerRadius: 10))
@@ -778,7 +778,7 @@ struct MealPanel: View {
     // Legende neben der Zeitwahl; der lange Hinweis zu den Kurven liegt hinter dem ⓘ.
     private func legend(_ d: MealDetail, pending: Bool) -> some View {
         HStack(spacing: 9) {
-            key(Theme.range, "KH"); key(Tone.sick, "E"); key(Theme.high, "F")
+            key(Theme.range, "KH"); key(Tone.sick, "P"); key(Theme.high, "F")
             HStack(spacing: 4) { Circle().strokeBorder(Theme.ink3, lineWidth: 1.2).frame(width: 8, height: 8); Text("ähnlich").font(.caption2).foregroundStyle(Theme.ink2) }
             Button { info = true } label: { Image(systemName: "info.circle").font(.system(size: 15)).foregroundStyle(Theme.ink3).frame(width: 26, height: 28) }
                 .buttonStyle(Press())
