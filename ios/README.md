@@ -136,6 +136,13 @@ Vorlage: `docs/design/mahlzeit-vorschau.html` (Runde 6), Grundlage: Bericht „M
 - **Protokoll** (`MealStep`, `StepRow`): live im Ergebnis, danach „So wurde ausgewertet“.
 - **Graph:** alle Berührungen in `ChartTouch` (UIKit); Spur ohne überlappende Zahlen, Antippen zeigt alles bis 12 min zusammen.
 
+**Runde 9 und 10:**
+- **Auswertung hängt nicht mehr:** `Listener.stop` wartet höchstens 2,5 s; Modellaufrufe mit Zeitlimit (`Meals.deadline`).
+- **Suche:** BLS-Rangfolge in `shared/food/foods.mjs`; Online-Ergänzung über Open Food Facts (`Meals.offSearch`); Etikett (`NutritionLabel.swift`, Vision mit Kontrollrechnung); eigene Produkte (`own-foods.json`); Apple schlägt Suchbegriffe vor (`Assistant.terms`), Claude schätzt als letzter Ausweg (`Assistant.estimate`).
+- **Werte von Hand:** `NutritionEditor.swift`, erreichbar über langes Drücken auf eine Zeile.
+- **Zurück:** Ergebnis → Aufnahme (ergänzt), Verlauf → Ergebnis (`Meals.reopen`, „Eintragen“ ersetzt).
+- **Führung beim Filmen:** `PlateRing` um den Teller im Bild (ARKit-Projektion), Marken für Gesagtes mit Bild, ein Hinweis zur Zeit.
+
 **Offen, nur auf dem iPhone prüfbar:**
 - Wischen im Graphen gegen Seitenwechsel und senkrechtes Scrollen; Schwung und Einrasten mit Haptik.
 - „Apfel“ allein: kommt die Marke, und stimmt das Ergebnis?

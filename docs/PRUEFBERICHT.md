@@ -407,3 +407,13 @@ Plan: `docs/PLAN-TANDEM-SICHER.md`.
 - `npm test`: 171 grün (2 neue für die Suche).
 - **Offen:** Ist Open Food Facts schnell genug unterwegs? Treffen die Online-Ergebnisse? Bleibt die Auswertung auf dem iPhone wirklich nicht mehr stehen?
 
+### Runde 10 (gleicher Branch)
+- **Nährwert-Etikett:** Beim Filmen liest Haze die Nährwerttabelle mit der Texterkennung des iPhones (Vision, ohne Internet). Übernommen wird nur, was die Kontrollrechnung besteht (4 × KH + 4 × Eiweiß + 9 × Fett höchstens 15 % neben dem gedruckten Brennwert) oder zweimal gleich gelesen wurde. Marke „Etikett erkannt“ während der Aufnahme, Schritt im Protokoll.
+- **Eigene Produkte:** Etikett und von Hand Eingetragenes merkt sich Haze (mit Barcode, wenn einer im Bild war; Datei ohne iCloud-Backup). Gefunden vor BLS und Open Food Facts.
+- **Nährwerte bearbeiten:** langes Drücken auf eine Zeile im Ergebnis oder in den Bestandteilen des Verlaufs; nur bei nicht gefundenen Zeilen ein kleiner Link „Werte eintragen“. Geänderte gespeicherte Mahlzeiten werden in Health neu geschrieben.
+- **Wenn noch etwas fehlt:** Apple Intelligence schlägt andere Suchbegriffe für den BLS vor (keine Nährwerte, die würde das kleine Modell erfinden); danach schätzt Claude mit eigenem Schlüssel Werte je 100 g, markiert als „Werte geschätzt“. Hinaus gehen nur die Namen.
+- **Zurück:** im Ergebnis zur Aufnahme (Kamera läuft eingerastet, das Bisherige bleibt und wird ergänzt); im Verlauf zur Mahlzeit im Ergebnis, „Eintragen“ ersetzt sie.
+- **Führung beim Filmen (nach der Face-ID-Einrichtung):** Ring aus Strichen direkt um den erkannten Teller im Bild; gefilmte Seiten werden lang und blau, jede neue tickt leicht, voll (halber Kreis) wird grün mit Erfolgs-Haptik. Gesagtes erscheint als Marke mit Bild vom Moment des Sprechens und Menge, „Menge?“ orange. Höchstens ein Hinweis: beim ersten Mal das Prinzip, sonst „Wie viel?“ oder „Langsam um den Teller schwenken“.
+- `npm test`: 171 grün. Swift nur im CI gebaut.
+- **Offen (nur auf dem iPhone prüfbar):** Wie zuverlässig liest Vision echte Etiketten (gewölbt, spiegelnd, mehrsprachig)? Sitzt der Ring genau auf dem Teller? Ist die Haptik angenehm oder zu viel?
+

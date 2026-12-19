@@ -315,6 +315,12 @@ final class Capture: NSObject, ARSessionDelegate, @unchecked Sendable {
     struct Shot { let jpg: Data, t: Double, spoken: Bool }
     private(set) var shots: [Shot] = []
     private(set) var plateEvents = 0
+    // Runde 10, Ring wie bei der Face-ID-Einrichtung: 32 Punkte des Tellerrands im Bild (leer, solange kein Teller oder er nicht
+    // im Bild ist) und die schon gefilmten Seiten (Sektor i = Punkt i, die Seite, die der Kamera damals zugewandt war).
+    private(set) var ring: [CGPoint] = []
+    private(set) var sectors = Set<Int>()
+    // Kleines Bild vom Moment des Sprechens: Vorschaubild der Marke für Gesagtes.
+    private(set) var thumb: CGImage?
     // Erstes Kamerabild da: bis dahin „Mikro läuft · Kamera startet“.
     private(set) var cameraReady = false
     @ObservationIgnored var lookup: ((String) async -> Food?)?
@@ -339,6 +345,10 @@ final class Capture: NSObject, ARSessionDelegate, @unchecked Sendable {
     @ObservationIgnored private var lastCode: String?
     @ObservationIgnored private let textQueue = DispatchQueue(label: "de.nojo.haze.label", qos: .utility)
     @ObservationIgnored private var spokenAt = -10.0
+    @ObservationIgnored private var viewport = CGSize.zero
+    @ObservationIgnored private var radius: Float = 0.12
+    @ObservationIgnored private var ringAt = 0.0
+    @ObservationIgnored private var thumbAt = 0.0
     @ObservationIgnored private let arQueue = DispatchQueue(label: "de.nojo.haze.ar", qos: .userInteractive)
     @ObservationIgnored private let work = DispatchQueue(label: "de.nojo.haze.capture", qos: .userInitiated)
     @ObservationIgnored private let ci = CIContext()
@@ -357,6 +367,8 @@ final class Capture: NSObject, ARSessionDelegate, @unchecked Sendable {
         // Mikro läuft schon; ARKit braucht einen Moment und kommt danach.
         if video { DispatchQueue.main.async { self.runAR(reset: true) } }
     }
+
+    func setViewport(_ s: CGSize) { arQueue.async { self.viewport = s } }
 
     private func runAR(reset: Bool) {
         let c = ARWorldTrackingConfiguration()
@@ -377,6 +389,19 @@ final class Capture: NSObject, ARSessionDelegate, @unchecked Sendable {
             spokenAt = host
             keyframe(frame.capturedImage, spoken: true)
         }
+        if host - speechAt < 0.5, host - thumbAt > 0.7, jobs < 2 {
+            thumbAt = host
+            jobs += 1
+            let buf = frame.capturedImage
+            work.async { [weak self] in
+                guard let self else { return }
+                let img = CIImage(cvPixelBuffer: buf).oriented(.right)
+                let s = 120 / max(img.extent.width, img.extent.height)
+                let cg = self.ci.createCGImage(img.transformed(by: CGAffineTransform(scaleX: s, y: s)), from: img.extent.applying(CGAffineTransform(scaleX: s, y: s)))
+                self.arQueue.async { self.jobs -= 1 }
+                DispatchQueue.main.async { if let cg { self.thumb = cg } }
+            }
+        }
         let cam = frame.camera.transform.columns.3
         var tracking = false
         if case .normal = frame.camera.trackingState { tracking = true }
@@ -385,9 +410,22 @@ final class Capture: NSObject, ARSessionDelegate, @unchecked Sendable {
             let a = atan2(Double(v.z), Double(v.x)), s = Int(((a + .pi) / (2 * .pi) * 32).rounded(.down)) % 32
             if v.y > 0.08, !covered.contains(s) {
                 covered.insert(s)
-                let p = min(1, Double(covered.count) / 16)
-                DispatchQueue.main.async { self.progress = p }
+                let p = min(1, Double(covered.count) / 16), cov = covered
+                DispatchQueue.main.async { self.progress = p; self.sectors = cov }
                 keyframe(frame.capturedImage)
+            }
+            // Tellerrand ins Bild projizieren (20-mal je Sekunde); liegt ein Punkt hinter der Kamera, verschwindet der Ring.
+            if host - ringAt > 0.05, viewport.width > 0 {
+                ringAt = host
+                let inv = frame.camera.transform.inverse
+                var pts: [CGPoint] = []
+                for i in 0..<32 {
+                    let a = (Double(i) + 0.5) / 32 * 2 * .pi - .pi
+                    let w = c + simd_float3(Float(cos(a)) * radius, 0, Float(sin(a)) * radius)
+                    guard (inv * simd_float4(w, 1)).z < -0.05 else { pts = []; break }
+                    pts.append(frame.camera.projectPoint(w, orientation: .portrait, viewportSize: viewport))
+                }
+                DispatchQueue.main.async { self.ring = pts }
             }
         } else if center == nil, Date.now.timeIntervalSince(started) > 2, Date.now.timeIntervalSince(keyAt) > 0.8 {
             // Kein Teller gefunden: trotzdem ein paar Bilder fürs Modell.
@@ -449,6 +487,7 @@ final class Capture: NSObject, ARSessionDelegate, @unchecked Sendable {
         samples.append(d)
         guard samples.count >= 3 else { return }
         let m = samples.sorted()[samples.count / 2], cm = (m * 100).rounded()
+        radius = Float(m / 2)
         if !measured { measured = true; center = p(b.midX, b.midY); keyframe(frame.capturedImage); DispatchQueue.main.async { self.plateEvents += 1 } }
         DispatchQueue.main.async { if self.plateCm != cm { self.plateCm = cm } }
     }
@@ -673,11 +712,15 @@ struct CaptureLayer: View {
     let from: CGPoint
     var locked = false
     @State private var open = false
+    @State private var thumbs: [String: CGImage] = [:]
+    @State private var plateAt: Date?
+    @AppStorage("captureIntroSeen") private var introSeen = false
 
     var body: some View {
         ZStack {
             Color.black
             CameraView(session: capture.session).opacity(video && capture.cameraReady ? 1 : 0)
+            if video { PlateRing(points: capture.ring, covered: capture.sectors, full: capture.progress >= 1).allowsHitTesting(false) }
             if video && !capture.cameraReady {
                 // Das Mikro läuft schon, ARKit braucht einen Moment (shortcut: kein Vorwärmen beim Öffnen von „Jetzt“, das würde die Kamera dauernd einschalten).
                 ZStack {
@@ -698,6 +741,7 @@ struct CaptureLayer: View {
                 Spacer()
                 // Feste Knopfzone unten (Runde 7): gehaltener Knopf 100 pt plus Hinweis reichen bis ~190 pt über den Rand,
                 // die Zeile endet 16 pt über der Zone (vorher 170 pt, beide überschnitten sich).
+                if video { hint.padding(.bottom, 10) }
                 if video { said.padding(.horizontal, 14).padding(.bottom, CaptureLayer.zone + 16) }
             }
         }
@@ -709,8 +753,18 @@ struct CaptureLayer: View {
             Circle().frame(width: open ? 2400 : 1, height: open ? 2400 : 1).position(from).ignoresSafeArea()
         }
         .onAppear { withAnimation(.spring(duration: 0.45, bounce: 0)) { open = true } }
-        .sensoryFeedback(.success, trigger: capture.plateEvents)
-        .onChange(of: capture.listener.text) { _, t in if !video { model.meals.hear(t) } }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { capture.setViewport($0) }
+        // Teller gefunden: mittlerer Stoß; jede neue Seite ein leichter Tick; Ring voll: Erfolg (Runde 10).
+        .sensoryFeedback(.impact(weight: .medium), trigger: capture.plateEvents)
+        .sensoryFeedback(.impact(weight: .light, intensity: 0.7), trigger: capture.sectors.count)
+        .sensoryFeedback(.success, trigger: capture.progress >= 1)
+        .onChange(of: capture.plateEvents) { _, _ in plateAt = .now }
+        // Runde 10: auch beim Filmen live zuordnen, für die Marken des Gesagten (mit Bild vom Moment des Sprechens).
+        .onChange(of: capture.listener.text) { _, t in model.meals.hear(t) }
+        .onChange(of: model.meals.heard) { _, h in
+            for x in h where thumbs[x.name] == nil { if let t = capture.thumb { thumbs[x.name] = t } }
+        }
+        .onDisappear { if Date.now.timeIntervalSince(capture.started) > 3 { introSeen = true } }
     }
 
     private var top: some View {
@@ -740,12 +794,56 @@ struct CaptureLayer: View {
             }
             if let d = capture.plateCm { chip(.plate, "Teller", "Ø \(Int(d)) cm · gemessen") }
             if let l = capture.label { chip(.check, "Etikett erkannt", "\(l.kh.whole) g KH / 100 \(l.ml ? "ml" : "g")") }
+            ForEach(model.meals.heard.suffix(5), id: \.name) { h in heardChip(h) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 18)
         .animation(Theme.spring, value: capture.found.count)
         .animation(Theme.spring, value: capture.plateCm != nil)
         .animation(Theme.spring, value: capture.label != nil)
+        .animation(Theme.spring, value: model.meals.heard)
+    }
+
+    // Gesagtes als Marke: Bild vom Moment des Sprechens, Name, Menge (orange „Menge?“, wenn keine genannt wurde).
+    private func heardChip(_ h: Heard) -> some View {
+        HStack(spacing: 7) {
+            if let t = thumbs[h.name] {
+                Image(decorative: t, scale: 1).resizable().scaledToFill().frame(width: 22, height: 22).clipShape(.rect(cornerRadius: 6))
+            } else {
+                FolioIcon(icon: .mic, size: 14, color: .white)
+            }
+            Text(h.name).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
+            Text(h.label).font(Theme.mono(11.5)).foregroundStyle(h.stated ? Color(white: 0.63) : Self.ask).lineLimit(1)
+        }
+        .foregroundStyle(.white)
+        .padding(.leading, thumbs[h.name] == nil ? 10 : 5).padding(.trailing, 10).padding(.vertical, 5)
+        .background(.ultraThinMaterial, in: .rect(cornerRadius: 12))
+        .transition(.scale(scale: 0.9).combined(with: .opacity))
+    }
+
+    static let ask = Color(red: 1, green: 0.62, blue: 0.04)
+
+    // Höchstens ein Hinweis, nur wenn etwas fehlt: beim allerersten Mal das Prinzip, sonst „Wie viel?“ oder „herumschwenken“.
+    private var hint: some View {
+        TimelineView(.periodic(from: capture.started, by: 0.5)) { tl in
+            let t = tl.date.timeIntervalSince(capture.started)
+            let text: (String, String?)? =
+                !introSeen && t < 6 ? ("Zeig, was du isst, und sag, wie viel", "Teller: langsam herumschwenken · Packung: Code ins Bild")
+                : model.meals.heard.contains(where: { !$0.stated }) ? ("Wie viel? Einfach dazusagen", nil)
+                : plateAt.map { tl.date.timeIntervalSince($0) > 2.5 } == true && capture.progress < 0.15 ? ("Langsam um den Teller schwenken", nil)
+                : nil
+            VStack(spacing: 3) {
+                if let text {
+                    Text(text.0).font(.system(size: 13.5, weight: .semibold))
+                    if let sub = text.1 { Text(sub).font(.system(size: 11.5)).foregroundStyle(Color(white: 0.7)) }
+                }
+            }
+            .multilineTextAlignment(.center)
+            .foregroundStyle(.white)
+            .padding(.horizontal, text == nil ? 0 : 12).padding(.vertical, text == nil ? 0 : 7)
+            .background(.ultraThinMaterial.opacity(text == nil ? 0 : 1), in: .rect(cornerRadius: 12))
+            .animation(Theme.spring, value: text?.0)
+        }
     }
 
     private func chip(_ icon: Folio, _ title: String, _ sub: String) -> some View {
@@ -795,5 +893,35 @@ struct CaptureLayer: View {
             .padding(.horizontal, 22).padding(.top, 112)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+// Ring um den Teller (Runde 10, nach der Face-ID-Einrichtung): 64 Striche quer zum Tellerrand. Wo schon gefilmt ist, werden sie
+// länger und blau; ist der Ring voll (ein halber Kreis genügt, wie progress), werden alle grün.
+struct PlateRing: View {
+    let points: [CGPoint]
+    let covered: Set<Int>
+    let full: Bool
+
+    var body: some View {
+        Canvas { ctx, _ in
+            guard points.count == 32 else { return }
+            let c = CGPoint(x: points.map(\.x).reduce(0, +) / 32, y: points.map(\.y).reduce(0, +) / 32)
+            for k in 0..<64 {
+                let i = k / 2, a = points[i], b = points[(i + 1) % 32]
+                let p = k % 2 == 0 ? a : CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+                let dx = p.x - c.x, dy = p.y - c.y, len = max(1, (dx * dx + dy * dy).squareRoot())
+                let on = covered.contains(i) || (k % 2 == 1 && covered.contains((i + 1) % 32))
+                let inner: CGFloat = 8, outer: CGFloat = full ? 20 : on ? 22 : 12
+                var path = Path()
+                path.move(to: CGPoint(x: p.x + dx / len * inner, y: p.y + dy / len * inner))
+                path.addLine(to: CGPoint(x: p.x + dx / len * outer, y: p.y + dy / len * outer))
+                let color: Color = full ? Color(red: 0.2, green: 0.84, blue: 0.4) : on ? Tone.range : .white.opacity(0.55)
+                ctx.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+            }
+        }
+        .ignoresSafeArea()
+        .opacity(points.isEmpty ? 0 : 1)
+        .animation(.easeOut(duration: 0.2), value: points.isEmpty)
     }
 }
