@@ -136,3 +136,22 @@ test('Bündel: Wochen und Monate, Muster sowie Schlaf und Tag aus der Simulation
  const b=JSON.parse(E.body(JSON.stringify({now})));
  assert.equal(b.day,b.days[0]);assert.ok(b.night.hours>0);assert.equal(b.usual.days,14);assert.ok(b.trends.some(t=>t.key==='sleepScore'));
 });
+test('Bündel: Mahlzeiten aus Pumpen-KH und Eintrag, Ansicht, BLS und Barcode',async()=>{
+ const ctx=vm.createContext({});vm.runInContext(await bundle(),ctx);
+ const E=vm.runInContext('HazeEngine',ctx),now=Date.UTC(2026,11,18,21);
+ E.demo(JSON.stringify({zone:tz,now}));
+ const pump=JSON.parse(E.meals(JSON.stringify({now})));
+ assert.ok(pump.length>10&&pump.every(m=>m.source==='pump'&&m.kh>0&&m.bolus));
+ const t=pump[3].time,logged=[{id:'h1',time:t+5*M,name:'Nudeln',kh:80,f:30,ew:20,items:[{name:'Nudeln',suche:'Teigwaren'}]}];
+ const l=JSON.parse(E.meals(JSON.stringify({logged,now})));
+ assert.equal(l.length,pump.length);assert.equal(l.find(m=>m.id==='h1').bolus.carbs,pump[3].kh);
+ const v=JSON.parse(E.meal(JSON.stringify({logged,id:'h1',hours:4})));
+ assert.ok(v.points.length>40&&v.curves.length===55&&v.tiles.peak);
+ assert.ok(v.factor.bolused>0&&v.factor.load);// Demo ohne ISF: nur gebolt
+ const f=JSON.parse(E.factor(JSON.stringify({logged,now})));
+ assert.equal(f.days.length,7);assert.ok(f.n>=3&&f.value>0);
+ assert.equal(JSON.parse(E.foods(JSON.stringify({query:'Banane',n:1})))[0].name,'Banane roh');
+ const n=JSON.parse(E.nutrients(JSON.stringify({items:[{name:'Banane',suche:'Banane',menge:120,einheit:'g',src:'gesagt'}]})));
+ assert.equal(n.rows[0].food.name,'Banane roh');assert.ok(n.total.kh>15&&n.total.kh<25);
+ assert.equal(JSON.parse(E.offFood(JSON.stringify({code:'1',json:{status:0}}))),null);
+});

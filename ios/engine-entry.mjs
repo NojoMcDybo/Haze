@@ -17,6 +17,12 @@ import {evaluate,predict} from '../shared/analysis/forecast.mjs';
 import {ciqCheck,ciqNow} from '../shared/analysis/controliq.mjs';
 import {basalNeed} from '../shared/analysis/basal.mjs';
 import {demoData} from '../shared/analysis/demo.mjs';
+import {mealList,mealView} from '../shared/analysis/meal.mjs';
+import {carbFactor,mealFactor,loadAt} from '../shared/analysis/carbfactor.mjs';
+import {searchFoods} from '../shared/food/foods.mjs';
+import {foodFromOff,validGtin} from '../shared/food/barcode.mjs';
+import {resolve} from '../shared/food/nutrients.mjs';
+import BLS from '../shared/food/bls.json';
 import {arrows,freshness,delta,statusText,category} from '../shared/model.mjs';
 let data=null,tz,effort=null,fc=null,ciq=null,pumpStatus=null,basal,night=null,g7check=null;
 export function load(input){
@@ -168,3 +174,25 @@ export function body(input){
  if(!d)return JSON.stringify({days:[]});
  return JSON.stringify({days,...bodyDay(data,{day:d,tz,now}),usual:bodyAverage(data,{days:days.filter(k=>k<d&&k>=addDays(d,-14)),tz}),trends:bodyTrends(data,{day:d,tz})});
 }
+
+// Mahlzeiten: eingetragene (bleiben in der App, MealLog) plus KH am Pumpen-Bolus; Bolus wird zugeordnet, nie vorgeschlagen.
+export function meals(input){
+ const {logged=[],days=14,now=Date.now()}=JSON.parse(input);if(!data)return JSON.stringify([]);
+ return JSON.stringify(mealList(data.treatments,logged,{from:now-days*DAY,to:now+HOUR}).reverse());
+}
+export function meal(input){
+ const {logged=[],id,hours=3}=JSON.parse(input);if(!data)return JSON.stringify(null);
+ const v=mealView(data.glucose,data.treatments,mealList(data.treatments,logged),id,hours);
+ if(v){const isf=data.treatments.filter(t=>t.isf>0&&t.time<=v.meal.time).at(-1)?.isf??null,f=mealFactor(v.meal,data.glucose,data.treatments,{isf});
+  v.factor=f&&{...f,load:loadAt(data.activities,v.meal.time,tz)};}
+ return JSON.stringify(v);
+}
+// KH-Faktor jetzt (nur Anzeige, nur privat): eingetragene Mahlzeiten und Pumpen-KH der letzten 14 Tage, getrennt nach Belastung.
+export function factor(input){
+ const {logged=[],now=Date.now()}=JSON.parse(input);if(!data)return JSON.stringify(null);
+ return JSON.stringify(carbFactor(mealList(data.treatments,logged),{glucose:data.glucose,treatments:data.treatments,activities:data.activities,tz,now}));
+}
+// Nährwerte: BLS 4.0 (Max Rubner-Institut) im Bündel, Barcode-Antwort von Open Food Facts kommt aus Swift.
+export function foods(input){const {query,n=8}=JSON.parse(input);return JSON.stringify(searchFoods(BLS,query||'',n));}
+export function nutrients(input){return JSON.stringify(resolve(BLS,JSON.parse(input).items));}
+export function offFood(input){const {code,json}=JSON.parse(input);return JSON.stringify(validGtin(code)?foodFromOff(code,json):null);}

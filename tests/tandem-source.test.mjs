@@ -15,7 +15,8 @@ test('Pumpenereignisse werden zu Basal, Bolus, Modus und Geräteereignissen', ()
  const events=[
   ev(CODES.basal,'2026-12-16T08:00:00',{commandedRateSource:1,commandedRate:800,profileBasalRate:800,algorithmRate:0,tempRate:0}),
   ev(CODES.basal,'2026-12-16T09:00:00',{commandedRateSource:3,commandedRate:1250,profileBasalRate:800,algorithmRate:1250}),
-  ev(CODES.bolusRequest,'2026-12-16T09:10:00',{bolusId:7,carbAmount:45,BG:140}),
+  ev(CODES.bolusRequest,'2026-12-16T09:10:00',{bolusId:7,carbAmount:45,BG:140,carbRatio:10000}),
+  ev(CODES.bolusRequest2,'2026-12-16T09:10:00',{bolusId:7,ISF:40,targetBG:110}),
   ev(CODES.bolus,'2026-12-16T09:12:00',{completionStatus:3,bolusId:7,insulinDelivered:4.5,insulinRequested:4.5,iob:5.1}),
   ev(CODES.bolusDelivery,'2026-12-16T10:00:00',{bolusId:8,bolusSource:7,deliveredTotal:600}),
   ev(CODES.bolus,'2026-12-16T10:00:00',{completionStatus:3,bolusId:8,insulinDelivered:0.6,iob:4.2}),
@@ -33,6 +34,7 @@ test('Pumpenereignisse werden zu Basal, Bolus, Modus und Geräteereignissen', ()
  const bolus=d.treatments.filter(t=>t.type==='bolus');
  assert.deepEqual(bolus.map(t=>[t.insulin,t.carbs,t.event]),[[4.5,45,'Bolus'],[0.6,null,'Automatische Korrektur']]);
  assert.equal(bolus[0].time,Date.UTC(2026,11,16,8,12));
+ assert.deepEqual([bolus[0].ratio,bolus[0].isf,bolus[1].ratio],[10,40,null]);// Faktor ×1000 aus der Bolusanfrage, ISF aus Teil 2
  assert.deepEqual(d.treatments.filter(t=>t.type==='exercise_mode').map(t=>t.duration),[60]);
  assert.deepEqual(d.deviceEvents.map(e=>e.type),['cartridge','site']);
  assert.ok(d.treatments.every(t=>t.source==='pump'));

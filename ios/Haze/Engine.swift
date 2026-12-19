@@ -95,7 +95,8 @@ final class Engine: @unchecked Sendable {
         return try JSONDecoder().decode(Analysis.self, from: data)
     }
 
-    private func run(_ work: @escaping () throws -> Data) async throws -> Data {
+    // Auch für Erweiterungen in anderen Dateien (Meals.swift).
+    func run(_ work: @escaping () throws -> Data) async throws -> Data {
         try await withCheckedThrowingContinuation { cont in
             queue.async {
                 do { cont.resume(returning: try work()) } catch { cont.resume(throwing: error) }
@@ -103,7 +104,7 @@ final class Engine: @unchecked Sendable {
         }
     }
 
-    private func call(_ name: String, _ input: [String: Any]) throws -> Data {
+    func call(_ name: String, _ input: [String: Any]) throws -> Data {
         let ctx = try prepared()
         let json = String(decoding: try JSONSerialization.data(withJSONObject: input), as: UTF8.self)
         lastError = nil

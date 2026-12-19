@@ -34,8 +34,11 @@ struct NowPage: View {
             Seg(options: [("3 Std", 3), ("6", 6), ("12", 12), ("24", 24)], value: $hours)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 11)
+            MealRows()
             Head(label: "Dazu") { ViewSwitch(value: $view) }
             Facts(items: facts, tiles: view == "tiles") { ui.open(.detail($0)) }
+            // Platz für den Aufnahmeknopf im Glas (MealRecorder)
+            Color.clear.frame(height: 110)
         }
     }
 

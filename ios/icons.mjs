@@ -1,4 +1,4 @@
-// Nojo-Folio-Symbole aus der Vorlage (docs/design/widget-vorschau.html, ICONS) als Swift-Pfade für App und Widget.
+// Nojo-Folio-Symbole aus den Vorlagen (docs/design/widget-vorschau.html und mahlzeit-vorschau.html, ICONS) als Swift-Pfade für App und Widget.
 // Bögen, Kreise und runde Rechtecke werden zu kubischen Kurven, damit Swift nur noch nachzeichnet.
 // Aufruf: node ios/icons.mjs  →  ios/Haze/FolioIcons.swift
 import fs from 'node:fs';
@@ -74,7 +74,8 @@ export function shapeOps(svg){
 export function flat(ops){const code={M:0,L:1,C:2,Z:3},r=v=>Math.round(v*1000)/1000;return ops.flatMap(([c,...v])=>[code[c],...v.map(r)]);}
 
 if(import.meta.url===`file:///${process.argv[1].replace(/\\/g,'/')}`||process.argv[1]?.endsWith('icons.mjs')){
- const html=fs.readFileSync(new URL('../docs/design/widget-vorschau.html',import.meta.url),'utf8'),icons=parseIcons(html);
+ // Grundsatz aus der Widget-Vorlage, dazu neue Symbole der Mahlzeit-Vorlage (gleiche Namen behalten die Widget-Fassung).
+ const read=f=>parseIcons(fs.readFileSync(new URL('../docs/design/'+f,import.meta.url),'utf8')),icons={...read('mahlzeit-vorschau.html'),...read('widget-vorschau.html')};
  const lines=Object.entries(icons).map(([k,v])=>`        .${k}: (${v.kind==='glyph'}, [${flat(shapeOps(v.svg)).join(', ')}]),`);
  const swift=`import SwiftUI
 

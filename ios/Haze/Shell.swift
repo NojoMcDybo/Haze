@@ -7,13 +7,17 @@ final class UI {
     enum Kind: Equatable { case ok, view, sim, low, link }
     struct Toast: Equatable { let id = UUID(); let kind: Kind; let text: String }
     struct Remark: Equatable { let id = UUID(); let who: String; let text: String }
-    enum Panel: Hashable { case settings, consent, detail(String), ketone, quick }
+    enum Panel: Hashable { case settings, consent, detail(String), ketone, quick, mealResult, meal(String) }
 
     var toast: Toast?
     var remark: Remark?
     var panel: Panel?
     // Jetzt-Seite nach unten gescrollt: Hell/Dunkel weicht, das Zahnrad bleibt.
     var scrolledDown = false
+    // Mahlzeit wird gerade aufgenommen: Kamera deckt alles, Zahnrad und Leiste weichen.
+    var capturing = false
+    // Gerade eingetragene Mahlzeit: der Verlauf baut sich mit Einflug der Nährwerte und wachsenden Kurven auf (Runde 6).
+    var introMeal: String?
     // Inhalt des Blatts steht ganz oben: erst dann zieht Wischen nach unten das Blatt mit.
     var panelAtTop = true
     @ObservationIgnored private var toastTask: Task<Void, Never>?
@@ -68,6 +72,7 @@ struct RootView: View {
                 ZStack {
                     pager(inset)
                     rail(inset)
+                    if (page ?? 0) == 0 && !open { MealRecorder(inset: inset).transition(.opacity) }
                 }
                 .clipShape(.rect(cornerRadius: open ? 30 : 0))
                 .scaleEffect(1 - 0.06 * lift, anchor: .center)
@@ -82,7 +87,7 @@ struct RootView: View {
                 }
                 // Höchstens 86 % des Bildschirms und nie unter die Tastatur.
                 if let p = ui.panel { panel(p, height: min(full * 0.86, g.size.height + inset.top - 10)) }
-                topbar(inset)
+                if !ui.capturing { topbar(inset) }
                 remark(inset)
                 toast(inset)
             }
@@ -219,6 +224,8 @@ struct RootView: View {
                 case .detail(let key): DetailPanel(key: key)
                 case .ketone: KetoneEntry()
                 case .quick: QuickMenu()
+                case .mealResult: MealResult()
+                case .meal(let id): MealPanel(id: id)
                 }
             }
             .padding(.bottom, 40)
