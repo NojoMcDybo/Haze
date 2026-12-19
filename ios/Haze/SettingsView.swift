@@ -28,6 +28,9 @@ struct SettingsPanel: View {
             if open == "speak" {
                 SpeakSettings(back: { withAnimation(Theme.spring) { open = nil } })
                     .transition(.move(edge: .trailing).combined(with: .opacity))
+            } else if open == "meal" {
+                MealSettings(back: { withAnimation(Theme.spring) { open = nil } })
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
             } else if open == "live" {
                 LiveSettings(back: { withAnimation(Theme.spring) { open = nil } })
                     .transition(.move(edge: .trailing).combined(with: .opacity))
@@ -99,6 +102,21 @@ struct SettingsPanel: View {
                         Text("Siri und AirPods").font(.system(size: 15))
                         Spacer()
                         Text(UserDefaults.standard.bool(forKey: "speakOn") ? "Vorlesen an" : "Vorlesen aus").font(Theme.mono(11)).foregroundStyle(Theme.ink2)
+                        FolioIcon(icon: .chev, size: 14, color: Theme.ink3)
+                    }
+                    .padding(.horizontal, 15).padding(.vertical, 12)
+                    .background(Theme.card, in: .rect(cornerRadius: 15))
+                    .contentShape(.rect)
+                }
+                .buttonStyle(Press(feel: .row))
+                .foregroundStyle(Theme.ink)
+                .padding(.top, 8)
+                Button { withAnimation(Theme.spring) { open = "meal" } } label: {
+                    HStack(spacing: 10) {
+                        FolioIcon(icon: .fork, size: 18, color: Theme.ink)
+                        Text("Mahlzeit").font(.system(size: 15))
+                        Spacer()
+                        Text(Assistant.cloudReady ? "eigener Schlüssel" : Assistant.onDevice ? "Apple Intelligence" : "ohne KI").font(Theme.mono(11)).foregroundStyle(Theme.ink2)
                         FolioIcon(icon: .chev, size: 14, color: Theme.ink3)
                     }
                     .padding(.horizontal, 15).padding(.vertical, 12)

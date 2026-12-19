@@ -28,6 +28,7 @@ final class Model {
     let live = Live()
     let speaker = Speaker()
     let g7 = DexcomBLE()
+    let meals = Meals()
     private(set) var g7Check: LoadResult.G7Check?
     var outlook: Outlook?
     var forecast: Forecast?
@@ -72,6 +73,7 @@ final class Model {
         // Einträge aus v0.1 liegen noch außerhalb der App Group: einmal neu speichern, dann sieht sie auch das Widget.
         if let c = credentials { try? Keychain.share.save(c) }
         live.model = self
+        meals.model = self
         g7.onReading = { [weak self] value, time, trend in Task { await self?.g7Reading(value, time, trend) } }
         if DexcomBLE.wanted, !simulate { g7.start() }
         heart.onSample = { [weak self] in Task { await self?.updateOutlook(); await self?.liveTick(); await self?.live.heartbeat() } }
@@ -156,6 +158,7 @@ final class Model {
         forecast = try? await engine.forecast()
         controlIQ = try? await engine.controlIQ()
         basalNeed = try? await engine.basalNeed()
+        await meals.refresh()
         writeSnapshot()
         await live.refresh()
         if let c = current { speaker.newValue(c.value, time: c.date, change: change(within: 330), arrow: c.arrow, training: training) }

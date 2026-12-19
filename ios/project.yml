@@ -43,9 +43,13 @@ targets:
         # nur HTTPS des Systems: keine Exportkontroll-Frage bei jedem TestFlight-Build
         ITSAppUsesNonExemptEncryption: false
         NSBluetoothAlwaysUsageDescription: Haze liest den Puls, den deine Uhr per Bluetooth überträgt, für die Belastungs-Vorschau, und auf Wunsch den Glukosewert direkt vom Dexcom G7.
+        # Mahlzeit aufnehmen (MealCapture.swift): Kamera mit ARKit für Barcode und Tellermaß, Mikro und Spracherkennung auf dem Gerät
+        NSCameraUsageDescription: Haze filmt die Mahlzeit, liest Barcodes und misst den Teller, damit du Mahlzeiten schnell eintragen kannst.
+        NSMicrophoneUsageDescription: Haze hört beim Aufnehmen einer Mahlzeit zu, damit du sagen kannst, was du isst.
+        NSSpeechRecognitionUsageDescription: Haze schreibt mit, was du zur Mahlzeit sagst, möglichst auf dem iPhone selbst.
         NSHealthShareUsageDescription: Haze liest Glukose, Puls, Ruhepuls, Schritte, Schlaf und Trainings für Verlauf und Auswertung. Die Daten bleiben auf diesem iPhone.
         # Pflicht wegen der HealthKit-Berechtigung, auch wenn nie geschrieben wird (sonst lehnt der Upload ab)
-        NSHealthUpdateUsageDescription: Haze schreibt nichts in Health.
+        NSHealthUpdateUsageDescription: Haze schreibt die Nährwerte eingetragener Mahlzeiten (Kohlenhydrate, Fett, Eiweiß, kcal) in Health.
         # Puls der Uhr weckt die App im Hintergrund (HeartRate.swift), dann liest sie Dexcom Share (höchstens alle 5 min).
         # audio: Ansagen über Kopfhörer und CarPlay, auch gesperrt (Speaker.swift)
         UIBackgroundModes: [bluetooth-central, audio]
