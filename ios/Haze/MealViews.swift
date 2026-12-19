@@ -113,8 +113,8 @@ struct MealRecorder: View {
             try? await Task.sleep(for: .milliseconds(260))
             close()
             ui.open(.mealResult)
-            let text = await c.stop()
-            await model.meals.assign(text: text, images: c.keyframes, found: c.found)
+            let parts = await c.stop()
+            await model.meals.assign(said: parts, shots: c.shots, found: c.found, speech: c.listener.engineName)
         }
     }
 
@@ -168,8 +168,8 @@ struct MealRecorder: View {
             try? await Task.sleep(for: .milliseconds(420))
             ui.open(.mealResult)
             closeMic()
-            let text = await c.stop()
-            await model.meals.assign(text: text, images: [], found: [])
+            let parts = await c.stop()
+            await model.meals.assign(said: parts, shots: [], found: [], speech: c.listener.engineName)
         }
     }
 
@@ -201,6 +201,7 @@ struct MealResult: View {
     @State private var fpeShown = false
     @State private var saved = false
     @State private var info = false
+    @State private var protocolShown = false
 
     var body: some View {
         @Bindable var m = model.meals
@@ -214,6 +215,7 @@ struct MealResult: View {
             TextField("Name", text: $m.name, prompt: Text(m.assigning && m.draft.isEmpty && !m.said.isEmpty ? m.said : "Mahlzeit"))
                 .font(.system(size: 22, weight: .heavy)).kerning(-0.6).padding(.top, 4)
             if m.assigning { working(m).padding(.top, 12).transition(.opacity) }
+            else if !m.steps.isEmpty { review(m).padding(.top, 8).transition(.opacity) }
             totals(m).padding(.top, 12).opacity(saved ? 0 : 1)
             if m.note != nil || !m.fallback.isEmpty { nothing(m).padding(.top, 10).transition(.opacity) }
             list(m)
@@ -265,19 +267,49 @@ struct MealResult: View {
         .sensoryFeedback(.impact(weight: .medium), trigger: fpeShown)
     }
 
-    // Was gerade passiert: das Gesagte und wer zuordnet.
+    // Was gerade passiert (Runde 8): die letzten Schritte der Auswertung live, darunter wer zuordnet.
     private func working(_ m: Meals) -> some View {
-        HStack(spacing: 10) {
-            ProgressView()
-            VStack(alignment: .leading, spacing: 1) {
-                Text(m.said.isEmpty ? "Haze wertet die Bilder aus" : "Haze ordnet „\(m.said)“ zu").font(.system(size: 15, weight: .semibold)).lineLimit(2)
-                Text("\(Meals.assigner) · dann Nährwerte aus dem BLS").font(.caption).foregroundStyle(Theme.ink2).lineLimit(1)
-            }
-            Spacer(minLength: 0)
+        VStack(alignment: .leading, spacing: 9) {
+            ForEach(m.steps.suffix(4)) { s in StepRow(step: s, compact: true) }
+            if m.steps.isEmpty { StepRow(step: MealStep(title: "Haze wertet aus"), compact: true) }
+            Text(Meals.assigner).font(.caption2).foregroundStyle(Theme.ink3).padding(.leading, 28)
         }
         .padding(.horizontal, 14).padding(.vertical, 11)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.card, in: .rect(cornerRadius: 16))
+        .animation(.spring(duration: 0.32, bounce: 0), value: m.steps)
         .accessibilityElement(children: .combine)
+    }
+
+    // Danach: eine Zeile, die das ganze Protokoll öffnet.
+    private func review(_ m: Meals) -> some View {
+        let failed = m.steps.contains { $0.state == .failed }
+        return Button { protocolShown = true } label: {
+            HStack(spacing: 8) {
+                Image(systemName: failed ? "exclamationmark.circle" : "list.bullet.rectangle").font(.system(size: 14))
+                Text("So wurde ausgewertet").font(.system(size: 14, weight: .semibold))
+                Spacer()
+                Text("\(m.steps.count) Schritte").font(Theme.mono(11)).foregroundStyle(Theme.ink3)
+                Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.ink3)
+            }
+            .foregroundStyle(Theme.ink2)
+            .padding(.horizontal, 14).frame(minHeight: 40)
+            .background(Theme.card, in: .rect(cornerRadius: 14))
+            .contentShape(.rect)
+        }
+        .buttonStyle(Press())
+        .sheet(isPresented: $protocolShown) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Auswertung").font(.system(size: 20, weight: .heavy))
+                    ForEach(m.steps) { s in StepRow(step: s) }
+                }
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .presentationDetents([.medium, .large])
+            .presentationBackground(Theme.paper)
+        }
     }
 
     // Zuordnung leer oder fehlgeschlagen: Hinweis und Treffer aus dem BLS (der erste als „wahrscheinlich“).

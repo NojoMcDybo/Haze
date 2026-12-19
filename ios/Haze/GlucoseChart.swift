@@ -48,42 +48,76 @@ extension Double {
     var unitsShort: String { formatted(.number.precision(.fractionLength(0...2))) }
 }
 
-// Horizontales Wischen als UIKit-Geste: beginnt nur bei waagerechter Bewegung, und die umgebenden Scroll-Ansichten
-// (Seitenwechsel, senkrechtes Scrollen) warten, bis sie entschieden ist. Senkrecht scrollt die Seite also weiter wie gewohnt.
-struct ChartPan: UIGestureRecognizerRepresentable {
-    var enabled = true
-    let changed: (CGFloat) -> Void
-    let ended: (CGFloat) -> Void
+// Alle Berührungen des Graphen in einer UIKit-Ebene (Runde 8; vorher wischte nichts, weil SwiftUI-Tippen und -Halten mit der
+// Wischgeste verschachtelt waren). Tippen wählt, Halten (0,18 s) fährt durch die Werte, Wischen beginnt nur waagerecht.
+// Die Scroll-Ansichten darum (Seiten, senkrechtes Scrollen) warten, bis Wischen und Halten entschieden sind: senkrecht scrollt die
+// Seite wie gewohnt, waagerecht im Graphen wechselt nicht die Seite.
+struct ChartTouch: UIViewRepresentable {
+    let tap: (CGPoint) -> Void
+    let scrub: (CGPoint?) -> Void
+    let pan: (CGFloat) -> Void
+    let release: (CGFloat) -> Void
 
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+    func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
-        let g = UIPanGestureRecognizer()
-        g.maximumNumberOfTouches = 1
-        g.delegate = context.coordinator
-        return g
-    }
-
-    func updateUIGestureRecognizer(_ g: UIPanGestureRecognizer, context: Context) { g.isEnabled = enabled }
-
-    func handleUIGestureRecognizerAction(_ g: UIPanGestureRecognizer, context: Context) {
-        switch g.state {
-        case .began, .changed: changed(g.translation(in: g.view).x)
-        case .ended: ended(g.velocity(in: g.view).x)
-        case .cancelled, .failed: ended(0)
-        default: break
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView()
+        v.backgroundColor = .clear
+        v.isAccessibilityElement = false
+        v.accessibilityElementsHidden = true
+        let c = context.coordinator
+        c.parent = self
+        let tap = UITapGestureRecognizer(target: c, action: #selector(Coordinator.tapped(_:)))
+        let hold = UILongPressGestureRecognizer(target: c, action: #selector(Coordinator.held(_:)))
+        hold.minimumPressDuration = 0.18
+        hold.allowableMovement = 10
+        let pan = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.panned(_:)))
+        pan.maximumNumberOfTouches = 1
+        c.hold = hold
+        c.pan = pan
+        for g in [tap, hold, pan] as [UIGestureRecognizer] {
+            g.delegate = c
+            v.addGestureRecognizer(g)
         }
+        return v
     }
 
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    func updateUIView(_ v: UIView, context: Context) { context.coordinator.parent = self }
+
+    @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var parent: ChartTouch?
+        weak var hold: UILongPressGestureRecognizer?
+        weak var pan: UIPanGestureRecognizer?
+
+        @objc func tapped(_ g: UITapGestureRecognizer) { parent?.tap(g.location(in: g.view)) }
+
+        @objc func held(_ g: UILongPressGestureRecognizer) {
+            switch g.state {
+            case .began, .changed: parent?.scrub(g.location(in: g.view))
+            default: parent?.scrub(nil)
+            }
+        }
+
+        @objc func panned(_ g: UIPanGestureRecognizer) {
+            switch g.state {
+            case .began, .changed: parent?.pan(g.translation(in: g.view).x)
+            case .ended: parent?.release(g.velocity(in: g.view).x)
+            case .cancelled, .failed: parent?.release(0)
+            default: break
+            }
+        }
+
         func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
-            guard let p = g as? UIPanGestureRecognizer else { return true }
+            guard g === pan, let p = g as? UIPanGestureRecognizer else { return true }
+            if let h = hold, h.state == .began || h.state == .changed { return false }
             // Richtung aus Geschwindigkeit und Weg zusammen: auch ganz langsames waagerechtes Ziehen beginnt.
             let v = p.velocity(in: p.view), d = p.translation(in: p.view)
             return abs(v.x) + abs(d.x) * 8 > (abs(v.y) + abs(d.y) * 8) * 1.15
         }
+
+        // Scroll-Ansichten warten auf Wischen und Halten (Tippen hält nichts auf).
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-            other.view is UIScrollView && other is UIPanGestureRecognizer
+            (g === pan || g === hold) && other.view is UIScrollView
         }
     }
 }
@@ -105,7 +139,6 @@ struct GlucoseChart: View, Animatable {
     @Binding var event: ChartEvent?
     @State private var width: CGFloat = 0
     @State private var panFrom: Double?
-    @State private var scrubbing = false
     @State private var snapped = 0
     static let padL: CGFloat = 8, padR: CGFloat = 30, graph: CGFloat = 206, lane: CGFloat = 38
     static let history: Double = 48 * 3600
@@ -122,14 +155,6 @@ struct GlucoseChart: View, Animatable {
     private var maxBack: Double { max(0, Self.history - hours * 3600) }
 
     var body: some View {
-        let hold = LongPressGesture(minimumDuration: 0.18).sequenced(before: DragGesture(minimumDistance: 0))
-            .onChanged { v in
-                if case .second(true, let d) = v {
-                    if !scrubbing { scrubbing = true; event = nil }
-                    if let d { pick = nearest(d.location.x) }
-                }
-            }
-            .onEnded { _ in scrubbing = false }
         Canvas { ctx, size in draw(ctx, size) } symbols: {
             FolioIcon(icon: .fork, size: 12, color: Theme.ink).tag("fork")
             FolioIcon(icon: .drop, size: 10, color: Theme.range).tag("drop")
@@ -140,11 +165,13 @@ struct GlucoseChart: View, Animatable {
             FolioIcon(icon: .run, size: 11, color: MealInk.green).tag("run")
         }
         .frame(height: Self.graph + (laneOn ? Self.lane : 0))
-        .contentShape(.rect)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .onTapGesture { loc in tap(loc) }
-        .gesture(hold)
-        .gesture(ChartPan(enabled: !scrubbing, changed: pan, ended: release))
+        .overlay {
+            ChartTouch(tap: tap, scrub: { p in
+                if let p { event = nil; pick = nearest(p.x) }
+            }, pan: pan, release: release)
+            .accessibilityHidden(true)
+        }
         .sensoryFeedback(.impact(weight: .medium, intensity: 0.8), trigger: snapped)
         .accessibilityElement()
         .accessibilityLabel(back < 60 ? "Verlauf der letzten \(Int(hours.rounded())) Stunden" : "Verlauf bis \(Date(timeIntervalSince1970: t1).formatted(date: .omitted, time: .shortened))")
@@ -211,17 +238,29 @@ struct GlucoseChart: View, Animatable {
             .min { abs($0.date.timeIntervalSince1970 - t) < abs($1.date.timeIntervalSince1970 - t) }
     }
 
-    // Obere Reihe der Spur: Essen bevorzugt, untere: Bolus; bis 17 pt neben dem Finger.
+    // Alles bis 12 min um ein angetipptes Ereignis (meist Essen und der Bolus dazu): steht gemeinsam in der Blase,
+    // man muss also nicht genau das eine Zeichen treffen.
+    private func cluster(_ e: ChartEvent) -> [ChartEvent] {
+        guard let tl = timeline else { return [e] }
+        let near = { (t: Double) in abs(t - e.time) <= 720_000 }
+        let all = tl.meals.filter { near($0.time) }.map(ChartEvent.meal) + tl.boluses.filter { near($0.time) && (!$0.auto || e == .bolus($0)) }.map(ChartEvent.bolus)
+        return all.sorted { $0.time < $1.time }
+    }
+
+    // Runde 8: bis 26 pt neben dem Finger (vorher 17), in der ganzen Spur; das nächste Ereignis zählt, automatische Korrekturen nur,
+    // wenn nichts anderes in der Nähe ist.
     private func nearestEvent(_ loc: CGPoint) -> ChartEvent? {
         guard let tl = timeline else { return nil }
         let w = width - Self.padL - Self.padR, a = t0 * 1000, b = t1 * 1000
         let meals = tl.meals.filter { $0.time > a && $0.time < b }.map { (ChartEvent.meal($0), $0.time) }
         let bol = tl.boluses.filter { $0.time > a && $0.time < b }.map { (ChartEvent.bolus($0), $0.time) }
         let top = loc.y < Self.graph + 16
-        var best: ChartEvent?, bd: CGFloat = 17
+        var best: ChartEvent?, bd: CGFloat = 26
         for (e, t) in meals + bol {
-            let pref: CGFloat = (top ? meals.contains { $0.0 == e } : bol.contains { $0.0 == e }) ? 2 : 0
-            let d = abs(x(t / 1000, w) - loc.x) - pref
+            let pref: CGFloat = (top ? meals.contains { $0.0 == e } : bol.contains { $0.0 == e }) ? 4 : 0
+            var auto: CGFloat = 0
+            if case .bolus(let b) = e, b.auto { auto = 10 }
+            let d = abs(x(t / 1000, w) - loc.x) - pref + auto
             if d < bd { bd = d; best = e }
         }
         return best
@@ -306,11 +345,12 @@ struct GlucoseChart: View, Animatable {
 
         // Essen (weiß) und Bolus (blau): feine Linie vom Graphen bis zur Spur; ausgewählt kräftig.
         if laneOn, let tl = timeline {
+            let sel = event.map(cluster) ?? []
             for m in tl.meals where m.time / 1000 > t0 && m.time / 1000 < t1 {
-                rule(&plot, xm(m.time), from: padT, to: gH + 2, Theme.ink, selected: event == .meal(m), dim: 0.3)
+                rule(&plot, xm(m.time), from: padT, to: gH + 2, Theme.ink, selected: sel.contains(.meal(m)), dim: 0.3)
             }
-            for b in tl.boluses where b.time / 1000 > t0 && b.time / 1000 < t1 && (!b.auto || event == .bolus(b)) {
-                rule(&plot, xm(b.time), from: padT, to: gH + 17, b.auto ? Theme.ink2 : Theme.range, selected: event == .bolus(b), dim: 0.4)
+            for b in tl.boluses where b.time / 1000 > t0 && b.time / 1000 < t1 && (!b.auto || sel.contains(.bolus(b))) {
+                rule(&plot, xm(b.time), from: padT, to: gH + 17, b.auto ? Theme.ink2 : Theme.range, selected: sel.contains(.bolus(b)), dim: 0.4)
             }
         }
 
@@ -329,23 +369,39 @@ struct GlucoseChart: View, Animatable {
             ctx.stroke(sep, with: .color(Theme.ink.opacity(0.08)), lineWidth: 1)
             if let s = ctx.resolveSymbol(id: "forkKey") { ctx.draw(s, at: CGPoint(x: padL + w + 15, y: l1 + 8)) }
             if let s = ctx.resolveSymbol(id: "dropKey") { ctx.draw(s, at: CGPoint(x: padL + w + 15, y: l1 + 23)) }
-            for m in tl.meals where m.time / 1000 > t0 - 1800 && m.time / 1000 < t1 {
+            // Runde 8: Zahlen nur, wo Platz ist (sonst überlagerten sie sich); fehlt eine, zeigt Antippen sie.
+            let picked = event.map(cluster) ?? []
+            var mealEnd = -CGFloat.infinity
+            for m in tl.meals.sorted(by: { $0.time < $1.time }) where m.time / 1000 > t0 - 1800 && m.time / 1000 < t1 {
                 let px = xm(m.time)
-                if event == .meal(m) { plot.fill(Path(ellipseIn: CGRect(x: px - 10, y: l1 - 2, width: 20, height: 20)), with: .color(Theme.ink.opacity(0.16))) }
+                if picked.contains(.meal(m)) { plot.fill(Path(ellipseIn: CGRect(x: px - 10, y: l1 - 2, width: 20, height: 20)), with: .color(Theme.ink.opacity(0.16))) }
                 if let s = plot.resolveSymbol(id: "fork") { plot.draw(s, at: CGPoint(x: px, y: l1 + 8)) }
                 if let kh = m.kh {
-                    plot.draw(Text("\(kh.whole) g").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.ink), at: CGPoint(x: px + 8, y: l1 + 8), anchor: .leading)
+                    let t = plot.resolve(Text("\(kh.whole) g").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.ink))
+                    let tw = t.measure(in: CGSize(width: 80, height: 20)).width
+                    if px + 8 > mealEnd + 4 {
+                        plot.draw(t, at: CGPoint(x: px + 8, y: l1 + 8), anchor: .leading)
+                        mealEnd = px + 8 + tw
+                    }
                 }
             }
-            let manual = tl.boluses.filter { !$0.auto }.map { xm($0.time) }
-            for b in tl.boluses where b.time / 1000 > t0 - 1800 && b.time / 1000 < t1 {
+            // Automatische Korrekturen nur als kleine graue Tropfen ohne Zahl.
+            for b in tl.boluses where b.auto && b.time / 1000 > t0 - 1800 && b.time / 1000 < t1 {
                 let px = xm(b.time)
-                if event == .bolus(b) { plot.fill(Path(ellipseIn: CGRect(x: px - 9, y: l1 + 14, width: 18, height: 18)), with: .color(Theme.range.opacity(0.22))) }
-                if let s = plot.resolveSymbol(id: b.auto ? "auto" : "drop") { plot.draw(s, at: CGPoint(x: px, y: l1 + 23)) }
-                // Zahl der Korrektur nur, wenn sie keinen Bolus daneben überdeckt.
-                if b.auto && manual.contains(where: { abs($0 - px) < 44 }) { continue }
-                plot.draw(Text("\(b.insulin.unitsShort) E").font(.system(size: b.auto ? 8.5 : 10, weight: .semibold)).foregroundStyle(b.auto ? Theme.ink3 : Theme.range),
-                          at: CGPoint(x: px + (b.auto ? 5 : 7), y: l1 + 23), anchor: .leading)
+                if picked.contains(.bolus(b)) { plot.fill(Path(ellipseIn: CGRect(x: px - 8, y: l1 + 15, width: 16, height: 16)), with: .color(Theme.ink.opacity(0.14))) }
+                if let s = plot.resolveSymbol(id: "auto") { plot.draw(s, at: CGPoint(x: px, y: l1 + 23)) }
+            }
+            var bolusEnd = -CGFloat.infinity
+            for b in tl.boluses.sorted(by: { $0.time < $1.time }) where !b.auto && b.time / 1000 > t0 - 1800 && b.time / 1000 < t1 {
+                let px = xm(b.time)
+                if picked.contains(.bolus(b)) { plot.fill(Path(ellipseIn: CGRect(x: px - 9, y: l1 + 14, width: 18, height: 18)), with: .color(Theme.range.opacity(0.22))) }
+                if let s = plot.resolveSymbol(id: "drop") { plot.draw(s, at: CGPoint(x: px, y: l1 + 23)) }
+                let t = plot.resolve(Text("\(b.insulin.unitsShort) E").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.range))
+                let tw = t.measure(in: CGSize(width: 80, height: 20)).width
+                if px + 7 > bolusEnd + 4 {
+                    plot.draw(t, at: CGPoint(x: px + 7, y: l1 + 23), anchor: .leading)
+                    bolusEnd = px + 7 + tw
+                }
             }
         }
 
@@ -398,15 +454,15 @@ struct GlucoseChart: View, Animatable {
             pill(ctx, text, at: c.x, y: { bh in c.y - 14 - bh >= 0 ? c.y - 14 - bh : c.y + 14 }, size: size, padL: padL, w: w)
         }
         if let e = event, e.time / 1000 > t0, e.time / 1000 < t1 {
-            pill(ctx, e.label, at: xm(e.time), y: { _ in padT + 2 }, size: size, padL: padL, w: w)
+            pill(ctx, cluster(e).map(\.label).joined(separator: "\n"), at: xm(e.time), y: { _ in padT + 2 }, size: size, padL: padL, w: w)
         }
     }
 
     private func pill(_ ctx: GraphicsContext, _ text: String, at cx: CGFloat, y: (CGFloat) -> CGFloat, size: CGSize, padL: CGFloat, w: CGFloat) {
         let label = ctx.resolve(Text(text).font(Theme.mono(11.5, .semibold)).foregroundStyle(Theme.paper))
-        let s = label.measure(in: CGSize(width: w, height: 40)), bw = min(w, s.width + 18), bh = s.height + 8
+        let s = label.measure(in: CGSize(width: w - 18, height: 160)), bw = min(w, s.width + 18), bh = s.height + 8
         let box = CGRect(x: min(max(cx - bw / 2, padL), padL + w - bw), y: y(bh), width: bw, height: bh)
-        ctx.fill(Path(roundedRect: box, cornerRadius: bh / 2), with: .color(Theme.ink))
+        ctx.fill(Path(roundedRect: box, cornerRadius: min(bh / 2, 13)), with: .color(Theme.ink))
         ctx.draw(label, in: box.insetBy(dx: 9, dy: 4))
     }
 

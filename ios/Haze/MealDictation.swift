@@ -249,7 +249,8 @@ struct DictationCard: View {
                 .padding(.top, 6)
                 SoundBand(count: 34, height: 50, minHeight: 8, listener: capture.listener, live: !full).padding(.top, 14).padding(.bottom, 8)
                 SaidText(text: capture.listener.failed ?? capture.listener.text, heard: model.meals.heard, size: 24)
-                    .lineLimit(3).truncationMode(.head)
+                    // Runde 8: das ganze Diktat, bei Bedarf kleiner; erst ab sechs Zeilen fallen ältere Wörter oben weg.
+                    .lineLimit(6).minimumScaleFactor(0.55).truncationMode(.head)
                     .frame(maxWidth: .infinity, minHeight: 88, alignment: .topLeading)
                 HeardChips(heard: model.meals.heard, empty: Assistant.onDevice ? "Lebensmittel erscheinen beim Sprechen" : "Lebensmittel erscheinen nach dem Loslassen",
                            searching: model.meals.listening)
@@ -301,5 +302,34 @@ struct DictationCard: View {
             .padding(.horizontal, 10).padding(.vertical, 6)
             .background(Color(white: 0.086).opacity(0.82), in: .rect(cornerRadius: 12))
         }
+    }
+}
+
+// Ein Schritt im Protokoll der Auswertung: läuft (Kreisel), fertig (grün) oder fehlgeschlagen (rot).
+struct StepRow: View {
+    let step: MealStep
+    var compact = false
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Group {
+                switch step.state {
+                case .running: ProgressView().controlSize(.small)
+                case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(MealInk.green)
+                case .failed: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.high)
+                }
+            }
+            .font(.system(size: 15))
+            .frame(width: 18, height: 18)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(step.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.ink)
+                    .lineLimit(compact ? 2 : nil).truncationMode(.head)
+                if let d = step.detail {
+                    Text(d).font(.caption).foregroundStyle(Theme.ink2).lineLimit(compact ? 3 : nil).truncationMode(.head)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .accessibilityElement(children: .combine)
     }
 }

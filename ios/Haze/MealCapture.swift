@@ -10,21 +10,44 @@ import Vision
 // von welchen Seiten gefilmt wurde. Loslassen = fertig. Nach links ziehen schaltet die Kamera aus (nur Ton).
 
 // Spracherkennung auf dem Gerät, solange gehalten wird. Nicht an den Main Actor gebunden: Tap und Erkennung laufen im Audio-Thread.
-// Runde 7: Audio-Sitzung und Engine starten und stoppen auf einer eigenen Warteschlange (vorher ruckelte der Haupt-Thread beim
-// Aufsetzen des Fingers), der Pegel geht höchstens 30-mal je Sekunde an die Oberfläche, und beim Stoppen wartet Haze auf das
-// letzte Ergebnis (bis 2 s) statt nach festen 600 ms abzubrechen – sonst fehlte oft das letzte Wort, bei „Apfel“ also alles.
+// Runde 7: Audio-Sitzung und Engine starten und stoppen auf einer eigenen Warteschlange, der Pegel geht höchstens 30-mal je
+// Sekunde an die Oberfläche, und beim Stoppen wartet Haze auf das letzte Ergebnis (bis 2,5 s).
+// Runde 8: Das ganze Diktat bleibt erhalten. Vorher begann die Erkennung nach jeder Pause von vorn und Haze behielt nur den
+// letzten Abschnitt (auch für die Zuordnung). Jetzt zuerst `SpeechTranscriber` (iOS 26, für lange Diktate, mit Zeitpunkten
+// je Abschnitt); fehlt dessen Sprachmodell noch, lädt iOS es im Hintergrund und diesmal hängt die ältere Erkennung die
+// Abschnitte aneinander. Die Zeitpunkte (Sekunden ab Start) legt die Auswertung über die Bilder der Aufnahme.
+struct Said: Hashable {
+    let text: String
+    let start: Double
+    let end: Double
+}
+
 @Observable
 final class Listener: @unchecked Sendable {
-    private(set) var text = ""
+    // Fertige Abschnitte und der, der gerade noch erkannt wird.
+    private(set) var segments: [Said] = []
+    private(set) var volatile = ""
     private(set) var level = 0.0
     private(set) var failed: String?
+    // Wer erkennt („neu“ = SpeechTranscriber), fürs Protokoll der Auswertung.
+    private(set) var engineName = ""
+    var text: String { (segments.map(\.text) + [volatile]).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ") }
+    // Aufrufe bei neuen Wörtern (Audio-Thread); die Aufnahme nimmt dann ein Bild dazu.
+    @ObservationIgnored var onSpeech: (@Sendable () -> Void)?
+    // Hostzeit des Starts; Abschnitte und Bilder zählen ab hier.
+    @ObservationIgnored let origin = CACurrentMediaTime()
     @ObservationIgnored private let audio = AVAudioEngine()
     @ObservationIgnored private var request: SFSpeechAudioBufferRecognitionRequest?
     @ObservationIgnored private var task: SFSpeechRecognitionTask?
+    @ObservationIgnored private var analyzer: SpeechAnalyzer?
+    @ObservationIgnored private var input: AsyncStream<AnalyzerInput>.Continuation?
+    @ObservationIgnored private var results: Task<Void, Never>?
+    @ObservationIgnored private var volatileAt: Double?
     @ObservationIgnored private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "de-DE"))
     @ObservationIgnored private let queue = DispatchQueue(label: "de.nojo.haze.audio", qos: .userInitiated)
-    // Letztes Ergebnis: wird beim Stoppen erfüllt, sobald die Erkennung „fertig“ meldet (oder abbricht).
     @ObservationIgnored private let lastBox = Once()
+    @ObservationIgnored private let ending = Flag()
+    @ObservationIgnored private var stopped = false
 
     static var allowed: Bool { SFSpeechRecognizer.authorizationStatus() == .authorized && AVAudioApplication.shared.recordPermission == .granted }
 
@@ -34,47 +57,145 @@ final class Listener: @unchecked Sendable {
         return speech && mic
     }
 
+    var now: Double { CACurrentMediaTime() - origin }
+
     func start() {
-        queue.async { [self] in
-            do { try run() } catch {
-                DispatchQueue.main.async { self.failed = "Mikrofon startet nicht: \(error.localizedDescription)" }
+        Task.detached(priority: .userInitiated) { [self] in
+            let t = await Self.transcriber()
+            var fmt: AVAudioFormat?
+            if let t { fmt = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [t]) }
+            var stream: AsyncStream<AnalyzerInput>?
+            if let t, fmt != nil {
+                let (s, c) = AsyncStream<AnalyzerInput>.makeStream()
+                stream = s
+                input = c
+                analyzer = SpeechAnalyzer(modules: [t])
+                results = Task { [weak self] in
+                    do {
+                        for try await r in t.results {
+                            let s = String(r.text.characters), a = r.range.start.seconds, b = r.range.end.seconds, fin = r.isFinal
+                            self?.onSpeech?()
+                            await MainActor.run { self?.take(s, start: a, end: b, final: fin) }
+                        }
+                    } catch {}
+                }
             }
+            let ok = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
+                queue.async { [self] in
+                    guard !stopped else { c.resume(returning: false); return }
+                    do { try run(fmt: stream == nil ? nil : fmt); c.resume(returning: true) } catch {
+                        DispatchQueue.main.async { self.failed = "Mikrofon startet nicht: \(error.localizedDescription)" }
+                        c.resume(returning: false)
+                    }
+                }
+            }
+            let modern = stream != nil
+            await MainActor.run { self.engineName = modern ? "Spracherkennung für lange Diktate (iOS 26)" : "Spracherkennung auf dem iPhone" }
+            if ok, let stream, let analyzer { try? await analyzer.start(inputSequence: stream) }
         }
     }
 
-    private func run() throws {
+    // Neue Erkennung, wenn iOS sie hier anbietet und das deutsche Modell schon da ist; sonst lädt iOS es für das nächste Mal.
+    private static func transcriber() async -> SpeechTranscriber? {
+        guard SpeechTranscriber.isAvailable, let loc = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: "de-DE")) else { return nil }
+        let t = SpeechTranscriber(locale: loc, transcriptionOptions: [], reportingOptions: [.volatileResults], attributeOptions: [.audioTimeRange])
+        let installed = await SpeechTranscriber.installedLocales
+        guard installed.contains(where: { $0.identifier(.bcp47) == loc.identifier(.bcp47) }) else {
+            Task.detached(priority: .background) {
+                if let r = try? await AssetInventory.assetInstallationRequest(supporting: [t]) { try? await r.downloadAndInstall() }
+            }
+            return nil
+        }
+        return t
+    }
+
+    private func run(fmt: AVAudioFormat?) throws {
         let s = AVAudioSession.sharedInstance()
         try s.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker])
         try s.setActive(true)
-        let req = SFSpeechAudioBufferRecognitionRequest()
-        req.shouldReportPartialResults = true
-        req.addsPunctuation = true
-        // Auf dem Gerät, wenn möglich: das Gesagte verlässt das iPhone dann nicht.
-        if recognizer?.supportsOnDeviceRecognition == true { req.requiresOnDeviceRecognition = true }
-        request = req
-        let input = audio.inputNode
+        let node = audio.inputNode, from = node.outputFormat(forBus: 0)
+        let feed: (AVAudioPCMBuffer) -> Void
+        if let fmt, let input, let conv = AVAudioConverter(from: from, to: fmt) {
+            feed = { buf in if let out = Self.convert(buf, conv, fmt) { input.yield(AnalyzerInput(buffer: out)) } }
+        } else {
+            let req = SFSpeechAudioBufferRecognitionRequest()
+            req.shouldReportPartialResults = true
+            req.addsPunctuation = true
+            // Auf dem Gerät, wenn möglich: das Gesagte verlässt das iPhone dann nicht.
+            if recognizer?.supportsOnDeviceRecognition == true { req.requiresOnDeviceRecognition = true }
+            request = req
+            let done = lastBox, ending = ending
+            task = recognizer?.recognitionTask(with: req) { [weak self] r, e in
+                if let r {
+                    let t = r.bestTranscription.formattedString, fin = r.isFinal
+                    self?.onSpeech?()
+                    DispatchQueue.main.async { self?.legacy(t, final: fin) }
+                }
+                if (r?.isFinal == true && ending.isSet) || e != nil { done.fire(nil) }
+            }
+            feed = { req.append($0) }
+        }
         let meter = Meter()
-        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0), block: Self.tap(req, meter) { [weak self] v in
+        node.installTap(onBus: 0, bufferSize: 1024, format: from, block: Self.tap(feed, meter) { [weak self] v in
             DispatchQueue.main.async { self?.level = self.map { $0.level * 0.5 + v * 0.5 } ?? v }
         })
         audio.prepare()
         try audio.start()
-        let done = lastBox
-        task = recognizer?.recognitionTask(with: req) { [weak self] r, e in
-            if let t = r?.bestTranscription.formattedString { DispatchQueue.main.async { self?.text = t } }
-            if r?.isFinal == true || e != nil { done.fire(r?.bestTranscription.formattedString) }
+    }
+
+    // Abschnitt der neuen Erkennung: vorläufig ersetzt den vorläufigen, fertig kommt dazu.
+    private func take(_ s: String, start: Double, end: Double, final: Bool) {
+        if final {
+            if !s.trimmingCharacters(in: .whitespaces).isEmpty { segments.append(Said(text: s, start: start, end: end)) }
+            volatile = ""
+        } else {
+            volatile = s
         }
     }
 
-    fileprivate var hasTask: Bool { task != nil }
-    fileprivate func finalResult(seconds: Double) async -> String? { await lastBox.wait(seconds: seconds) }
+    // Ältere Erkennung: Beginnt der Text nach einer Pause von vorn, ist der vorige Abschnitt fertig.
+    private func legacy(_ s: String, final: Bool) {
+        let t = now
+        if !volatile.isEmpty, Self.restarted(volatile, s) { commit(volatile, until: t) }
+        if volatile.isEmpty && !s.isEmpty { volatileAt = max(0, t - 0.6) }
+        volatile = s
+        if final { commit(s, until: t) }
+    }
+
+    private func commit(_ s: String, until t: Double) {
+        if !s.trimmingCharacters(in: .whitespaces).isEmpty { segments.append(Said(text: s, start: volatileAt ?? max(0, t - 2), end: t)) }
+        volatile = ""
+        volatileAt = nil
+    }
+
+    // shortcut: neu begonnen, wenn das erste Wort ein anderes ist und der Text kürzer wurde oder schon mehrere Wörter hatte;
+    // eine Korrektur ändert fast immer spätere Wörter. Reicht für Pausen, ersetzt keinen Abgleich der Zeitstempel.
+    static func restarted(_ old: String, _ new: String) -> Bool {
+        let a = old.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }), b = new.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+        guard let fa = a.first, let fb = b.first, fa != fb else { return false }
+        return b.count < a.count || a.count >= 2
+    }
+
+    private static func convert(_ buf: AVAudioPCMBuffer, _ conv: AVAudioConverter, _ fmt: AVAudioFormat) -> AVAudioPCMBuffer? {
+        let cap = AVAudioFrameCount(Double(buf.frameLength) * fmt.sampleRate / buf.format.sampleRate + 64)
+        guard let out = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: cap) else { return nil }
+        var fed = false
+        var err: NSError?
+        let st = conv.convert(to: out, error: &err) { _, status in
+            if fed { status.pointee = .noDataNow; return nil }
+            fed = true
+            status.pointee = .haveData
+            return buf
+        }
+        return st == .error || out.frameLength == 0 ? nil : out
+    }
 
     // Pegel je Puffer (~47 je Sekunde), weitergegeben höchstens alle 33 ms.
     private final class Meter: @unchecked Sendable { var at = 0.0 }
 
-    private static func tap(_ req: SFSpeechAudioBufferRecognitionRequest, _ meter: Meter, level: @escaping @Sendable (Double) -> Void) -> AVAudioNodeTapBlock {
+    private static func tap(_ feed: @escaping (AVAudioPCMBuffer) -> Void, _ meter: Meter, level: @escaping @Sendable (Double) -> Void) -> AVAudioNodeTapBlock {
         { buf, _ in
-            req.append(buf)
+            feed(buf)
             let now = CACurrentMediaTime()
             guard now - meter.at >= 1.0 / 30, let ch = buf.floatChannelData?[0], buf.frameLength > 0 else { return }
             meter.at = now
@@ -86,17 +207,33 @@ final class Listener: @unchecked Sendable {
         }
     }
 
-    /// Hält an und wartet auf das letzte Ergebnis (höchstens 2 s).
-    func stop() async -> String {
+    /// Hält an und wartet auf das letzte Ergebnis (höchstens 2,5 s). Liefert alle Abschnitte.
+    func stop() async -> [Said] {
+        ending.set()
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
             queue.async { [self] in
+                stopped = true
                 if audio.isRunning { audio.stop() }
                 audio.inputNode.removeTap(onBus: 0)
                 request?.endAudio()
+                input?.finish()
                 c.resume()
             }
         }
-        let last = await lastResult()
+        if let analyzer {
+            let results = results
+            await withTaskGroup(of: Void.self) { g in
+                g.addTask {
+                    try? await analyzer.finalizeAndFinishThroughEndOfInput()
+                    await results?.value
+                }
+                g.addTask { try? await Task.sleep(for: .seconds(2.5)) }
+                await g.next()
+                g.cancelAll()
+            }
+        } else if task != nil {
+            _ = await lastBox.wait(seconds: 2.5)
+        }
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
             queue.async { [self] in
                 task?.cancel()
@@ -105,16 +242,21 @@ final class Listener: @unchecked Sendable {
                 c.resume()
             }
         }
-        await MainActor.run { if let last, !last.isEmpty { text = last }; level = 0 }
-        return text
+        results?.cancel()
+        let t = now
+        return await MainActor.run {
+            if !volatile.trimmingCharacters(in: .whitespaces).isEmpty { commit(volatile, until: t) }
+            level = 0
+            return segments
+        }
     }
 }
 
-extension Listener {
-    fileprivate func lastResult() async -> String? {
-        guard hasTask else { return nil }
-        return await finalResult(seconds: 2)
-    }
+final class Flag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var on = false
+    func set() { lock.lock(); on = true; lock.unlock() }
+    var isSet: Bool { lock.lock(); defer { lock.unlock() }; return on }
 }
 
 // Einmal erfüllbares Ergebnis mit Wartezeit; sicher aus beliebigen Threads.
@@ -163,7 +305,9 @@ final class Capture: NSObject, ARSessionDelegate, @unchecked Sendable {
     // 32 Sektoren rund um den Teller; voll ist der Ring bei einem halben Kreis (90–180° schafft man in 5 s am Tisch).
     private(set) var progress = 0.0
     private(set) var found: [MealItem] = []
-    private(set) var keyframes: [Data] = []
+    // Bilder mit Zeitpunkt (Sekunden ab Start, wie die Abschnitte des Diktats); `spoken` = beim Sprechen aufgenommen.
+    struct Shot { let jpg: Data, t: Double, spoken: Bool }
+    private(set) var shots: [Shot] = []
     private(set) var plateEvents = 0
     // Erstes Kamerabild da: bis dahin „Mikro läuft · Kamera startet“.
     private(set) var cameraReady = false
@@ -181,13 +325,19 @@ final class Capture: NSObject, ARSessionDelegate, @unchecked Sendable {
     @ObservationIgnored private var jobs = 0
     @ObservationIgnored private var kept = 0
     @ObservationIgnored private var measured = false
+    @ObservationIgnored private var speechAt = 0.0
+    @ObservationIgnored private var spokenAt = -10.0
     @ObservationIgnored private let arQueue = DispatchQueue(label: "de.nojo.haze.ar", qos: .userInteractive)
     @ObservationIgnored private let work = DispatchQueue(label: "de.nojo.haze.capture", qos: .userInitiated)
     @ObservationIgnored private let ci = CIContext()
-    static let maxKeyframes = 12
+    // Runde 8: mehr Bilder, damit auch spät Gezeigtes dabei ist; die Auswertung wählt daraus die passenden (Assistant.pick).
+    static let maxKeyframes = 24
 
     // video: false beim Diktat über das Mikro rechts, dann startet ARKit gar nicht.
     func start(video: Bool = true) {
+        // Neue Wörter: beim nächsten Kamerabild eines dazunehmen (zeigt meist, wovon gerade die Rede ist).
+        let q = arQueue
+        listener.onSpeech = { [weak self] in q.async { self?.speechAt = CACurrentMediaTime() } }
         listener.start()
         filming = mode == .video
         session.delegateQueue = arQueue
@@ -202,7 +352,7 @@ final class Capture: NSObject, ARSessionDelegate, @unchecked Sendable {
         session.run(c, options: reset ? [.resetTracking, .removeExistingAnchors] : [])
     }
 
-    func stop() async -> String {
+    func stop() async -> [Said] {
         session.pause()
         return await listener.stop()
     }
@@ -210,6 +360,11 @@ final class Capture: NSObject, ARSessionDelegate, @unchecked Sendable {
     func session(_ session: ARSession, didUpdate frame: ARFrame) {
         if !sawFrame { sawFrame = true; DispatchQueue.main.async { self.cameraReady = true } }
         guard filming else { return }
+        let host = CACurrentMediaTime()
+        if speechAt > spokenAt + 0.9, host - speechAt < 0.5, kept < Self.maxKeyframes - 6 {
+            spokenAt = host
+            keyframe(frame.capturedImage, spoken: true)
+        }
         let cam = frame.camera.transform.columns.3
         var tracking = false
         if case .normal = frame.camera.trackingState { tracking = true }
@@ -277,8 +432,9 @@ final class Capture: NSObject, ARSessionDelegate, @unchecked Sendable {
 
     // Scharfes Hochformat-Bild, lange Seite 1000 px, als JPEG ohne Metadaten (CIImage aus dem Kamerapuffer hat kein EXIF/GPS).
     // Läuft gerade schon ein Auftrag mehr, fällt das Bild weg (der nächste Sektor bringt ein neues).
-    private func keyframe(_ buf: CVPixelBuffer) {
+    private func keyframe(_ buf: CVPixelBuffer, spoken: Bool = false) {
         guard kept < Self.maxKeyframes, jobs < 2 else { return }
+        let t = listener.now
         keyAt = .now
         kept += 1
         jobs += 1
@@ -293,7 +449,7 @@ final class Capture: NSObject, ARSessionDelegate, @unchecked Sendable {
             self.arQueue.async {
                 self.jobs -= 1
                 guard let jpg else { self.kept -= 1; return }
-                DispatchQueue.main.async { if self.keyframes.count < Self.maxKeyframes { self.keyframes.append(jpg) } }
+                DispatchQueue.main.async { if self.shots.count < Self.maxKeyframes { self.shots.append(Shot(jpg: jpg, t: t, spoken: spoken)) } }
             }
         }
     }
@@ -572,10 +728,10 @@ struct CaptureLayer: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 5) { FolioIcon(icon: .mic, size: 12, color: Color(white: 0.63)); Text("DU SAGST").font(Theme.mono(10.5)).tracking(0.8) }
                 .foregroundStyle(Color(white: 0.63))
-            // Höchstens drei Zeilen; ältere Wörter fallen oben weg, statt dass die Zeile nach unten wächst.
+            // Höchstens drei Zeilen; wird es mehr, wird die Schrift kleiner (Runde 8: das ganze Diktat bleibt lesbar), erst danach fallen ältere Wörter oben weg.
             Text(capture.listener.failed ?? (capture.listener.text.isEmpty ? "…" : capture.listener.text))
                 .font(.system(size: 17, weight: .medium)).foregroundStyle(capture.listener.failed != nil ? Theme.high : capture.listener.text.isEmpty ? Color(white: 0.49) : .white)
-                .lineLimit(3).truncationMode(.head).frame(maxWidth: .infinity, alignment: .leading)
+                .lineLimit(3).minimumScaleFactor(0.62).truncationMode(.head).frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 16).padding(.vertical, 13)
         .background(.ultraThinMaterial, in: .rect(cornerRadius: 24))

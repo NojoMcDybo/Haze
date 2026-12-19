@@ -101,6 +101,15 @@ struct Heard: Hashable {
     var label: String { stated ? "\(Int(menge)) \(einheit)" : "Menge?" }
 }
 
+// Ein Schritt der Auswertung, sichtbar im Ergebnis (Runde 8): was Haze gerade tut und was dabei herauskam.
+struct MealStep: Identifiable, Hashable {
+    enum State: Hashable { case running, done, failed }
+    let id = UUID()
+    var title: String
+    var detail: String?
+    var state = State.running
+}
+
 // Antwort der Zuordnung: wie Daedalos /eintraege, nur was und wie viel.
 struct Parsed: Codable, Hashable { var name: String, suche: String, menge: Double, einheit: String, von: Int }
 
@@ -173,6 +182,8 @@ final class Meals {
     private(set) var said = ""
     // Zuordnung leer: Treffer der gesagten Wörter direkt im BLS, zum Antippen.
     private(set) var fallback: [Food] = []
+    // Protokoll der letzten Auswertung.
+    private(set) var steps: [MealStep] = []
     private(set) var factor: CarbFactor?
     @ObservationIgnored weak var model: Model?
     @ObservationIgnored private var hearing: Task<Void, Never>?
@@ -211,7 +222,19 @@ final class Meals {
     func begin() {
         hearing?.cancel(); hearing = nil
         draft = []; total = MealTotal(); name = ""; time = .now; plateCm = nil; note = nil; heard = []; assigning = false
-        listening = false; said = ""; fallback = []; heardText = ""; latest = ""; heardAt = .distantPast
+        listening = false; said = ""; fallback = []; heardText = ""; latest = ""; heardAt = .distantPast; steps = []
+    }
+
+    @discardableResult private func log(_ title: String, _ detail: String? = nil, _ state: MealStep.State = .running) -> UUID {
+        let s = MealStep(title: title, detail: detail, state: state)
+        steps.append(s)
+        return s.id
+    }
+
+    private func mark(_ id: UUID, _ state: MealStep.State, _ detail: String? = nil) {
+        guard let i = steps.firstIndex(where: { $0.id == id }) else { return }
+        steps[i].state = state
+        if let detail { steps[i].detail = detail }
     }
 
     func resolve() async {
@@ -302,16 +325,22 @@ final class Meals {
         said = text.trimmingCharacters(in: .whitespacesAndNewlines)
         note = nil
         fallback = []
+        steps = []
         assigning = true
+        log("Letzte Wörter abwarten")
     }
 
-    /// Nach der Aufnahme: Gesagtes, Bilder (nur mit eigenem Schlüssel) und Barcode-Zeilen → Bestandteile → Nährwerte.
-    /// Was beim Sprechen schon erkannt war, steht sofort als Zeile da und wird danach durch die genaue Zuordnung ersetzt.
-    func assign(text: String, images: [Data], found: [MealItem]) async {
+    /// Nach der Aufnahme: Gesagtes (mit Zeitpunkten), Bilder (nur mit eigenem Schlüssel) und Barcode-Zeilen → Bestandteile → Nährwerte.
+    /// Runde 8: Jeder Schritt steht im Protokoll. Ohne Bilder ordnet das Modell auf dem Gerät Satz für Satz zu (bei einem langen
+    /// Diktat am Stück ließ es Bestandteile weg); mit Bildern bekommt Claude zu jedem Bild den Zeitpunkt und das dabei Gesagte.
+    func assign(said parts: [Said], shots: [Capture.Shot], found: [MealItem], speech: String = "") async {
         hearing?.cancel(); hearing = nil; listening = false
-        let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let said = parts.map(\.text).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
         self.said = said
-        guard !said.isEmpty || !images.isEmpty else {
+        if let i = steps.firstIndex(where: { $0.title == "Letzte Wörter abwarten" }) { steps.remove(at: i) }
+        if !said.isEmpty { log("Gehört", "„\(said)“" + (speech.isEmpty ? "" : "\n\(speech) · \(parts.count) \(parts.count == 1 ? "Abschnitt" : "Abschnitte")"), .done) }
+        if !found.isEmpty { log("Barcode", found.map(\.name).joined(separator: ", "), .done) }
+        guard !said.isEmpty || !shots.isEmpty else {
             draft = found
             await resolve()
             assigning = false
@@ -322,29 +351,80 @@ final class Meals {
         defer { assigning = false }
         draft = found + heard.map { MealItem(name: $0.name, suche: $0.name, menge: $0.menge, einheit: $0.einheit, src: "gesagt") }
         await resolve()
+        let key = ApiKey.load()
         do {
-            let parsed = try await Assistant.entries(text: said, bisher: found, images: images, plateCm: plateCm)
-            let lower = said.lowercased()
-            let rows: [MealItem] = parsed.map { p in
-                if p.von >= 0, p.von < found.count {
-                    var i = found[p.von]
-                    if i.menge != p.menge { i.menge = p.menge; i.src = "gesagt" }
-                    return i
+            if let key, !shots.isEmpty {
+                let picked = Assistant.pick(shots, said: parts)
+                let spoken = picked.filter(\.spoken).count
+                log("Bilder ausgewählt", "\(picked.count) von \(shots.count)" + (spoken > 0 ? ", davon \(spoken) beim Sprechen aufgenommen" : ""), .done)
+                let id = log("Claude sieht Bilder und Gesagtes", "Bilder mit Zeitpunkt, dazu was du dabei gesagt hast")
+                let parsed = try await Assistant.cloud(Assistant.prompt(said: parts, bisher: found, plateCm: plateCm, shots: picked), images: picked.map(\.jpg), key: key)
+                mark(id, .done, Self.listed(parsed))
+                draft = rows(parsed, found: found, said: said, video: true)
+            } else if Assistant.onDevice, !said.isEmpty {
+                var list = found
+                for chunk in Assistant.chunks(parts) {
+                    let id = log("„\(chunk)“", "Apple Intelligence ordnet zu …")
+                    do {
+                        let parsed = try await Assistant.local(Assistant.prompt(text: chunk, bisher: list, plateCm: plateCm, images: 0))
+                        let next = Self.merge(rows(parsed, found: list, said: chunk, video: false), keeping: list, chunk: chunk)
+                        let added = next.filter { n in !list.contains { $0.id == n.id } }
+                        mark(id, .done, added.isEmpty ? "nichts Neues" : added.map { "\($0.name) \(Int($0.menge)) \($0.einheit)" }.joined(separator: ", "))
+                        list = next
+                        draft = list
+                    } catch {
+                        mark(id, .failed, error.localizedDescription)
+                    }
                 }
-                // shortcut: „gesagt“, wenn der Name im Gesagten vorkommt, sonst aus dem Bild; das Modell sagt nicht, woher die Menge kommt.
-                let spoken = lower.contains(p.name.lowercased()) || lower.contains(p.suche.lowercased())
-                return MealItem(name: p.name, suche: p.suche, menge: p.menge, einheit: p.einheit == "ml" ? "ml" : "g", src: spoken ? "gesagt" : images.isEmpty ? "geschaetzt" : "video")
+                if list.isEmpty && !draft.isEmpty { list = draft }
+                draft = list
+            } else if let key {
+                let id = log("Claude ordnet das Gesagte zu")
+                let parsed = try await Assistant.cloud(Assistant.prompt(said: parts, bisher: found, plateCm: plateCm, shots: []), images: [], key: key)
+                mark(id, .done, Self.listed(parsed))
+                draft = rows(parsed, found: found, said: said, video: false)
+            } else {
+                throw Assistant.Failure(errorDescription: "Zuordnen braucht Apple Intelligence oder einen eigenen Schlüssel (Einstellungen › Mahlzeit).")
             }
-            // Leere Antwort, aber beim Sprechen schon etwas erkannt: das Erkannte behalten statt alles zu löschen.
-            if !rows.isEmpty || draft.isEmpty { draft = rows }
             name = ""
+            let id = log("Nährwerte aus dem BLS", "\(draft.count) Bestandteile")
             await resolve()
+            mark(id, .done, draft.map { i in i.food.map { "\(i.name) → \($0.name)" } ?? "\(i.name) → nicht gefunden" }.joined(separator: "\n"))
             if draft.isEmpty { await nothing(said) }
-            if !images.isEmpty && !Assistant.cloudReady { note = "Bilder ausgewertet nur mit eigenem Schlüssel (Einstellungen › Mahlzeit)." }
+            if !shots.isEmpty && key == nil { note = "Bilder ausgewertet nur mit eigenem Schlüssel (Einstellungen › Mahlzeit)." }
         } catch {
+            if let i = steps.lastIndex(where: { $0.state == .running }) { steps[i].state = .failed; steps[i].detail = error.localizedDescription }
             note = error.localizedDescription
             if draft.isEmpty { fallback = await words(said) }
         }
+    }
+
+    private func rows(_ parsed: [Parsed], found: [MealItem], said: String, video: Bool) -> [MealItem] {
+        let lower = said.lowercased()
+        return parsed.map { p -> MealItem in
+            if p.von >= 0, p.von < found.count {
+                var i = found[p.von]
+                if i.menge != p.menge { i.menge = p.menge; i.src = i.src == "barcode" ? "barcode" : "gesagt" }
+                return i
+            }
+            // shortcut: „gesagt“, wenn der Name im Gesagten vorkommt, sonst aus dem Bild; das Modell sagt nicht, woher die Menge kommt.
+            let spoken = lower.contains(p.name.lowercased()) || lower.contains(p.suche.lowercased())
+            return MealItem(name: p.name, suche: p.suche, menge: p.menge, einheit: p.einheit == "ml" ? "ml" : "g", src: spoken ? "gesagt" : video ? "video" : "geschaetzt")
+        }
+    }
+
+    // Satzweise: Was das Modell von der bisherigen Liste weglässt, bleibt, außer der Satz streicht ausdrücklich etwas.
+    static func merge(_ next: [MealItem], keeping old: [MealItem], chunk: String) -> [MealItem] {
+        let c = chunk.lowercased()
+        let strikes = ["doch nicht", "streich", "lösch", "weg damit", "ohne ", "kein ", "keine ", "nicht "].contains { c.contains($0) }
+        if strikes { return next }
+        let names = Set(next.map { $0.name.lowercased() })
+        let missing = old.filter { o in !next.contains { $0.id == o.id } && !names.contains(o.name.lowercased()) }
+        return missing + next
+    }
+
+    private static func listed(_ p: [Parsed]) -> String {
+        p.isEmpty ? "nichts erkannt" : p.map { "\($0.name) \(Int($0.menge)) \($0.einheit)" }.joined(separator: ", ")
     }
 
     // Zuordnung ohne Ergebnis: sagen, dass nichts kam, und die gesagten Wörter direkt im BLS suchen.
@@ -529,12 +609,49 @@ enum Assistant {
         return p
     }
 
-    static func entries(text: String, bisher: [MealItem], images: [Data], plateCm: Double?) async throws -> [Parsed] {
-        let key = ApiKey.load()
-        if let key, !images.isEmpty { return try await cloud(prompt(text: text, bisher: bisher, plateCm: plateCm, images: images.count), images: images, key: key) }
-        if onDevice, !text.isEmpty { return try await local(prompt(text: text, bisher: bisher, plateCm: plateCm, images: 0)) }
-        if let key { return try await cloud(prompt(text: text, bisher: bisher, plateCm: plateCm, images: 0), images: [], key: key) }
-        throw Failure(errorDescription: "Zuordnen braucht Apple Intelligence oder einen eigenen Schlüssel (Einstellungen › Mahlzeit).")
+    // Gesagtes mit Zeitpunkten und Bilder mit Zeitpunkten: was jemand sagt, zeigt er meist im selben Moment.
+    static func prompt(said: [Said], bisher: [MealItem], plateCm: Double?, shots: [Capture.Shot]) -> String {
+        var p = prompt(text: said.map(\.text).joined(separator: " "), bisher: bisher, plateCm: plateCm, images: 0)
+        let sec = { (t: Double) in t.formatted(.number.precision(.fractionLength(1))) }
+        if said.count > 1 || !shots.isEmpty {
+            p += "\n\nGesagt mit Zeit (Sekunden ab Start):\n" + said.map { "[\(sec($0.start))–\(sec($0.end)) s] „\($0.text)“" }.joined(separator: "\n")
+        }
+        if !shots.isEmpty {
+            p += "\n\n\(shots.count) Bilder derselben Mahlzeit, in dieser Reihenfolge aufgenommen bei: " + shots.enumerated().map { "Bild \($0.offset + 1) \(sec($0.element.t)) s" }.joined(separator: ", ")
+            p += ".\nWas zu einer Zeit gesagt wird, ist meist auf dem Bild zur selben Zeit zu sehen: nutze das, um Gesagtes und Gezeigtes zusammenzubringen. Zähle nichts doppelt, was gesagt und gezeigt wird."
+        }
+        return p
+    }
+
+    // Höchstens 8 Bilder: zuerst die beim Sprechen aufgenommenen, die einem Abschnitt am nächsten liegen, dann gleichmäßig verteilt.
+    static func pick(_ shots: [Capture.Shot], said: [Said], limit: Int = 8) -> [Capture.Shot] {
+        guard shots.count > limit else { return shots }
+        var keep = Set<Int>()
+        for s in said {
+            let mid = (s.start + s.end) / 2
+            if let i = shots.indices.min(by: { abs(shots[$0].t - mid) < abs(shots[$1].t - mid) }), keep.count < limit / 2 { keep.insert(i) }
+        }
+        let rest = shots.indices.filter { !keep.contains($0) }
+        let need = limit - keep.count
+        if need > 0, !rest.isEmpty {
+            for k in 0..<need { keep.insert(rest[min(rest.count - 1, k * rest.count / need)]) }
+        }
+        return keep.sorted().map { shots[$0] }
+    }
+
+    // Diktat in Sätze für das Modell auf dem Gerät: Abschnitte der Erkennung, lange davon an Satzenden getrennt; sehr kurze
+    // Stücke hängen am nächsten.
+    static func chunks(_ said: [Said]) -> [String] {
+        var out: [String] = []
+        var carry = ""
+        for s in said {
+            for part in s.text.split(whereSeparator: { ".!?;".contains($0) }) {
+                let t = (carry + " " + part).trimmingCharacters(in: .whitespaces)
+                if t.split(separator: " ").count < 2 { carry = t } else { out.append(t); carry = "" }
+            }
+        }
+        if !carry.isEmpty { if out.isEmpty { out.append(carry) } else { out[out.count - 1] += " " + carry } }
+        return out
     }
 
     static func local(_ prompt: String) async throws -> [Parsed] {
