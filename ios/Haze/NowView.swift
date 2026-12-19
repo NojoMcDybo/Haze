@@ -53,14 +53,23 @@ struct NowPage: View {
         }
     }
 
+    static func tight(_ s: String, _ k: CGFloat) -> AttributedString {
+        var a = AttributedString(s)
+        a.kern = k
+        if let last = a.characters.indices.last { a[last...].kern = 0 }
+        return a
+    }
+
     @ViewBuilder private var readout: some View {
         if let c = model.current {
             let tone = Ink.now(c.value)
             VStack(spacing: 0) {
                 HStack(alignment: .center, spacing: 12) {
                     Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
-                    Text(c.value.whole)
-                        .font(.system(size: 88, weight: .heavy)).kerning(-5).monospacedDigit()
+                    // Enger Abstand nur zwischen den Ziffern: Kerning nach der letzten Ziffer machte den Rahmen 5 pt zu schmal,
+                    // und der Zahlenwechsel schnitt dreistellige Werte rechts an.
+                    Text(Self.tight(c.value.whole, -5))
+                        .font(.system(size: 88, weight: .heavy)).monospacedDigit()
                         .foregroundStyle(tone)
                         .contentTransition(.numericText(value: c.value))
                         .lineLimit(1).fixedSize()
