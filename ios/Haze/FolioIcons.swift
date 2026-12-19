@@ -3,13 +3,15 @@ import SwiftUI
 // Erzeugt von ios/icons.mjs aus docs/design/widget-vorschau.html (ICONS), nicht von Hand ändern.
 // Nojo-Folio: 24er Raster, Linien 1,6 stark mit runden Enden, Glyphen gefüllt.
 enum Folio: String, CaseIterable {
-    case drop, back, chev, close, mic, code, cam, plate, fork, pen, plus, check, heart, moon, volume, timer, stop, head, grip, train, move, run, sick, ketone, basal, hrv, sleep, sun, plus2, bolt
+    case drop, back, chev, lock, up, close, mic, code, cam, plate, fork, pen, plus, check, heart, moon, volume, timer, stop, head, grip, train, move, run, sick, ketone, basal, hrv, sleep, sun, plus2, bolt
 
     // (gefüllt, Befehle: 0 M x y, 1 L x y, 2 C x1 y1 x2 y2 x y, 3 Z)
     static let data: [Folio: (Bool, [Double])] = [
         .drop: (true, [0, 12, 2.6, 2, 15.7, 7.1, 18.6, 10.9, 18.6, 14.3, 2, 18.6, 17.945, 15.645, 20.9, 12, 20.9, 2, 8.355, 20.9, 5.4, 17.945, 5.4, 14.3, 2, 5.4, 10.9, 8.3, 7.1, 12, 2.6, 3]),
         .back: (false, [0, 14.5, 5.5, 1, 8, 12, 1, 14.5, 18.5]),
         .chev: (false, [0, 9.5, 6, 1, 15.5, 12, 1, 9.5, 18]),
+        .lock: (false, [0, 7.5, 10.5, 1, 16.5, 10.5, 2, 17.881, 10.5, 19, 11.619, 19, 13, 1, 19, 18, 2, 19, 19.381, 17.881, 20.5, 16.5, 20.5, 1, 7.5, 20.5, 2, 6.119, 20.5, 5, 19.381, 5, 18, 1, 5, 13, 2, 5, 11.619, 6.119, 10.5, 7.5, 10.5, 3, 0, 8, 10.5, 1, 8, 7.5, 2, 8, 5.291, 9.791, 3.5, 12, 3.5, 2, 14.209, 3.5, 16, 5.291, 16, 7.5, 1, 16, 10.5]),
+        .up: (false, [0, 6, 14.5, 1, 12, 8.5, 1, 18, 14.5]),
         .close: (false, [0, 6.5, 6.5, 1, 17.5, 17.5, 0, 17.5, 6.5, 1, 6.5, 17.5]),
         .mic: (false, [0, 12, 3.5, 1, 12, 3.5, 2, 13.657, 3.5, 15, 4.843, 15, 6.5, 1, 15, 11.5, 2, 15, 13.157, 13.657, 14.5, 12, 14.5, 1, 12, 14.5, 2, 10.343, 14.5, 9, 13.157, 9, 11.5, 1, 9, 6.5, 2, 9, 4.843, 10.343, 3.5, 12, 3.5, 3, 0, 5.5, 11.5, 2, 5.5, 15.09, 8.41, 18, 12, 18, 2, 15.59, 18, 18.5, 15.09, 18.5, 11.5, 0, 12, 18, 1, 12, 20.5]),
         .code: (false, [0, 4, 5.5, 1, 4, 18.5, 0, 7, 5.5, 1, 7, 18.5, 0, 9.5, 5.5, 1, 9.5, 18.5, 0, 13, 5.5, 1, 13, 18.5, 0, 15.5, 5.5, 1, 15.5, 18.5, 0, 18.5, 5.5, 1, 18.5, 18.5, 0, 20.5, 5.5, 1, 20.5, 18.5]),
