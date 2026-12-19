@@ -55,7 +55,7 @@ struct MealSummary: Decodable, Identifiable, Hashable {
 
 struct MealDetail: Decodable {
     struct Bolus: Decodable { let time: Double, insulin: Double, auto: Bool }
-    struct Similar: Decodable { let n: Int, names: [String], points: [[Double]] }
+    struct Similar: Decodable { let n: Int, names: [String], points: [[Double]], tiles: Tiles? }
     struct At: Decodable { let value: Double, after: Double }
     struct Tiles: Decodable { let start: Double?, rise: Double?, peak: At?, late: At?, inRange: Double? }
     let meal: MealSummary

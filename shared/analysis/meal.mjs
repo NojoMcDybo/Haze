@@ -74,7 +74,9 @@ export function mealView(glucose,treatments,meals,id,hours=3){
  // Mittel aus ähnlichen Mahlzeiten mit Glukose, je Rasterpunkt mindestens zwei Werte.
  const sims=meals.filter(o=>similarTo(m,o)&&at(glucose,o.time)!=null);
  const ghost=sims.length>=2?grid.map(t=>{const v=sims.map(o=>at(glucose,o.time+t)).filter(x=>x!=null);return v.length>=2?[m.time+t,Math.round(v.reduce((s,x)=>s+x,0)/v.length)]:null;}).filter(Boolean):[];
- return {meal:m,hours:h,points,boluses,curves,similar:{n:ghost.length?sims.length:0,names:sims.slice(-3).map(o=>o.name),points:ghost},tiles:tiles(glucose,m.time,h)};
+ return {meal:m,hours:h,points,boluses,curves,similar:{n:ghost.length?sims.length:0,names:sims.slice(-3).map(o=>o.name),points:ghost,
+  // Kennzahlen des Mittels: für die Ansicht direkt nach dem Eintragen, bevor eigene Werte da sind (Spitze, später, im Ziel „ähnliche“).
+  tiles:ghost.length?tiles(ghost.map(([time,value])=>({time,value})),m.time,h):null},tiles:tiles(glucose,m.time,h)};
 }
 
 // Anstieg und Spitze in den ersten 2,5 h; späterer Anstieg danach nur, wenn er sich vom Tal davor um ≥ 15 mg/dl abhebt.

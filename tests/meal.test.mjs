@@ -39,6 +39,7 @@ test('Ansicht: 30 min davor bis Fenster, Bolus im Fenster, Schema und Mittel äh
  assert.equal(v.points[0][0],t0-30*M);assert.ok(v.points.at(-1)[0]<=t0+3*H);
  assert.deepEqual(v.boluses,[{time:t0-5*M,insulin:7.5,auto:false}]);
  assert.equal(v.similar.n,2);assert.equal(v.similar.points.find(p=>p[0]===t0+70*M)[1],190);
+ assert.equal(v.similar.tiles.peak.value,190);// Kennzahlen des Mittels für die Ansicht vor dem Bolus
  // Schema: vor dem Essen 0, KH-Spitze mit Fett später als ohne
  assert.deepEqual(v.curves[0].slice(1),[0,0,0]);
  const peakAt=f=>{let best=0,bt=0;for(let t=0;t<300;t++){const a=absorption({kh:60,f},t).kh;if(a>best){best=a;bt=t;}}return bt;};

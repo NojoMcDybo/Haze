@@ -89,6 +89,9 @@ final class Capture: NSObject, ARSessionDelegate, @unchecked Sendable {
     private(set) var found: [MealItem] = []
     private(set) var keyframes: [Data] = []
     private(set) var plateEvents = 0
+    // Erstes Kamerabild da: bis dahin „Mikro läuft · Kamera startet“.
+    private(set) var cameraReady = false
+    @ObservationIgnored private var sawFrame = false
     @ObservationIgnored var lookup: ((String) async -> Food?)?
     @ObservationIgnored private var codes = Set<String>()
     @ObservationIgnored private var center: simd_float3?
@@ -120,6 +123,7 @@ final class Capture: NSObject, ARSessionDelegate, @unchecked Sendable {
     }
 
     func session(_ session: ARSession, didUpdate frame: ARFrame) {
+        if !sawFrame { sawFrame = true; DispatchQueue.main.async { self.cameraReady = true } }
         guard mode == .video else { return }
         let cam = frame.camera.transform.columns.3
         var tracking = false
@@ -245,53 +249,129 @@ struct RecButton: View {
     }
 }
 
-// Einstieg „Ein Knopf + Ziehen“: halten nimmt sofort auf, beim Halten erscheint links „nur Ton“; dorthin ziehen schaltet die Kamera aus,
-// zurückziehen wieder an. Kurz antippen (< 0,4 s) startet nichts. Gekapselt, damit die Variante „Zwei Knöpfe“ nur diese View ersetzt.
+// Roter Knopf (Runde 6): startet beim Aufsetzen des Fingers (Haptik und Federn sofort). Beim Halten wartet rechts das Mikro mit Schloss;
+// den Knopf dorthin ziehen (ab 80 % des Wegs) rastet ein, der Knopf springt zurück und wird „Stopp · auswerten“ (Tippen schickt ab).
+// Loslassen ohne Einrasten beendet, unter 0,4 s passiert nichts.
 struct RecordControl: View {
+    static let reach: CGFloat = 100
     var phase: RecButton.Phase
     var level: Double
     var progress: Double
-    @Binding var mode: Capture.Mode
+    var locked: Bool
+    @Binding var pull: Double
     let begin: () -> Void
+    let lock: () -> Void
     let end: (_ held: Bool) -> Void
     @State private var down: Date?
+    @State private var dx: CGFloat = 0
+    @State private var taps = 0
 
     var body: some View {
-        let holding = down != nil || phase == .done
-        RecButton(size: holding ? 100 : 76, phase: phase, level: level, progress: mode == .video ? progress : 0)
+        let holding = down != nil || locked || phase == .done
+        RecButton(size: holding ? 100 : 76, phase: phase, level: level, progress: progress)
             .padding(holding ? 0 : 7)
-            // Dunkles Glas auch im hellen Modus: die weißen Ton-Balken brauchen Grund.
-            .background { if !holding { Circle().fill(Color(white: 0.09).opacity(0.86)).background(.ultraThinMaterial, in: .circle) } }
-            .overlay(alignment: .leading) {
+            .keyframeAnimator(initialValue: 1.0, trigger: taps) { v, k in v.scaleEffect(k) } keyframes: { _ in
+                SpringKeyframe(0.82, duration: 0.07); SpringKeyframe(1.06, duration: 0.12); SpringKeyframe(1, duration: 0.1)
+            }
+            .overlay(alignment: .bottom) {
                 if holding && phase != .done {
-                    VStack(spacing: 2) {
-                        FolioIcon(icon: .mic, size: 20, color: .white)
-                        Text("nur Ton").font(.system(size: 9)).foregroundStyle(Color(white: 0.82))
-                    }
-                    .frame(width: 56, height: 56)
-                    .background(mode == .ton ? Tone.range : Color(white: 0.17).opacity(0.9), in: .circle)
-                    .scaleEffect(mode == .ton ? 1.12 : 1)
-                    .offset(x: -104)
-                    .transition(.scale(scale: 0.6).combined(with: .opacity))
-                    .allowsHitTesting(false)
+                    Text(locked ? "Stopp · auswerten" : "zum Mikro ziehen").font(.system(size: 12)).foregroundStyle(Color(white: 0.82))
+                        .fixedSize().offset(y: 22).transition(.opacity)
                 }
             }
+            .offset(x: dx)
             .contentShape(.circle)
             .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
                 .onChanged { v in
-                    if down == nil { down = .now; begin() }
-                    let dx = v.translation.width
-                    if dx < -60 { mode = .ton } else if dx > -35 { mode = .video }
+                    if locked { return }
+                    if down == nil { down = .now; taps += 1; begin() }
+                    let x = min(Self.reach, max(0, v.translation.width))
+                    pull = Double(x / Self.reach)
+                    if pull >= 0.8 { withAnimation(.spring(duration: 0.25, bounce: 0.2)) { dx = 0 }; pull = 0; lock() } else { dx = x }
                 }
                 .onEnded { _ in
+                    withAnimation(.spring(duration: 0.25)) { dx = 0 }
+                    pull = 0
+                    if locked { if down == nil { end(true) }; down = nil; return }
                     let held = down.map { Date.now.timeIntervalSince($0) >= 0.4 } ?? false
                     down = nil
                     end(held)
                 })
             .animation(Theme.spring, value: holding)
-            .animation(Theme.spring, value: mode)
-            .sensoryFeedback(.selection, trigger: mode)
-            .accessibilityLabel("Mahlzeit aufnehmen, halten")
+            .accessibilityLabel(locked ? "Aufnahme stoppen und auswerten" : "Mahlzeit aufnehmen, halten")
+    }
+}
+
+// Mikro rechts während der Aufnahme: erst Ziel zum Einrasten (Schloss, „hinziehen: einrasten“), danach Umschalter Video ↔ nur Ton.
+struct LockTarget: View {
+    var locked: Bool
+    var pull: Double
+    @Binding var mode: Capture.Mode
+
+    var body: some View {
+        let p = locked ? 0 : pull
+        Button { if locked { mode = mode == .video ? .ton : .video } } label: {
+            Circle().fill(MealInk.kh.opacity(locked ? 0.28 : 0.18 + 0.5 * p))
+                .overlay { Circle().strokeBorder(MealInk.kh.opacity(0.55 + 0.45 * p), lineWidth: 1.5) }
+                .overlay { FolioIcon(icon: locked && mode == .ton ? .cam : .mic, size: 23, color: Color(red: 0.812, green: 0.902, blue: 1)) }
+                .overlay(alignment: .topTrailing) {
+                    if !locked {
+                        FolioIcon(icon: .lock, size: 11, color: MealInk.micTint)
+                            .frame(width: 20, height: 20).background(Color(white: 0.11), in: .circle)
+                            .overlay { Circle().strokeBorder(MealInk.kh.opacity(0.6), lineWidth: 1.5) }
+                            .offset(x: 3, y: -3)
+                    }
+                }
+                .frame(width: 56, height: 56)
+                .scaleEffect(1 + 0.18 * p)
+        }
+        .buttonStyle(.plain)
+        .allowsHitTesting(locked)
+        .overlay(alignment: .bottom) {
+            Text(locked ? (mode == .video ? "nur Ton" : "Video") : "hinziehen: einrasten").font(.system(size: 12)).foregroundStyle(Color(white: 0.82))
+                .fixedSize().offset(y: 20)
+        }
+        .sensoryFeedback(.selection, trigger: mode)
+        .accessibilityLabel(locked ? (mode == .video ? "Auf nur Ton umschalten" : "Auf Video umschalten") : "Ziel zum Einrasten")
+    }
+}
+
+// Schrittleiste Aufnahme · Ergebnis · Verlauf (aktiv blau, erledigt grau).
+struct StepBar: View {
+    let step: Int
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(Array(["Aufnahme", "Ergebnis", "Verlauf"].enumerated()), id: \.offset) { i, t in
+                if i > 0 { Capsule().fill(Color(white: 0.28)).frame(width: 14, height: 1.5) }
+                HStack(spacing: 5) {
+                    Circle().fill(i < step ? Theme.ink2 : i == step ? MealInk.kh : .clear)
+                        .overlay { if i > step { Circle().strokeBorder(Theme.ink3, lineWidth: 1.5) } }
+                        .background { if i == step { Circle().fill(MealInk.kh.opacity(0.25)).padding(-3) } }
+                        .frame(width: 7, height: 7)
+                    Text(t.uppercased()).foregroundStyle(i == step ? Theme.ink : i < step ? Theme.ink2 : Theme.ink3)
+                }
+            }
+        }
+        .font(Theme.mono(10, .semibold)).tracking(0.5)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Schritt \(step + 1) von 3")
+    }
+}
+
+// Navigationszeile in Ergebnis und Verlauf: Zurück-Pfeil links, Schrittleiste mittig.
+struct StepNav: View {
+    let step: Int
+    let back: () -> Void
+    var body: some View {
+        ZStack {
+            StepBar(step: step)
+            HStack {
+                Button(action: back) { FolioIcon(icon: .back, size: 20, color: MealInk.kh).frame(width: 34, height: 34).contentShape(.rect) }
+                    .buttonStyle(Press()).accessibilityLabel("Zurück")
+                Spacer()
+            }
+        }
+        .frame(height: 34)
     }
 }
 
@@ -300,21 +380,36 @@ struct CaptureLayer: View {
     @Environment(Model.self) private var model
     let capture: Capture
     let from: CGPoint
+    var locked = false
     @State private var open = false
 
     var body: some View {
         ZStack {
             Color.black
-            CameraView(session: capture.session).opacity(video ? 1 : 0)
+            CameraView(session: capture.session).opacity(video && capture.cameraReady ? 1 : 0)
+            if video && !capture.cameraReady {
+                // Das Mikro läuft schon, ARKit braucht einen Moment (shortcut: kein Vorwärmen beim Öffnen von „Jetzt“, das würde die Kamera dauernd einschalten).
+                ZStack {
+                    RadialGradient(colors: [Color(red: 0.114, green: 0.153, blue: 0.2), .black], center: UnitPoint(x: 0.5, y: 0.45), startRadius: 0, endRadius: 420)
+                    HStack(spacing: 5) { FolioIcon(icon: .mic, size: 12, color: MealInk.micTint); Text("Mikro läuft · Kamera startet") }
+                        .font(.system(size: 13)).foregroundStyle(Color(white: 0.82))
+                }
+                .transition(.opacity)
+            }
             if !video { ton }
             VStack(spacing: 0) {
-                top.padding(.top, 58)
+                VStack(spacing: 8) {
+                    top
+                    StepBar(step: 0).padding(.horizontal, 12).padding(.vertical, 6).background(.ultraThinMaterial, in: .rect(cornerRadius: 14))
+                }
+                .padding(.top, 58)
                 if video { chips.padding(.top, 14) }
                 Spacer()
                 if video { said.padding(.horizontal, 14).padding(.bottom, 170) }
             }
         }
         .animation(.easeInOut(duration: 0.25), value: video)
+        .animation(.easeInOut(duration: 0.3), value: capture.cameraReady)
         .ignoresSafeArea()
         // from in globalen Punkten; die Fläche deckt den ganzen Bildschirm, also gleiche Koordinaten.
         .mask {
@@ -329,10 +424,12 @@ struct CaptureLayer: View {
         TimelineView(.periodic(from: capture.started, by: 1)) { tl in
             let s = Int(tl.date.timeIntervalSince(capture.started))
             HStack(spacing: 8) {
+                Circle().fill(Color(red: 1, green: 0.271, blue: 0.227)).frame(width: 8, height: 8)
                 Text(String(format: "%d:%02d", s / 60, s % 60)).monospacedDigit()
                 Text("·").opacity(0.5)
                 if video { FolioIcon(icon: .code, size: 13, color: .white); FolioIcon(icon: .cam, size: 13, color: .white) }
                 FolioIcon(icon: .mic, size: 13, color: .white)
+                if locked { FolioIcon(icon: .lock, size: 13, color: MealInk.micTint) }
             }
             .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.white)
             .padding(.horizontal, 10).padding(.vertical, 6)

@@ -16,6 +16,8 @@ final class UI {
     var scrolledDown = false
     // Mahlzeit wird gerade aufgenommen: Kamera deckt alles, Zahnrad und Leiste weichen.
     var capturing = false
+    // Gerade eingetragene Mahlzeit: der Verlauf baut sich mit Einflug der Nährwerte und wachsenden Kurven auf (Runde 6).
+    var introMeal: String?
     // Inhalt des Blatts steht ganz oben: erst dann zieht Wischen nach unten das Blatt mit.
     var panelAtTop = true
     @ObservationIgnored private var toastTask: Task<Void, Never>?
