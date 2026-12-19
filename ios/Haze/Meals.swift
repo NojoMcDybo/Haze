@@ -201,6 +201,9 @@ final class Meals {
     @ObservationIgnored private var barcodes: [String: Food] = [:]
 
     private var engine: Engine? { model?.engine }
+    // Runde 11: Lebensmittel rechnen auf einer eigenen Engine (eigene Warteschlange). Vorher warteten Suche und Nährwerte hinter der
+    // großen Auswertung der Glukosewerte (ohne JIT teils Minuten), und die Mahlzeit blieb nach „Gehört“ stehen.
+    @ObservationIgnored private let kitchen = Engine()
 
     // MARK: Liste und Verlauf
 
@@ -270,11 +273,11 @@ final class Meals {
     }
 
     func resolve() async {
-        guard let engine else { return }
         for i in draft.indices where draft[i].food == nil || draft[i].food?.loose == true {
             if let f = ownMatch(draft[i].suche) ?? ownMatch(draft[i].name) { draft[i].food = f }
         }
-        if let r = try? await engine.nutrients(draft) {
+        let items = draft, kitchen = kitchen
+        if let r = try? await Self.deadline(10, "Nährwerte", { try await kitchen.nutrients(items) }) {
             // Zeilen, die beim Rechnen geändert wurden, nicht zurücksetzen: nur übernehmen, was noch gleich ist.
             for row in r.0 { if let i = draft.firstIndex(where: { $0.id == row.id }), draft[i].menge == row.menge { draft[i] = row } }
             total = r.1
@@ -295,14 +298,15 @@ final class Meals {
         Task { await resolve() }
     }
 
-    func search(_ q: String) async -> [Food] { (try? await engine?.foods(q)) ?? [] }
+    func search(_ q: String) async -> [Food] { (try? await kitchen.foods(q)) ?? [] }
 
     // MARK: Barcode (Open Food Facts, ODbL); 15 Abfragen je Minute erlaubt, daher je Code nur einmal je Start.
 
     func barcode(_ code: String) async -> Food? {
         if let f = own.first(where: { $0.code == "eigen:\(code)" }) { return f }
         if let f = barcodes[code] { return f }
-        guard code.allSatisfy(\.isNumber), [8, 12, 13, 14].contains(code.count), let engine,
+        let engine = kitchen
+        guard code.allSatisfy(\.isNumber), [8, 12, 13, 14].contains(code.count),
               let url = URL(string: "https://world.openfoodfacts.org/api/v2/product/\(code).json?fields=code,product_name,product_name_de,brands,quantity,product_quantity,product_quantity_unit,nutriments")
         else { return nil }
         // Runde 8: ein zweiter Versuch bei Netzfehlern; hat das Produkt keine Nährwerte, Werte aus dem BLS über seinen Namen.
@@ -338,7 +342,8 @@ final class Meals {
     /// Runde 8: Was im BLS fehlt oder nur teilweise passt (Markenprodukte, Proteinriegel, Energy Drinks …), sucht Haze in
     /// Open Food Facts (deutsche Produkte, meistgescannte zuerst). Online geht nur das Suchwort, nichts sonst.
     func offSearch(_ q: String) async -> Food? {
-        guard let engine, var c = URLComponents(string: "https://world.openfoodfacts.org/cgi/search.pl") else { return nil }
+        let engine = kitchen
+        guard var c = URLComponents(string: "https://world.openfoodfacts.org/cgi/search.pl") else { return nil }
         c.queryItems = [
             .init(name: "search_terms", value: q), .init(name: "search_simple", value: "1"), .init(name: "action", value: "process"),
             .init(name: "json", value: "1"), .init(name: "page_size", value: "8"), .init(name: "sort_by", value: "unique_scans_n"),
@@ -404,7 +409,7 @@ final class Meals {
             heardAt = .now
             if let p = try? await Assistant.local(Assistant.prompt(text: t, bisher: [], plateCm: nil, images: 0)), !Task.isCancelled {
                 let items = p.map { MealItem(name: $0.name, suche: $0.suche, menge: $0.menge, einheit: $0.einheit == "ml" ? "ml" : "g", src: "gesagt") }
-                let rows = (try? await engine?.nutrients(items))?.0 ?? items
+                let rows = (try? await kitchen.nutrients(items))?.0 ?? items
                 guard !Task.isCancelled else { return }
                 heard = rows.map { r in
                     let kind = r.f * 9 > r.kh * 4 && r.f * 9 >= r.ew * 4 ? "f" : r.ew > r.kh && r.ew * 4 > r.f * 9 ? "ew" : "kh"
@@ -665,7 +670,8 @@ final class Meals {
 
     /// Bestandteil einer schon eingetragenen Mahlzeit ändern: Summen neu, Health neu geschrieben.
     func update(meal id: String, item: MealItem, remember keep: Bool) async {
-        guard let engine, let k = logged.firstIndex(where: { $0.id == id }) else { return }
+        let engine = kitchen
+        guard let k = logged.firstIndex(where: { $0.id == id }) else { return }
         var m = logged[k]
         if let j = m.items.firstIndex(where: { $0.id == item.id }) { m.items[j] = item }
         if keep, let f = item.food { remember(f) }
