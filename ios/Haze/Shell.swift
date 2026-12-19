@@ -20,6 +20,8 @@ final class UI {
     var introMeal: String?
     // Inhalt des Blatts steht ganz oben: erst dann zieht Wischen nach unten das Blatt mit.
     var panelAtTop = true
+    // Zurück im Ergebnis: Karte weicht, die Aufnahme öffnet sich wieder (MealRecorder hört darauf).
+    var recapture = 0
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     @ObservationIgnored private var remarkTask: Task<Void, Never>?
 
@@ -48,6 +50,7 @@ final class UI {
     // Auf mit leichter Feder, zu schneller und ohne Nachschwingen.
     func open(_ p: Panel) { panelAtTop = true; withAnimation(panel == nil ? Theme.sheetIn : Theme.spring) { panel = p } }
     func close() { withAnimation(Theme.sheetOut) { panel = nil } }
+    func back() { close(); recapture += 1 }
 }
 
 private let pageNames = ["Jetzt", "Auswertung", "Körper"]

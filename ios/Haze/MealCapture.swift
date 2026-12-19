@@ -308,6 +308,9 @@ final class Capture: NSObject, ARSessionDelegate, @unchecked Sendable {
     private(set) var found: [MealItem] = []
     // Barcodes, zu denen Open Food Facts nichts liefert (fürs Protokoll).
     private(set) var missed: [String] = []
+    // Runde 10: gelesenes Nährwert-Etikett (NutritionLabel.swift) und der Barcode, der dazu im Bild war.
+    private(set) var label: NutritionLabel?
+    private(set) var labelCode: String?
     // Bilder mit Zeitpunkt (Sekunden ab Start, wie die Abschnitte des Diktats); `spoken` = beim Sprechen aufgenommen.
     struct Shot { let jpg: Data, t: Double, spoken: Bool }
     private(set) var shots: [Shot] = []
@@ -329,6 +332,12 @@ final class Capture: NSObject, ARSessionDelegate, @unchecked Sendable {
     @ObservationIgnored private var kept = 0
     @ObservationIgnored private var measured = false
     @ObservationIgnored private var speechAt = 0.0
+    @ObservationIgnored private var textAt = Date.distantPast
+    @ObservationIgnored private var reading = false
+    @ObservationIgnored private var readings: [NutritionLabel] = []
+    @ObservationIgnored private var labelDone = false
+    @ObservationIgnored private var lastCode: String?
+    @ObservationIgnored private let textQueue = DispatchQueue(label: "de.nojo.haze.label", qos: .utility)
     @ObservationIgnored private var spokenAt = -10.0
     @ObservationIgnored private let arQueue = DispatchQueue(label: "de.nojo.haze.ar", qos: .userInteractive)
     @ObservationIgnored private let work = DispatchQueue(label: "de.nojo.haze.capture", qos: .userInitiated)
@@ -384,6 +393,16 @@ final class Capture: NSObject, ARSessionDelegate, @unchecked Sendable {
             // Kein Teller gefunden: trotzdem ein paar Bilder fürs Modell.
             keyframe(frame.capturedImage)
         }
+        // Etikett: höchstens einmal je Sekunde Texterkennung auf eigener Warteschlange, bis eines sicher gelesen ist.
+        if !labelDone, !reading, Date.now.timeIntervalSince(textAt) > 1.0 {
+            reading = true
+            textAt = .now
+            let buf = frame.capturedImage
+            textQueue.async { [weak self] in
+                let l = NutritionLabel.read(buf)
+                self?.arQueue.async { self?.reading = false; if let l { self?.take(l) } }
+            }
+        }
         guard !busy, jobs < 2, Date.now.timeIntervalSince(visionAt) > 0.4 else { return }
         busy = true
         jobs += 1
@@ -409,11 +428,12 @@ final class Capture: NSObject, ARSessionDelegate, @unchecked Sendable {
     }
 
     private func handle(_ r: (codes: [String], box: CGRect?)) {
+        if let c = r.codes.last { lastCode = c }
         for code in r.codes where !codes.contains(code) {
             codes.insert(code)
             Task { @MainActor in
                 guard let food = await lookup?(code) else { missed.append(code); return }
-                found.append(MealItem(name: food.name, suche: food.name, menge: food.pack ?? 100, einheit: food.unit == "ml" ? "ml" : "g", src: "barcode", food: food))
+                found.append(MealItem(name: food.name, suche: food.name, menge: food.pack ?? 100, einheit: food.unit == "ml" ? "ml" : "g", src: "barcode", food: food, ean: code))
             }
         }
         guard let b = r.box, let frame = session.currentFrame else { return }
@@ -431,6 +451,17 @@ final class Capture: NSObject, ARSessionDelegate, @unchecked Sendable {
         let m = samples.sorted()[samples.count / 2], cm = (m * 100).rounded()
         if !measured { measured = true; center = p(b.midX, b.midY); keyframe(frame.capturedImage); DispatchQueue.main.async { self.plateEvents += 1 } }
         DispatchQueue.main.async { if self.plateCm != cm { self.plateCm = cm } }
+    }
+
+    // Kontrollrechnung bestanden, oder zweimal dasselbe gelesen (wenn der Brennwert nicht lesbar war).
+    private func take(_ l: NutritionLabel) {
+        guard !labelDone else { return }
+        let ok = l.checked || readings.contains { abs($0.kh - l.kh) < 0.6 && abs($0.f - l.f) < 0.6 && abs($0.ew - l.ew) < 0.6 }
+        readings.append(l)
+        guard ok else { return }
+        labelDone = true
+        let code = codes.count == 1 ? codes.first : lastCode
+        DispatchQueue.main.async { self.label = l; self.labelCode = code }
     }
 
     // Scharfes Hochformat-Bild, lange Seite 1000 px, als JPEG ohne Metadaten (CIImage aus dem Kamerapuffer hat kein EXIF/GPS).
@@ -708,11 +739,13 @@ struct CaptureLayer: View {
                 chip(.code, i.name, "\(Int(i.menge)) \(i.einheit) · Open Food Facts")
             }
             if let d = capture.plateCm { chip(.plate, "Teller", "Ø \(Int(d)) cm · gemessen") }
+            if let l = capture.label { chip(.check, "Etikett erkannt", "\(l.kh.whole) g KH / 100 \(l.ml ? "ml" : "g")") }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 18)
         .animation(Theme.spring, value: capture.found.count)
         .animation(Theme.spring, value: capture.plateCm != nil)
+        .animation(Theme.spring, value: capture.label != nil)
     }
 
     private func chip(_ icon: Folio, _ title: String, _ sub: String) -> some View {

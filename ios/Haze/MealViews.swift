@@ -21,6 +21,8 @@ struct MealRecorder: View {
     @State private var full = false
     @State private var starts = 0
     @State private var done = 0
+    // Zurück aus dem Ergebnis (Runde 10): Kamera läuft gleich eingerastet, das Bisherige bleibt und wird ergänzt.
+    @State private var kept: (items: [MealItem], editing: String?, name: String)?
 
     var body: some View {
         let idle = capture == nil && dictation == nil
@@ -66,6 +68,14 @@ struct MealRecorder: View {
         .animation(.spring(duration: 0.38, bounce: 0), value: dictation != nil)
         .animation(.spring(duration: 0.5, bounce: 0), value: full)
         .onChange(of: mode) { _, m in capture?.mode = m }
+        .onChange(of: ui.recapture) { _, _ in
+            // Ohne Kamera-Erlaubnis bleibt das Ergebnis, wie es ist.
+            guard Listener.allowed, AVCaptureDevice.authorizationStatus(for: .video) == .authorized else { ui.open(.mealResult); return }
+            let k = model.meals.again()
+            kept = k
+            begin(fresh: false)
+            if capture != nil { locked = true }
+        }
         .sensoryFeedback(.impact(weight: .medium), trigger: starts)
         .sensoryFeedback(.success, trigger: done)
         .sensoryFeedback(.impact(weight: .heavy), trigger: locks)
@@ -74,7 +84,10 @@ struct MealRecorder: View {
 
     // MARK: Video und Ton
 
-    private func begin() {
+    private func begin() { begin(fresh: true) }
+
+    private func begin(fresh: Bool) {
+        if fresh { kept = nil }
         guard Listener.allowed, AVCaptureDevice.authorizationStatus(for: .video) == .authorized else {
             Task {
                 let ok = await Listener.ask()
@@ -83,7 +96,7 @@ struct MealRecorder: View {
             }
             return
         }
-        model.meals.begin()
+        if fresh { model.meals.begin() }
         let c = Capture()
         let m = model
         c.lookup = { [weak m] code in await m?.meals.barcode(code) }
@@ -109,12 +122,16 @@ struct MealRecorder: View {
         model.meals.time = c.started
         model.meals.plateCm = c.plateCm
         model.meals.prepare(said: c.listener.text)
+        let k = kept
+        kept = nil
+        if let k { model.meals.resume(editing: k.editing, name: k.name) }
         Task {
             try? await Task.sleep(for: .milliseconds(260))
             close()
             ui.open(.mealResult)
             let parts = await c.stop()
-            await model.meals.assign(said: parts, shots: c.shots, found: c.found, missed: c.missed, speech: c.listener.engineName)
+            await model.meals.assign(said: parts, shots: c.shots, found: c.found, kept: k?.items ?? [], missed: c.missed, label: c.label, labelCode: c.labelCode,
+                                     speech: c.listener.engineName)
         }
     }
 
@@ -202,11 +219,13 @@ struct MealResult: View {
     @State private var saved = false
     @State private var info = false
     @State private var protocolShown = false
+    @State private var editing: MealItem?
 
     var body: some View {
         @Bindable var m = model.meals
         VStack(alignment: .leading, spacing: 0) {
-            StepNav(step: 1) { ui.close() }.padding(.bottom, 6)
+            // Zurück = vorige Seite (Runde 10): zur Aufnahme, das Bisherige bleibt.
+            StepNav(step: 1) { ui.back() }.padding(.bottom, 6)
             HStack {
                 Text(MealResult.part(m.time).uppercased()).font(Theme.mono(10)).tracking(1.6).foregroundStyle(Theme.ink3)
                 Spacer()
@@ -298,6 +317,7 @@ struct MealResult: View {
             .contentShape(.rect)
         }
         .buttonStyle(Press())
+        .sheet(item: $editing) { i in NutritionEditor(item: i) { model.meals.setItem($0, remember: $1) } }
         .sheet(isPresented: $protocolShown) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -435,7 +455,13 @@ struct MealResult: View {
                 HStack(spacing: 5) {
                     Text(i.srcLabel.uppercased()).font(Theme.mono(9.5)).foregroundStyle(Theme.ink2)
                         .padding(.horizontal, 6).padding(.vertical, 2).background(Theme.sink, in: .rect(cornerRadius: 6))
-                    if i.food == nil { Text("nicht im BLS").font(.caption2).foregroundStyle(Theme.high) }
+                    if i.food == nil {
+                        // Nur hier sichtbar: sonst steckt das Eintragen im Menü beim langen Drücken.
+                        Button { editing = i } label: { Text("nicht gefunden · Werte eintragen").font(.caption2).underline() }
+                            .buttonStyle(.plain).foregroundStyle(Theme.high)
+                    } else if i.food?.code.hasPrefix("ki:") == true {
+                        Text("Werte geschätzt").font(.caption2).foregroundStyle(Theme.ink3)
+                    }
                 }
             }
             Spacer(minLength: 4)
@@ -469,8 +495,12 @@ struct MealResult: View {
                 .allowsHitTesting(false)
             }
         }
-        .contextMenu { Button("Entfernen", systemImage: "trash", role: .destructive) { model.meals.remove(i.id) } }
+        .contextMenu {
+            Button("Nährwerte bearbeiten", systemImage: "pencil") { editing = i }
+            Button("Entfernen", systemImage: "trash", role: .destructive) { model.meals.remove(i.id) }
+        }
         .accessibilityElement(children: .combine)
+        .accessibilityAction(named: "Nährwerte bearbeiten") { editing = i }
         .accessibilityAction(named: "Entfernen") { model.meals.remove(i.id) }
     }
 
@@ -612,12 +642,14 @@ struct MealPanel: View {
     @State private var curvesHaptic = 0
     @State private var factorHaptic = 0
     @State private var showParts = false
+    @State private var editing: MealItem?
     @State private var info = false
     @State private var confirmDelete = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            StepNav(step: 2) { ui.close() }.padding(.bottom, 6)
+            // Zurück = vorige Seite (Runde 10): die Mahlzeit wieder im Ergebnis, „Eintragen“ ersetzt sie.
+            StepNav(step: 2) { model.meals.reopen(id); ui.open(.mealResult) }.padding(.bottom, 6)
             if let d = detail {
                 let pending = MealPanel.pending(d)
                 if !pending { Text(MealPanel.day(d.meal.date).uppercased()).font(Theme.mono(10)).tracking(1.6).foregroundStyle(Theme.ink3) }
@@ -849,6 +881,9 @@ struct MealPanel: View {
                             Text("\(i.kh.whole) g").font(Theme.mono(12)).frame(width: 46, alignment: .trailing)
                         }
                         .padding(.horizontal, 14).frame(minHeight: 44)
+                        .contentShape(.rect)
+                        .contextMenu { Button("Nährwerte bearbeiten", systemImage: "pencil") { editing = i } }
+                        .accessibilityAction(named: "Nährwerte bearbeiten") { editing = i }
                         if i.id != l.items.last?.id { Divider().opacity(0.5) }
                     }
                 }
@@ -858,6 +893,15 @@ struct MealPanel: View {
         }
         .padding(20)
         .presentationBackground(Theme.paper)
+        .sheet(item: $editing) { i in
+            NutritionEditor(item: i) { item, keep in
+                Task {
+                    await model.meals.update(meal: l.id, item: item, remember: keep)
+                    detail = await model.meals.detail(id, hours: hours)
+                    ui.say("Nährwerte geändert")
+                }
+            }
+        }
     }
 }
 
