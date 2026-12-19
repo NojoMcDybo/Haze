@@ -14,6 +14,8 @@ struct Food: Codable, Hashable {
     var kcal: Double?, ew: Double?, f: Double?, kh: Double?, bst: Double?, zu: Double?, salz: Double?, alk: Double?
     var unit: String?
     var pack: Double?
+    // Nur ein Teil der Suchwörter passte (shared/food/foods.mjs): Haze sucht dann zuerst online.
+    var loose: Bool?
 }
 
 struct MealItem: Codable, Hashable, Identifiable {
@@ -201,6 +203,12 @@ final class Meals {
         list = (try? await engine.meals(Self.payload(logged))) ?? []
         factor = try? await engine.factor(Self.payload(logged))
         // Verlauf auf „Jetzt“ (48 h) mit denselben Einträgen, damit eine neue Mahlzeit gleich dort erscheint.
+        await loadTimeline()
+    }
+
+    // Runde 8: gleich nach dem Laden der Werte (vorher erst nach Prognose und Auswertungen, Schlaf erschien spät).
+    func loadTimeline() async {
+        guard let engine else { return }
         if let t = try? await engine.timeline(Self.payload(logged)) { model?.timeline = t }
     }
 
@@ -269,12 +277,83 @@ final class Meals {
         guard code.allSatisfy(\.isNumber), [8, 12, 13, 14].contains(code.count), let engine,
               let url = URL(string: "https://world.openfoodfacts.org/api/v2/product/\(code).json?fields=code,product_name,product_name_de,brands,quantity,product_quantity,product_quantity_unit,nutriments")
         else { return nil }
-        var r = URLRequest(url: url, timeoutInterval: 8)
-        r.setValue("Haze/0.4 (iOS)", forHTTPHeaderField: "User-Agent")
-        guard let (d, resp) = try? await URLSession.shared.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200,
-              let json = try? JSONSerialization.jsonObject(with: d), let food = try? await engine.offFood(code: code, json: json) else { return nil }
+        // Runde 8: ein zweiter Versuch bei Netzfehlern; hat das Produkt keine Nährwerte, Werte aus dem BLS über seinen Namen.
+        var got = await Self.fetch(url)
+        if got == nil {
+            try? await Task.sleep(for: .milliseconds(600))
+            got = await Self.fetch(url)
+        }
+        guard let json = got else { return nil }
+        if let food = try? await engine.offFood(code: code, json: json) {
+            barcodes[code] = food
+            return food
+        }
+        let p = (json as? [String: Any])?["product"] as? [String: Any]
+        let name = ((p?["product_name_de"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? p?["product_name"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty, let bls = await search(name).first else { return nil }
+        let food = Food(code: bls.code, name: "\(name) (Werte: \(bls.name))", kcal: bls.kcal, ew: bls.ew, f: bls.f, kh: bls.kh, bst: bls.bst, zu: bls.zu,
+                        salz: bls.salz, alk: bls.alk, unit: bls.unit, pack: nil, loose: true)
         barcodes[code] = food
         return food
+    }
+
+    private static func fetch(_ url: URL) async -> Any? {
+        var r = URLRequest(url: url, timeoutInterval: 8)
+        r.setValue("Haze/0.5 (iOS)", forHTTPHeaderField: "User-Agent")
+        guard let (d, resp) = try? await URLSession.shared.data(for: r) else { return nil }
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        // 404 = unbekannt: das ist eine Antwort, kein Fehler (kein zweiter Versuch).
+        if code == 404 { return ["status": 0] }
+        return code == 200 ? try? JSONSerialization.jsonObject(with: d) : nil
+    }
+
+    /// Runde 8: Was im BLS fehlt oder nur teilweise passt (Markenprodukte, Proteinriegel, Energy Drinks …), sucht Haze in
+    /// Open Food Facts (deutsche Produkte, meistgescannte zuerst). Online geht nur das Suchwort, nichts sonst.
+    func offSearch(_ q: String) async -> Food? {
+        guard let engine, var c = URLComponents(string: "https://world.openfoodfacts.org/cgi/search.pl") else { return nil }
+        c.queryItems = [
+            .init(name: "search_terms", value: q), .init(name: "search_simple", value: "1"), .init(name: "action", value: "process"),
+            .init(name: "json", value: "1"), .init(name: "page_size", value: "8"), .init(name: "sort_by", value: "unique_scans_n"),
+            .init(name: "tagtype_0", value: "countries"), .init(name: "tag_contains_0", value: "contains"), .init(name: "tag_0", value: "germany"),
+            .init(name: "fields", value: "code,product_name,product_name_de,brands,quantity,product_quantity,product_quantity_unit,nutriments"),
+        ]
+        guard let url = c.url, let json = await Self.fetch(url) as? [String: Any], let products = json["products"] as? [[String: Any]] else { return nil }
+        for p in products {
+            guard let code = p["code"] as? String else { continue }
+            if let f = try? await engine.offFood(code: code, json: ["status": 1, "product": p]), f.kh != nil { return f }
+        }
+        return nil
+    }
+
+    // Für die Zeilen, die im BLS fehlen oder nur ersatzweise passen; höchstens vier Anfragen (Open Food Facts erlaubt 10 je Minute).
+    private func online() async -> [String] {
+        var out: [String] = []
+        let ids = draft.filter { $0.src != "barcode" && ($0.food == nil || $0.food?.loose == true) }.prefix(4).map(\.id)
+        for id in ids {
+            guard let i = draft.firstIndex(where: { $0.id == id }) else { continue }
+            let item = draft[i], q = item.suche.isEmpty ? item.name : item.suche
+            if let f = await offSearch(q), let j = draft.firstIndex(where: { $0.id == id }) {
+                draft[j].food = f
+                out.append("\(item.name) → \(f.name) (Open Food Facts)")
+            } else {
+                out.append(item.food.map { "\(item.name) → \($0.name) (BLS, ähnlich)" } ?? "\(item.name) → auch online nicht gefunden")
+            }
+        }
+        return out
+    }
+
+    // Antwortet ein Schritt nicht, bricht Haze ihn nach `seconds` ab, statt stehen zu bleiben (Runde 8).
+    static func deadline<T>(_ seconds: Double, _ what: String, _ op: @escaping () async throws -> T) async throws -> T {
+        let first = Flag()
+        return try await withCheckedThrowingContinuation { (c: CheckedContinuation<T, Error>) in
+            Task {
+                do { let v = try await op(); if first.claim() { c.resume(returning: v) } } catch { if first.claim() { c.resume(throwing: error) } }
+            }
+            Task {
+                try? await Task.sleep(for: .seconds(seconds))
+                if first.claim() { c.resume(throwing: Assistant.Failure(errorDescription: "\(what) hat nach \(Int(seconds)) s nicht geantwortet")) }
+            }
+        }
     }
 
     // MARK: Zuordnung durch die KI
@@ -333,13 +412,14 @@ final class Meals {
     /// Nach der Aufnahme: Gesagtes (mit Zeitpunkten), Bilder (nur mit eigenem Schlüssel) und Barcode-Zeilen → Bestandteile → Nährwerte.
     /// Runde 8: Jeder Schritt steht im Protokoll. Ohne Bilder ordnet das Modell auf dem Gerät Satz für Satz zu (bei einem langen
     /// Diktat am Stück ließ es Bestandteile weg); mit Bildern bekommt Claude zu jedem Bild den Zeitpunkt und das dabei Gesagte.
-    func assign(said parts: [Said], shots: [Capture.Shot], found: [MealItem], speech: String = "") async {
+    func assign(said parts: [Said], shots: [Capture.Shot], found: [MealItem], missed: [String] = [], speech: String = "") async {
         hearing?.cancel(); hearing = nil; listening = false
         let said = parts.map(\.text).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
         self.said = said
         if let i = steps.firstIndex(where: { $0.title == "Letzte Wörter abwarten" }) { steps.remove(at: i) }
         if !said.isEmpty { log("Gehört", "„\(said)“" + (speech.isEmpty ? "" : "\n\(speech) · \(parts.count) \(parts.count == 1 ? "Abschnitt" : "Abschnitte")"), .done) }
         if !found.isEmpty { log("Barcode", found.map(\.name).joined(separator: ", "), .done) }
+        for code in missed { log("Barcode \(code)", "nicht in Open Food Facts (oder keine Verbindung); unten von Hand ergänzen", .failed) }
         guard !said.isEmpty || !shots.isEmpty else {
             draft = found
             await resolve()
@@ -358,7 +438,8 @@ final class Meals {
                 let spoken = picked.filter(\.spoken).count
                 log("Bilder ausgewählt", "\(picked.count) von \(shots.count)" + (spoken > 0 ? ", davon \(spoken) beim Sprechen aufgenommen" : ""), .done)
                 let id = log("Claude sieht Bilder und Gesagtes", "Bilder mit Zeitpunkt, dazu was du dabei gesagt hast")
-                let parsed = try await Assistant.cloud(Assistant.prompt(said: parts, bisher: found, plateCm: plateCm, shots: picked), images: picked.map(\.jpg), key: key)
+                let prompt = Assistant.prompt(said: parts, bisher: found, plateCm: plateCm, shots: picked), jpgs = picked.map(\.jpg)
+                let parsed = try await Self.deadline(75, "Claude") { try await Assistant.cloud(prompt, images: jpgs, key: key) }
                 mark(id, .done, Self.listed(parsed))
                 draft = rows(parsed, found: found, said: said, video: true)
             } else if Assistant.onDevice, !said.isEmpty {
@@ -366,7 +447,8 @@ final class Meals {
                 for chunk in Assistant.chunks(parts) {
                     let id = log("„\(chunk)“", "Apple Intelligence ordnet zu …")
                     do {
-                        let parsed = try await Assistant.local(Assistant.prompt(text: chunk, bisher: list, plateCm: plateCm, images: 0))
+                        let prompt = Assistant.prompt(text: chunk, bisher: list, plateCm: plateCm, images: 0)
+                        let parsed = try await Self.deadline(20, "Apple Intelligence") { try await Assistant.local(prompt) }
                         let next = Self.merge(rows(parsed, found: list, said: chunk, video: false), keeping: list, chunk: chunk)
                         let added = next.filter { n in !list.contains { $0.id == n.id } }
                         mark(id, .done, added.isEmpty ? "nichts Neues" : added.map { "\($0.name) \(Int($0.menge)) \($0.einheit)" }.joined(separator: ", "))
@@ -380,7 +462,8 @@ final class Meals {
                 draft = list
             } else if let key {
                 let id = log("Claude ordnet das Gesagte zu")
-                let parsed = try await Assistant.cloud(Assistant.prompt(said: parts, bisher: found, plateCm: plateCm, shots: []), images: [], key: key)
+                let prompt = Assistant.prompt(said: parts, bisher: found, plateCm: plateCm, shots: [])
+                let parsed = try await Self.deadline(75, "Claude") { try await Assistant.cloud(prompt, images: [], key: key) }
                 mark(id, .done, Self.listed(parsed))
                 draft = rows(parsed, found: found, said: said, video: false)
             } else {
@@ -389,7 +472,13 @@ final class Meals {
             name = ""
             let id = log("Nährwerte aus dem BLS", "\(draft.count) Bestandteile")
             await resolve()
-            mark(id, .done, draft.map { i in i.food.map { "\(i.name) → \($0.name)" } ?? "\(i.name) → nicht gefunden" }.joined(separator: "\n"))
+            mark(id, .done, draft.map { i in i.food.map { "\(i.name) → \($0.name)" + ($0.loose == true ? " (ähnlich)" : "") } ?? "\(i.name) → nicht gefunden" }.joined(separator: "\n"))
+            if draft.contains(where: { $0.src != "barcode" && ($0.food == nil || $0.food?.loose == true) }) {
+                let o = log("Online gesucht (Open Food Facts)", "nur das Suchwort geht hinaus")
+                let found = await online()
+                await resolve()
+                mark(o, .done, found.joined(separator: "\n"))
+            }
             if draft.isEmpty { await nothing(said) }
             if !shots.isEmpty && key == nil { note = "Bilder ausgewertet nur mit eigenem Schlüssel (Einstellungen › Mahlzeit)." }
         } catch {

@@ -39,6 +39,9 @@ export function load(input){
 export function demo(input){
  const {zone,now=Date.now()}=JSON.parse(input||'{}');tz=zone||undefined;
  const d=demoData({now,tz});nights=d.data.sleeps.slice(-3).map(demoNight).filter(Boolean);night=nights.at(-1)??null;g7check=null;
+ // Verlauf auf „Jetzt“ zeigt 48 h: die Simulation endet mit Trainings Tage vorher, also eins von gestern Nachmittag dazu.
+ const y=new Date(now-24*3600e3);y.setHours(17,15,0,0);
+ if(!d.data.activities.some(a=>a.end>now-48*3600e3))d.data.activities.push({id:'demo-run',start:+y,end:+y+40*60e3,type:'running',avgHr:148,maxHr:171,load:71,trainingEffect:3.1});
  return publish(d.data,d.status,now);
 }
 // Simulation hat nur Minuten je Phase: vier Zyklen leicht → tief → leicht → REM (→ wach) über die Nacht verteilen.

@@ -162,6 +162,7 @@ final class Model {
         }
         counts = result.counts
         recent = result.recent.compactMap { $0.count == 2 ? Point(date: Date(timeIntervalSince1970: $0[0] / 1000), value: $0[1]) : nil }
+        await meals.loadTimeline()
         outlookAt = nil
         await updateOutlook()
         forecast = try? await engine.forecast()

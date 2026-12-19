@@ -221,16 +221,15 @@ final class Listener: @unchecked Sendable {
             }
         }
         if let analyzer {
-            let results = results
-            await withTaskGroup(of: Void.self) { g in
-                g.addTask {
-                    try? await analyzer.finalizeAndFinishThroughEndOfInput()
-                    await results?.value
-                }
-                g.addTask { try? await Task.sleep(for: .seconds(2.5)) }
-                await g.next()
-                g.cancelAll()
+            // Runde 8: nicht in einer Task-Gruppe warten (die wartet am Ende auf alle Teile, auch wenn die Erkennung nie fertig
+            // meldet; so blieb die Auswertung stehen), sondern höchstens 2,5 s.
+            let results = results, box = Once()
+            Task {
+                try? await analyzer.finalizeAndFinishThroughEndOfInput()
+                await results?.value
+                box.fire(nil)
             }
+            _ = await box.wait(seconds: 2.5)
         } else if task != nil {
             _ = await lastBox.wait(seconds: 2.5)
         }
@@ -257,6 +256,8 @@ final class Flag: @unchecked Sendable {
     private var on = false
     func set() { lock.lock(); on = true; lock.unlock() }
     var isSet: Bool { lock.lock(); defer { lock.unlock() }; return on }
+    /// Setzt und sagt, ob man der Erste war.
+    func claim() -> Bool { lock.lock(); defer { lock.unlock() }; if on { return false }; on = true; return true }
 }
 
 // Einmal erfüllbares Ergebnis mit Wartezeit; sicher aus beliebigen Threads.
@@ -305,6 +306,8 @@ final class Capture: NSObject, ARSessionDelegate, @unchecked Sendable {
     // 32 Sektoren rund um den Teller; voll ist der Ring bei einem halben Kreis (90–180° schafft man in 5 s am Tisch).
     private(set) var progress = 0.0
     private(set) var found: [MealItem] = []
+    // Barcodes, zu denen Open Food Facts nichts liefert (fürs Protokoll).
+    private(set) var missed: [String] = []
     // Bilder mit Zeitpunkt (Sekunden ab Start, wie die Abschnitte des Diktats); `spoken` = beim Sprechen aufgenommen.
     struct Shot { let jpg: Data, t: Double, spoken: Bool }
     private(set) var shots: [Shot] = []
@@ -409,7 +412,7 @@ final class Capture: NSObject, ARSessionDelegate, @unchecked Sendable {
         for code in r.codes where !codes.contains(code) {
             codes.insert(code)
             Task { @MainActor in
-                guard let food = await lookup?(code) else { return }
+                guard let food = await lookup?(code) else { missed.append(code); return }
                 found.append(MealItem(name: food.name, suche: food.name, menge: food.pack ?? 100, einheit: food.unit == "ml" ? "ml" : "g", src: "barcode", food: food))
             }
         }

@@ -114,7 +114,7 @@ struct MealRecorder: View {
             close()
             ui.open(.mealResult)
             let parts = await c.stop()
-            await model.meals.assign(said: parts, shots: c.shots, found: c.found, speech: c.listener.engineName)
+            await model.meals.assign(said: parts, shots: c.shots, found: c.found, missed: c.missed, speech: c.listener.engineName)
         }
     }
 
