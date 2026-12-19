@@ -142,6 +142,8 @@ struct GlucoseChart: View, Animatable {
     @State private var snapped = 0
     static let padL: CGFloat = 8, padR: CGFloat = 30, graph: CGFloat = 206, lane: CGFloat = 38
     static let history: Double = 48 * 3600
+    // Essen oder Bolus näher als das stehen als ein Zeichen mit Anzahl und Summe (Runde 8, vorher überlagerten sie sich).
+    static let merge: CGFloat = 22
 
     var animatableData: AnimatablePair<Double, AnimatablePair<Double, Double>> {
         get { AnimatablePair(hours, AnimatablePair(ahead, back)) }
@@ -159,8 +161,6 @@ struct GlucoseChart: View, Animatable {
             FolioIcon(icon: .fork, size: 12, color: Theme.ink).tag("fork")
             FolioIcon(icon: .drop, size: 10, color: Theme.range).tag("drop")
             FolioIcon(icon: .drop, size: 7, color: Theme.ink3).tag("auto")
-            FolioIcon(icon: .fork, size: 11, color: Theme.ink3).tag("forkKey")
-            FolioIcon(icon: .drop, size: 9, color: Theme.ink3).tag("dropKey")
             FolioIcon(icon: .moon, size: 11, color: Self.sleepInk).tag("moon")
             FolioIcon(icon: .run, size: 11, color: MealInk.green).tag("run")
         }
@@ -242,7 +242,9 @@ struct GlucoseChart: View, Animatable {
     // man muss also nicht genau das eine Zeichen treffen.
     private func cluster(_ e: ChartEvent) -> [ChartEvent] {
         guard let tl = timeline else { return [e] }
-        let near = { (t: Double) in abs(t - e.time) <= 720_000 }
+        // Bis 12 min oder bis 24 pt daneben (so weit fasst die Spur Zeichen zusammen).
+        let w = width - Self.padL - Self.padR, ex = x(e.time / 1000, w)
+        let near = { (t: Double) in abs(t - e.time) <= 720_000 || abs(self.x(t / 1000, w) - ex) < Self.merge + 2 }
         let all = tl.meals.filter { near($0.time) }.map(ChartEvent.meal) + tl.boluses.filter { near($0.time) && (!$0.auto || e == .bolus($0)) }.map(ChartEvent.bolus)
         return all.sorted { $0.time < $1.time }
     }
@@ -346,8 +348,13 @@ struct GlucoseChart: View, Animatable {
         // Essen (weiß) und Bolus (blau): feine Linie vom Graphen bis zur Spur; ausgewählt kräftig.
         if laneOn, let tl = timeline {
             let sel = event.map(cluster) ?? []
-            for m in tl.meals where m.time / 1000 > t0 && m.time / 1000 < t1 {
-                rule(&plot, xm(m.time), from: padT, to: gH + 2, Theme.ink, selected: sel.contains(.meal(m)), dim: 0.3)
+            // Je Gruppe eine Linie (dicht beieinander sah sie sonst doppelt aus), ausgewählte immer.
+            var lastRule = -CGFloat.infinity
+            for m in tl.meals.sorted(by: { $0.time < $1.time }) where m.time / 1000 > t0 && m.time / 1000 < t1 {
+                let px = xm(m.time), on = sel.contains(.meal(m))
+                guard on || px - lastRule >= Self.merge else { continue }
+                lastRule = px
+                rule(&plot, px, from: padT, to: gH + 2, Theme.ink, selected: on, dim: 0.3)
             }
             for b in tl.boluses where b.time / 1000 > t0 && b.time / 1000 < t1 && (!b.auto || sel.contains(.bolus(b))) {
                 rule(&plot, xm(b.time), from: padT, to: gH + 17, b.auto ? Theme.ink2 : Theme.range, selected: sel.contains(.bolus(b)), dim: 0.4)
@@ -367,23 +374,39 @@ struct GlucoseChart: View, Animatable {
             let l1 = gH + 4
             var sep = Path(); sep.move(to: CGPoint(x: padL, y: l1 - 2)); sep.addLine(to: CGPoint(x: padL + w, y: l1 - 2))
             ctx.stroke(sep, with: .color(Theme.ink.opacity(0.08)), lineWidth: 1)
-            if let s = ctx.resolveSymbol(id: "forkKey") { ctx.draw(s, at: CGPoint(x: padL + w + 15, y: l1 + 8)) }
-            if let s = ctx.resolveSymbol(id: "dropKey") { ctx.draw(s, at: CGPoint(x: padL + w + 15, y: l1 + 23)) }
-            // Runde 8: Zahlen nur, wo Platz ist (sonst überlagerten sie sich); fehlt eine, zeigt Antippen sie.
+            // Runde 8: Dicht beieinander wird ein Zeichen mit Summe (bei mehreren „3 · 71 g“); Zahlen nur, wo Platz ist, am rechten
+            // Rand links vom Zeichen. Antippen zeigt jeden Eintrag einzeln.
             let picked = event.map(cluster) ?? []
-            var mealEnd = -CGFloat.infinity
-            for m in tl.meals.sorted(by: { $0.time < $1.time }) where m.time / 1000 > t0 - 1800 && m.time / 1000 < t1 {
-                let px = xm(m.time)
-                if picked.contains(.meal(m)) { plot.fill(Path(ellipseIn: CGRect(x: px - 10, y: l1 - 2, width: 20, height: 20)), with: .color(Theme.ink.opacity(0.16))) }
-                if let s = plot.resolveSymbol(id: "fork") { plot.draw(s, at: CGPoint(x: px, y: l1 + 8)) }
-                if let kh = m.kh {
-                    let t = plot.resolve(Text("\(kh.whole) g").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.ink))
-                    let tw = t.measure(in: CGSize(width: 80, height: 20)).width
-                    if px + 8 > mealEnd + 4 {
-                        plot.draw(t, at: CGPoint(x: px + 8, y: l1 + 8), anchor: .leading)
-                        mealEnd = px + 8 + tw
-                    }
+            let right = padL + w
+            func groups(_ times: [Double]) -> [[Int]] {
+                var out: [[Int]] = []
+                var startX = -CGFloat.infinity
+                for (i, t) in times.enumerated() {
+                    let px = xm(t)
+                    if px - startX < Self.merge, !out.isEmpty { out[out.count - 1].append(i) } else { out.append([i]); startX = px }
                 }
+                return out
+            }
+            func label(_ text: Text, at px: CGFloat, y: CGFloat, after end: inout CGFloat) {
+                let t = plot.resolve(text)
+                let tw = t.measure(in: CGSize(width: 120, height: 20)).width
+                let left = px + 8 + tw > right - 2
+                let x0 = left ? px - 8 - tw : px + 8
+                guard x0 > end + 4, x0 > padL - 2 else { return }
+                plot.draw(t, at: CGPoint(x: x0, y: y), anchor: .leading)
+                end = x0 + tw
+            }
+            let meals = tl.meals.filter { $0.time / 1000 > t0 - 1800 && $0.time / 1000 < t1 }.sorted { $0.time < $1.time }
+            var mealEnd = -CGFloat.infinity
+            for g in groups(meals.map(\.time)) {
+                let ms = g.map { meals[$0] }, px = xm(ms[0].time)
+                if ms.contains(where: { picked.contains(.meal($0)) }) {
+                    plot.fill(Path(ellipseIn: CGRect(x: px - 10, y: l1 - 2, width: 20, height: 20)), with: .color(Theme.ink.opacity(0.16)))
+                }
+                if let s = plot.resolveSymbol(id: "fork") { plot.draw(s, at: CGPoint(x: px, y: l1 + 8)) }
+                let kh = ms.compactMap(\.kh).reduce(0, +)
+                let text = ms.count > 1 ? "\(ms.count) · \(kh.whole) g" : ms[0].kh.map { "\($0.whole) g" } ?? ""
+                if !text.isEmpty { label(Text(text).font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.ink), at: px, y: l1 + 8, after: &mealEnd) }
             }
             // Automatische Korrekturen nur als kleine graue Tropfen ohne Zahl.
             for b in tl.boluses where b.auto && b.time / 1000 > t0 - 1800 && b.time / 1000 < t1 {
@@ -391,17 +414,17 @@ struct GlucoseChart: View, Animatable {
                 if picked.contains(.bolus(b)) { plot.fill(Path(ellipseIn: CGRect(x: px - 8, y: l1 + 15, width: 16, height: 16)), with: .color(Theme.ink.opacity(0.14))) }
                 if let s = plot.resolveSymbol(id: "auto") { plot.draw(s, at: CGPoint(x: px, y: l1 + 23)) }
             }
+            let bol = tl.boluses.filter { !$0.auto && $0.time / 1000 > t0 - 1800 && $0.time / 1000 < t1 }.sorted { $0.time < $1.time }
             var bolusEnd = -CGFloat.infinity
-            for b in tl.boluses.sorted(by: { $0.time < $1.time }) where !b.auto && b.time / 1000 > t0 - 1800 && b.time / 1000 < t1 {
-                let px = xm(b.time)
-                if picked.contains(.bolus(b)) { plot.fill(Path(ellipseIn: CGRect(x: px - 9, y: l1 + 14, width: 18, height: 18)), with: .color(Theme.range.opacity(0.22))) }
-                if let s = plot.resolveSymbol(id: "drop") { plot.draw(s, at: CGPoint(x: px, y: l1 + 23)) }
-                let t = plot.resolve(Text("\(b.insulin.unitsShort) E").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.range))
-                let tw = t.measure(in: CGSize(width: 80, height: 20)).width
-                if px + 7 > bolusEnd + 4 {
-                    plot.draw(t, at: CGPoint(x: px + 7, y: l1 + 23), anchor: .leading)
-                    bolusEnd = px + 7 + tw
+            for g in groups(bol.map(\.time)) {
+                let bs = g.map { bol[$0] }, px = xm(bs[0].time)
+                if bs.contains(where: { picked.contains(.bolus($0)) }) {
+                    plot.fill(Path(ellipseIn: CGRect(x: px - 9, y: l1 + 14, width: 18, height: 18)), with: .color(Theme.range.opacity(0.22)))
                 }
+                if let s = plot.resolveSymbol(id: "drop") { plot.draw(s, at: CGPoint(x: px, y: l1 + 23)) }
+                let units = bs.map(\.insulin).reduce(0, +).unitsShort
+                let text = bs.count > 1 ? "\(bs.count) · \(units) E" : "\(units) E"
+                label(Text(text).font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.range), at: px, y: l1 + 23, after: &bolusEnd)
             }
         }
 
