@@ -77,13 +77,13 @@ Entworfen in `docs/design/widget-vorschau.html`. Gezeigt werden nur Daten und Au
 
 ## Mahlzeit erfassen (0.5)
 
-Vorlage: `docs/design/mahlzeit-vorschau.html` (Runde 3), Grundlage: Bericht „Mahlzeiten Erkennung für Haze“ (Stufen 1–3, Teil von 4).
+Vorlage: `docs/design/mahlzeit-vorschau.html` (Runde 5), Grundlage: Bericht „Mahlzeiten Erkennung für Haze“ (Stufen 1–3, Teil von 4).
 
-- **Knopf im Glas** unten auf „Jetzt“ (`MealRecorder`, `RecordControl` in `Haze/MealCapture.swift`):
-  - Halten startet sofort, das Mikro vor ARKit.
-  - Nach links ziehen heißt „nur Ton“: Die Kamera ist aus.
-  - Loslassen führt zum Ergebnis. Unter 0,4 s passiert nichts.
-  - Der Auslöser ist ein roter Kern mit 40 Ton-Balken (`RecButton`). Die Balken werden blau, je mehr vom Teller gefilmt ist.
+- **Glas-Leiste** unten auf „Jetzt“ (`MealRecorder` in `Haze/MealViews.swift`), links der große Aufnahmeknopf, rechts das Mikro.
+  - Großen Knopf halten: Video und Ton sofort, das Mikro vor ARKit. Nach links ziehen heißt „nur Ton“, dann zeigt Haze ein Klangfeld im Nebel statt des Kamerabilds. Loslassen führt zum Ergebnis.
+  - Mikro halten (`MicControl`, `DictationCard` in `Haze/MealDictation.swift`): Diktat ohne Kamera. Eine Karte fährt von unten hoch. Nach oben ziehen stellt fest. „Fertig“ zieht die Karte über den ganzen Bildschirm und öffnet das Ergebnis.
+  - Unter 0,4 s passiert bei beiden Knöpfen nichts.
+  - Lebensmittel sind im Satz farbig unterstrichen (KH blau, Fett gelb, Eiweiß rosa) und erscheinen als Marken mit Menge oder „Menge?“.
 - **Aufnahme** (`Capture`): Vision sucht Barcodes (Open Food Facts) und den Teller.
   - ARKit misst den Tellerdurchmesser per Raycast auf der Tischebene und zählt 32 Sektoren rundherum.
   - Bis zu 12 Bilder als JPEG ohne EXIF.
@@ -100,7 +100,11 @@ Vorlage: `docs/design/mahlzeit-vorschau.html` (Runde 3), Grundlage: Bericht „M
   - Bolus aus dem Tandem-Export (±45 min, manuell, jeder nur einmal). Pumpen-KH ohne Eintrag als eigene Mahlzeit.
   - Aufnahme-Schema wie Daedalos `curves.js` und Mittel ähnlicher Mahlzeiten.
   - Kacheln: Anstieg, Spitze, später Anstieg, Zeit im Ziel. Fenster 2, 3 oder 4 Stunden.
-- **Regel:** keine Dosis, keine Hinweise zum Insulin, keine Übergabe an Pumpe oder Rechner.
+- **KH-Faktor** (`shared/analysis/carbfactor.mjs`), **nur privat, nicht veröffentlichen** (laut Bericht die Grenze zum Medizinprodukt):
+  - Je Mahlzeit: „gebolt“ (KH / Bolus) und „laut Verlauf“ (KH / Insulin, das nach 3 h gebraucht war, mit ISF aus der Pumpe).
+  - „Jetzt“: Median der letzten 14 Tage aus Mahlzeiten mit ähnlicher Belastung (Garmin-Trainingslast ab 70, sonst ab 30 Trainingsminuten), daneben der Faktor aus der Pumpe, 7 Tagesbalken.
+  - Faktor und ISF stammen aus der Tandem-Bolusanfrage. Feldnamen und Skalierung sind am echten Export ungeprüft.
+- **Regel:** keine Dosis, keine Hinweise zum Insulin, keine Übergabe an Pumpe oder Rechner. Aus dem Faktor rechnet Haze keine Einheiten.
 
 **Offen, nur auf dem iPhone prüfbar:**
 - Kamera, Barcode und Sprache zugleich (Ruckeln, Wärme).
