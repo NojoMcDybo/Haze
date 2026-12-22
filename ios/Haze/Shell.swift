@@ -7,7 +7,7 @@ final class UI {
     enum Kind: Equatable { case ok, view, sim, low, link }
     struct Toast: Equatable { let id = UUID(); let kind: Kind; let text: String }
     struct Remark: Equatable { let id = UUID(); let who: String; let text: String }
-    enum Panel: Hashable { case settings, consent, detail(String), ketone, quick, mealResult, meal(String) }
+    enum Panel: Hashable { case settings, consent, detail(String), ketone, quick, mealResult, meal(String), learn(LearnPanel.Start) }
 
     var toast: Toast?
     var remark: Remark?
@@ -229,6 +229,7 @@ struct RootView: View {
                 case .quick: QuickMenu()
                 case .mealResult: MealResult()
                 case .meal(let id): MealPanel(id: id)
+                case .learn(let start): LearnPanel(start: start)
                 }
             }
             .padding(.bottom, 40)

@@ -22,6 +22,15 @@ struct AnalysisPage: View {
                 if let b = a.summary.bands {
                     Button { ui.open(.detail("a:tir")) } label: { TIRBar(b: b) }.buttonStyle(Press())
                 }
+                // Einstieg ins Lernen: nur das eine Thema, das zuletzt am häufigsten vorkam; alle anderen hinter einer Zeile.
+                if let o = model.often {
+                    Head(label: "Kommt oft vor") { EmptyView() }
+                    LearnCard {
+                        learnRow(o.title, o.text) { ui.open(.learn(.topic(o.id))) }
+                        Rectangle().fill(Theme.hair).frame(height: 1)
+                        learnRow("Alle Themen", nil) { ui.open(.learn(.list)) }
+                    }
+                }
                 Head(label: "Mehr") { ViewSwitch(value: $view) }
                 Facts(items: facts(a), tiles: view == "tiles") { ui.open(.detail("a:" + $0)) }
             } else if model.analyzing.contains(days) || model.loading {
@@ -39,6 +48,21 @@ struct AnalysisPage: View {
             await model.check(days: days)
             await model.loadLongterm()
         }
+    }
+
+    private func learnRow(_ title: String, _ sub: String?, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            HStack {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(Theme.serif(16, .bold)).foregroundStyle(Theme.ink)
+                    if let sub { Text(sub).font(.system(size: 12.5)).foregroundStyle(Theme.learnInk) }
+                }
+                Spacer(minLength: 8)
+                FolioIcon(icon: .chev, size: 14, color: Theme.learnInk)
+            }
+            .frame(minHeight: 48).contentShape(.rect)
+        }
+        .buttonStyle(Press(feel: .row))
     }
 
     private func facts(_ a: Analysis) -> [Fact] {

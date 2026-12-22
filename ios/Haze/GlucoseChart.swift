@@ -138,6 +138,8 @@ struct GlucoseChart: View, Animatable {
     // Angetippter Messwert: antippen wählt (nochmals antippen löst), halten und ziehen fährt durch die Werte.
     @Binding var pick: Model.Point?
     @Binding var event: ChartEvent?
+    // Gehaltene Stelle liegt in einem erkannten Moment: der Abschnitt wird sichtbar, sonst nie.
+    var moment: Moment?
     @State private var width: CGFloat = 0
     @State private var panFrom: Double?
     @State private var snapped = 0
@@ -365,6 +367,10 @@ struct GlucoseChart: View, Animatable {
             for b in tl.boluses where b.time / 1000 > t0 && b.time / 1000 < t1 && (!b.auto || sel.contains(.bolus(b))) {
                 rule(&plot, xm(b.time), from: padT, to: gH + 17, b.auto ? Theme.ink2 : Theme.range, selected: sel.contains(.bolus(b)), dim: 0.4)
             }
+        }
+
+        if let m = moment, pick != nil {
+            plot.fill(Path(roundedRect: CGRect(x: xm(m.start) - 5, y: padT - 4, width: xm(m.end) - xm(m.start) + 10, height: h + 4), cornerRadius: 8), with: .color(Theme.range.opacity(0.18)))
         }
 
         // Punkte mit Rand in der Kartenfarbe, damit sie über Schlaf und Training lesbar bleiben.

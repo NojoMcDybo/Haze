@@ -81,6 +81,42 @@ final class Durchlauf: XCTestCase {
         }
     }
 
+    // Momente: nichts zu sehen, bis man eine Stelle hält; dann „Was war hier?“, Blatt, Thema und zurück.
+    func testMomente() {
+        launch()
+        button("24").tap(); wait(1.2)
+        let chart = any("Verlauf der letzten"), ask = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Was war hier?'")).firstMatch
+        guard chart.waitForExistence(timeout: 5) else { return XCTFail("Verlauf fehlt") }
+        var found = 0
+        for x in stride(from: 0.06, through: 0.86, by: 0.05) where found < 3 {
+            chart.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.35)).press(forDuration: 0.5); wait(0.4)
+            guard ask.exists else { continue }
+            found += 1
+            shot("gehalten-\(found)"); ask.tap(); wait(1.4); shot("moment-\(found)"); audit("moment-\(found)")
+            let more = button("Mehr dazu")
+            if more.exists {
+                button("Andere Gründe").tap(); wait(0.8); shot("andere-\(found)")
+                if more.isHittable { more.tap(); wait(1); shot("thema-\(found)"); audit("thema-\(found)")
+                    at(0.5, 0.85).press(forDuration: 0.05, thenDragTo: at(0.5, 0.25)); wait(0.8); shot("thema-\(found)-unten")
+                }
+            }
+            closeSheet()
+        }
+        XCTAssertGreaterThan(found, 0, "Kein Moment beim Halten gefunden")
+        app.buttons["Auswertung"].tap(); wait(7); shot("kommt-oft-vor"); audit("kommt-oft-vor")
+        let all = button("Alle Themen")
+        guard all.exists else { return XCTFail("Zeile „Alle Themen“ fehlt") }
+        all.tap(); wait(1); shot("alle-themen")
+        // Jedes Thema einmal, damit Kurven, Nummern und lange Namen in der Zeitwahl geprüft sind.
+        for (i, t) in ["Traubenzucker statt Donut", "Aufstehen", "Pizza und Spätes", "Kraft und Sprint", "Erst Insulin, dann essen", "Alter Katheter"].enumerated() {
+            let b = button(t)
+            scrollTo(b)
+            guard b.exists else { XCTFail("Thema fehlt: \(t)"); continue }
+            b.tap(); wait(1); shot("liste-\(i)"); audit("liste-\(i)")
+            app.buttons["Zurück"].firstMatch.tap(); wait(0.6)
+        }
+    }
+
     func testMahlzeitZeilen() {
         launch()
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'KH ' AND label CONTAINS ' g'")).firstMatch

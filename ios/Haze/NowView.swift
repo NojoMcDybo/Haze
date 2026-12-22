@@ -24,21 +24,42 @@ struct NowPage: View {
             readout
             GlucoseChart(hours: Double(hours), ahead: ahead.isEmpty ? 15 : 60, back: back, setBack: $back,
                          points: model.history, forecast: ahead, timeline: model.timeline,
-                         now: .now, pick: $pick, event: $event)
+                         now: .now, pick: $pick, event: $event, moment: moment)
                 .padding(.horizontal, 8).padding(.top, 12).padding(.bottom, 4)
                 .sensoryFeedback(.selection, trigger: pick?.date)
                 .sensoryFeedback(.selection, trigger: event)
                 .task(id: pick?.date) {
                     guard pick != nil else { return }
-                    try? await Task.sleep(for: .seconds(6))
+                    // An einem erkannten Moment länger, damit man in Ruhe auf „Was war hier?“ tippen kann.
+                    try? await Task.sleep(for: .seconds(moment == nil ? 6 : 12))
                     if !Task.isCancelled { withAnimation(.easeOut(duration: 0.25)) { pick = nil } }
                 }
                 .onChange(of: hours) { pick = nil; event = nil; back = min(back, max(0, GlucoseChart.history - Double(hours) * 3600)) }
                 .background(Theme.card, in: .rect(cornerRadius: 22))
                 .animation(.spring(duration: 0.62, bounce: 0), value: hours)
                 .animation(.spring(duration: 0.62, bounce: 0), value: ahead.isEmpty)
-            Seg(options: [("3", 3), ("6", 6), ("12", 12), ("24", 24)], value: $hours, unit: "Std")
-                .frame(maxWidth: .infinity)
+                .sensoryFeedback(trigger: moment?.id) { _, new in new == nil ? nil : .impact(flexibility: .soft) }
+                .accessibilityActions { ForEach(model.moments) { m in Button("\(m.title), \(m.span): Was war hier?") { ui.open(.learn(.moment(m))) } } }
+            // Beim Halten an einem Moment steht hier kurz „Was war hier?“ statt der Zeitwahl; so überdeckt nichts den Verlauf.
+            ZStack {
+                if let m = moment {
+                    Button { ui.open(.learn(.moment(m))) } label: {
+                        HStack(spacing: 7) {
+                            Text(m.title).foregroundStyle(Theme.ink2)
+                            Text("Was war hier?").fontWeight(.semibold)
+                            FolioIcon(icon: .chev, size: 12, color: Theme.ink2)
+                        }
+                        .font(.system(size: 14)).foregroundStyle(Theme.ink)
+                        .padding(.horizontal, 15).frame(height: 36).background(Theme.sink, in: .capsule).contentShape(Rectangle().inset(by: -5))
+                    }
+                    .buttonStyle(Press())
+                    .transition(.scale(scale: 0.92).combined(with: .opacity))
+                } else {
+                    Seg(options: [("3", 3), ("6", 6), ("12", 12), ("24", 24)], value: $hours, unit: "Std").transition(.opacity)
+                }
+            }
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .animation(.easeOut(duration: 0.18), value: moment?.id)
                 .padding(.top, 11)
             // Gezeigter Zeitraum, solange man nicht bei „jetzt“ ist (zurück per schnellem Wischen nach links).
             Text(window).font(.system(size: 12.5)).foregroundStyle(Theme.ink3).monospacedDigit()
@@ -52,6 +73,8 @@ struct NowPage: View {
             Color.clear.frame(height: 110)
         }
     }
+
+    private var moment: Moment? { pick.flatMap { p in model.moments.first { $0.contains(p.date) } } }
 
     static func tight(_ s: String, _ k: CGFloat) -> AttributedString {
         var a = AttributedString(s)

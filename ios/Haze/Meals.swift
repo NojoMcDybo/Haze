@@ -213,6 +213,14 @@ final class Meals {
         factor = try? await engine.factor(Self.payload(logged))
         // Verlauf auf „Jetzt“ (48 h) mit denselben Einträgen, damit eine neue Mahlzeit gleich dort erscheint.
         await loadTimeline()
+        await loadTopics()
+        if let l = try? await engine.learn(Self.payload(logged)) { model?.moments = l.moments; model?.often = l.often }
+    }
+
+    // Themen hängen nicht an den Daten: einmal, auf der eigenen Engine.
+    func loadTopics() async {
+        guard model?.topics.isEmpty == true, let t = try? await kitchen.topics() else { return }
+        model?.topics = t
     }
 
     // Runde 8: gleich nach dem Laden der Werte (vorher erst nach Prognose und Auswertungen, Schlaf erschien spät).

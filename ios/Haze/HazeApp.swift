@@ -67,12 +67,16 @@ enum Theme {
     static let deep = dyn(0x1baf7a, 0x199e70)
     static let battery = dyn(0x4a3aa7, 0x9085e9)
     static let stress = dyn(0xeb6834, 0xd95926)
+    // Bereich „Wissen“ (Learn.swift): warmes Papier und Serifen, damit er nie wie eine Auswertung der eigenen Daten aussieht.
+    static let learn = dyn(0xf5ecdc, 0x2e2820)
+    static let learnInk = dyn(0x6f5c3e, 0xc9b898)
     static let spring = Animation.spring(duration: 0.56, bounce: 0)
     static let bounce = Animation.spring(duration: 0.5, bounce: 0.35)
     static let sheet = Animation.spring(duration: 0.44, bounce: 0)
     static let sheetIn = Animation.spring(duration: 0.52, bounce: 0.12)
     static let sheetOut = Animation.spring(duration: 0.34, bounce: 0)
 
+    static func serif(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .system(size: size, weight: weight, design: .serif) }
     static func mono(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .system(size: size, weight: weight, design: .monospaced) }
 
     private static func dyn(_ light: UInt32, _ dark: UInt32) -> Color {
