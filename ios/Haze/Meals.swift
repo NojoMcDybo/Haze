@@ -763,7 +763,8 @@ enum MealHealth {
     ]
 
     static func write(_ m: LoggedMeal) async throws -> Bool {
-        guard Health.available else { return false }
+        // Im Entwicklermodus eingetragene Mahlzeiten sind Proben und gehören nicht ins echte Health.
+        guard Health.available, !UserDefaults.standard.bool(forKey: "simulate") else { return false }
         try await Health.store.requestAuthorization(toShare: Set(types.map { HKQuantityType($0.0) }), read: [])
         let meta: [String: Any] = [HKMetadataKeyFoodType: m.name, key: m.id]
         let samples = Set(types.compactMap { id, unit, path -> HKSample? in
@@ -842,7 +843,7 @@ struct GenEntry {
 enum Assistant {
     struct Failure: LocalizedError { let errorDescription: String? }
 
-    static var onDevice: Bool { if case .available = SystemLanguageModel.default.availability { true } else { false } }
+    static var onDevice: Bool { if Walk.on { true } else if case .available = SystemLanguageModel.default.availability { true } else { false } }
     static var cloudReady: Bool { ApiKey.load() != nil }
     static let model = "claude-sonnet-5-5"
 
@@ -916,6 +917,7 @@ enum Assistant {
 
     // Runde 10: andere Suchbegriffe für den BLS (Apple auf dem Gerät; nennt keine Nährwerte, die würde das kleine Modell erfinden).
     static func terms(_ name: String) async throws -> [String] {
+        if Walk.on { return [] }
         let session = LanguageModelSession(instructions: """
         Du hilfst, ein Lebensmittel im Bundeslebensmittelschlüssel zu finden. Gib zwei bis drei kurze deutsche Suchbegriffe zurück: \
         Grundform, ohne Marke, Oberbegriffe oder ein ähnliches Grundlebensmittel. Beispiele: „Kombucha“ → „Teegetränk“, „Limonade“; \
@@ -965,6 +967,7 @@ enum Assistant {
     }
 
     static func local(_ prompt: String) async throws -> [Parsed] {
+        if Walk.on { return try await Walk.parse(prompt) }
         let session = LanguageModelSession(instructions: system)
         let r = try await session.respond(to: prompt, generating: GenEntries.self)
         return clean(r.content.eintraege.map { Parsed(name: $0.name, suche: $0.suche, menge: $0.menge, einheit: $0.einheit, von: $0.von) })

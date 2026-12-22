@@ -86,7 +86,7 @@ final class Model {
         g7.onReading = { [weak self] value, time, trend in Task { await self?.g7Reading(value, time, trend) } }
         if DexcomBLE.wanted, !simulate { g7.start() }
         heart.onSample = { [weak self] in Task { await self?.updateOutlook(); await self?.liveTick(); await self?.live.heartbeat() } }
-        if Health.available { try? await Health.authorize() }
+        if Health.available, !simulate { try? await Health.authorize() }
         await refresh(health: true)
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(300))
@@ -284,7 +284,10 @@ extension Model {
     func setSimulation(_ on: Bool) async {
         UserDefaults.standard.set(on, forKey: "simulate")
         simulate = on
-        if on { heart.simulate() } else { heart.stop() }
+        if on { heart.simulate() } else {
+            heart.stop()
+            if Health.available { try? await Health.authorize() }
+        }
         resetAnalyses()
         await refresh(health: true)
     }

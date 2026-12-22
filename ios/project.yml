@@ -13,6 +13,18 @@ settings:
     MARKETING_VERSION: "0.5.0"
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1"
+schemes:
+  Haze:
+    build:
+      targets: {Haze: all}
+    archive: {config: Release}
+  # Durchlauf im Simulator (CI-Job „Durchlauf“), nie Teil des Archivs
+  Durchlauf:
+    build:
+      targets: {Haze: [test], HazeUITests: [test]}
+    test:
+      targets: [HazeUITests]
+
 targets:
   Haze:
     type: application
@@ -120,3 +132,13 @@ targets:
             UNNotificationExtensionCategory: morning
             UNNotificationExtensionInitialContentSizeRatio: 0.75
             UNNotificationExtensionDefaultContentHidden: true
+  HazeUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [HazeUITests]
+    dependencies:
+      - target: Haze
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.nojo.haze.uitests
+        GENERATE_INFOPLIST_FILE: true

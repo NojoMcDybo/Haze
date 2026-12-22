@@ -49,7 +49,7 @@ final class Listener: @unchecked Sendable {
     @ObservationIgnored private let ending = Flag()
     @ObservationIgnored private var stopped = false
 
-    static var allowed: Bool { SFSpeechRecognizer.authorizationStatus() == .authorized && AVAudioApplication.shared.recordPermission == .granted }
+    static var allowed: Bool { Walk.on || SFSpeechRecognizer.authorizationStatus() == .authorized && AVAudioApplication.shared.recordPermission == .granted }
 
     static func ask() async -> Bool {
         let speech = await withCheckedContinuation { c in SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0 == .authorized) } }
@@ -60,6 +60,7 @@ final class Listener: @unchecked Sendable {
     var now: Double { CACurrentMediaTime() - origin }
 
     func start() {
+        if Walk.on { Task { @MainActor in await self.rehearse() }; return }
         Task.detached(priority: .userInitiated) { [self] in
             let t = await Self.transcriber()
             var fmt: AVAudioFormat?
@@ -92,6 +93,20 @@ final class Listener: @unchecked Sendable {
             let modern = stream != nil
             await MainActor.run { self.engineName = modern ? "Spracherkennung für lange Diktate (iOS 26)" : "Spracherkennung auf dem iPhone" }
             if ok, let stream, let analyzer { try? await analyzer.start(inputSequence: stream) }
+        }
+    }
+
+    // Durchlauf im Simulator (Walk.swift): Beispielworte statt Mikro.
+    @MainActor private func rehearse() async {
+        for s in Walk.said {
+            for w in s.split(separator: " ") {
+                try? await Task.sleep(for: .milliseconds(110))
+                if stopped { return }
+                volatile += (volatile.isEmpty ? "" : " ") + w
+                level = .random(in: 0.3...0.9)
+                onSpeech?()
+            }
+            commit(volatile, until: now)
         }
     }
 
@@ -210,6 +225,7 @@ final class Listener: @unchecked Sendable {
     /// Hält an und wartet auf das letzte Ergebnis (höchstens 2,5 s). Liefert alle Abschnitte.
     func stop() async -> [Said] {
         ending.set()
+        if Walk.on { stopped = true; return await MainActor.run { if !volatile.isEmpty { commit(volatile, until: now) }; return segments } }
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
             queue.async { [self] in
                 stopped = true
@@ -299,6 +315,7 @@ final class Capture: NSObject, ARSessionDelegate, @unchecked Sendable {
             mode == .ton ? session.pause() : runAR(reset: false)
         }
     }
+    static var allowed: Bool { Listener.allowed && (Walk.on || AVCaptureDevice.authorizationStatus(for: .video) == .authorized) }
     let started = Date.now
     let listener = Listener()
     @ObservationIgnored let session = ARSession()
@@ -371,9 +388,24 @@ final class Capture: NSObject, ARSessionDelegate, @unchecked Sendable {
     func setViewport(_ s: CGSize) { arQueue.async { self.viewport = s } }
 
     private func runAR(reset: Bool) {
+        if Walk.on { rehearse(); return }
         let c = ARWorldTrackingConfiguration()
         c.planeDetection = [.horizontal]
         session.run(c, options: reset ? [.resetTracking, .removeExistingAnchors] : [])
+    }
+
+    // Durchlauf im Simulator: Teller, Ring und Barcode, als hätte die Kamera sie gefunden.
+    private func rehearse() {
+        guard !cameraReady else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(500))
+            cameraReady = true
+            plateCm = 26
+            plateEvents = 1
+            ring = (0..<32).map { let a = Double($0) / 16 * .pi; return CGPoint(x: 195 + 120 * cos(a), y: 420 + 70 * sin(a)) }
+            found = [Walk.scanned]
+            for s in 0..<16 { try? await Task.sleep(for: .milliseconds(150)); sectors.insert(s); progress = Double(s + 1) / 16 }
+        }
     }
 
     func stop() async -> [Said] {

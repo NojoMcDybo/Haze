@@ -70,7 +70,7 @@ struct MealRecorder: View {
         .onChange(of: mode) { _, m in capture?.mode = m }
         .onChange(of: ui.recapture) { _, _ in
             // Ohne Kamera-Erlaubnis bleibt das Ergebnis, wie es ist.
-            guard Listener.allowed, AVCaptureDevice.authorizationStatus(for: .video) == .authorized else { ui.open(.mealResult); return }
+            guard Capture.allowed else { ui.open(.mealResult); return }
             let k = model.meals.again()
             kept = k
             begin(fresh: false)
@@ -88,7 +88,7 @@ struct MealRecorder: View {
 
     private func begin(fresh: Bool) {
         if fresh { kept = nil }
-        guard Listener.allowed, AVCaptureDevice.authorizationStatus(for: .video) == .authorized else {
+        guard Capture.allowed else {
             Task {
                 let ok = await Listener.ask()
                 let cam = await AVCaptureDevice.requestAccess(for: .video)

@@ -119,3 +119,53 @@ jobs:
       - name: Schlüssel löschen
         if: always()
         run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8
+
+  # App im Simulator durchspielen (simulierte Daten, ios/HazeUITests) und Bilder, Video und Prüfliste hochladen.
+  # Größen: SE (kleinster Bildschirm), 16e (wie iPhone 13), 16. Nur bei Pull Requests.
+  durchlauf:
+    if: github.event_name == 'pull_request'
+    runs-on: macos-15
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {device: iPhone SE (3rd generation), kurz: se, theme: light}
+          - {device: iPhone 16e, kurz: 16e, theme: dark}
+          - {device: iPhone 16, kurz: '16', theme: dark}
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      TEST_RUNNER_HAZE_THEME: ${{ matrix.theme }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --include=dev && node ios/engine.mjs
+      - name: Projekt erzeugen
+        working-directory: ios
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          brew install xcodegen && xcodegen generate
+      - name: Durchspielen
+        working-directory: ios
+        run: |
+          ID=$(xcrun simctl list devices available -j | jq -r --arg n "${{ matrix.device }}" '[.devices | to_entries[] | select(.key | contains("iOS-26")) | .key as $k | .value[] | select(.name == $n) | {k: $k, id: .udid}] | sort_by(.k) | last | .id')
+          [ "$ID" != null ] || { echo "::error::Simulator fehlt: ${{ matrix.device }}"; xcrun simctl list devices; exit 1; }
+          xcrun simctl boot "$ID" && xcrun simctl bootstatus "$ID" -b
+          xcodebuild build-for-testing -quiet -project Haze.xcodeproj -scheme Durchlauf -destination "id=$ID" -derivedDataPath "$RUNNER_TEMP/dd"
+          mkdir -p "$RUNNER_TEMP/bilder"
+          xcrun simctl io "$ID" recordVideo --codec h264 --force "$RUNNER_TEMP/bilder/durchlauf.mp4" & REC=$!
+          set +e
+          xcodebuild test-without-building -project Haze.xcodeproj -scheme Durchlauf -destination "id=$ID" -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/r.xcresult" | grep -E "Test Case|error:|Failing|\*\*"
+          OK=${PIPESTATUS[0]}
+          kill -INT $REC; wait $REC
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/r.xcresult" --output-path "$RUNNER_TEMP/bilder"
+          exit $OK
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: durchlauf-${{ matrix.kurz }}
+          path: ${{ runner.temp }}/bilder
+          retention-days: 7
