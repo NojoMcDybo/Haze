@@ -229,12 +229,13 @@ struct MealResult: View {
             HStack {
                 Text(MealResult.part(m.time).uppercased()).font(Theme.mono(10)).tracking(1.6).foregroundStyle(Theme.ink3)
                 Spacer()
-                DatePicker("Zeit", selection: $m.time, in: ...Date.now.addingTimeInterval(3600), displayedComponents: [.hourAndMinute]).labelsHidden()
+                DatePicker("Zeit", selection: $m.time, in: ...Date.now.addingTimeInterval(3600), displayedComponents: [.hourAndMinute]).labelsHidden().fixedSize()
             }
             TextField("Name", text: $m.name, prompt: Text(m.assigning && m.draft.isEmpty && !m.said.isEmpty ? m.said : "Mahlzeit"))
                 .font(.system(size: 22, weight: .heavy)).kerning(-0.6).padding(.top, 4)
-            if m.assigning || !m.steps.isEmpty { pipeline(m).padding(.top, 10).transition(.opacity) }
-            totals(m).padding(.top, 12).opacity(saved ? 0 : 1)
+            // Beim Suchen gehört der Platz über der Tastatur den Treffern.
+            if !searching, m.assigning || !m.steps.isEmpty { pipeline(m).padding(.top, 10).transition(.opacity) }
+            if !searching { totals(m).padding(.top, 12).opacity(saved ? 0 : 1) }
             if m.note != nil || !m.fallback.isEmpty { nothing(m).padding(.top, 10).transition(.opacity) }
             // Runde 11: Die Liste nimmt den ganzen restlichen Platz bis zur Fußzeile.
             list(m)
