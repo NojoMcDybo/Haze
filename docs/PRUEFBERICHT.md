@@ -422,3 +422,13 @@ Plan: `docs/PLAN-TANDEM-SICHER.md`.
 - Swift nur im CI gebaut; auf dem iPhone offen: Lesbarkeit der Reihe bei vielen Sätzen.
 - **Hängen nach „Gehört“ (gemeldet nach Build 71):** Alle Rechnungen liefen über eine einzige Engine-Warteschlange; lief gerade die Auswertung der Glukosewerte (ohne JIT langsam), warteten Suche und Nährwerte dahinter. Lebensmittel (Suche, Nährwerte, Open Food Facts) rechnen jetzt auf einer eigenen Engine; Nährwerte mit 10 s Zeitlimit.
 
+
+## iPhone: Situationen im Verlauf und mögliche Erklärung – 22. Dezember 2026
+
+**Geprüft (Windows):** `npm test` und `npx tsc --noEmit`. Neu sind `tests/moments.test.mjs` (Erkennung: Aufstehen, Dawn, später Bolus, spätes Fett, Anstieg nach Tief, Druck auf den Sensor, Sport, zwei Korrekturen, Katheter, ohne Grund, Lücken) und `tests/learn.test.mjs` (alle 18 Themen vollständig, keine Insulinmengen in den Tipps, jeder Grund als Satz, Abruf über das App-Bündel). Vorschau `docs/design/momente-vorschau.html` im Browser: 200 Zustände (dunkel/hell, iPhone 13–16/SE) ohne Überlauf.
+
+**Läuft in der CI:** Kompilieren und `testMomente` im Simulator (halten, Zeichen antippen, Karte, Thema, Liste). Ergebnis steht im Pull Request.
+
+**Offen, nur auf dem iPhone prüfbar:** Zeichen mit dem Finger treffen, Halten gegen Wischen, Haptik. Ob die genannten Gründe im Alltag zutreffen, ist nicht geprüft; ohne Pumpendaten bleibt der Grund bei den meisten Situationen offen.
+
+**Grenze:** nur Rückblick, kein Alarm, keine Insulinmengen. Weil eigene Werte gedeutet werden, nur privat.
