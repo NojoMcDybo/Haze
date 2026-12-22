@@ -206,9 +206,9 @@ export function timeline(input){
  const {logged=[],now=Date.now(),hours=48}=JSON.parse(input||'{}');if(!data)return JSON.stringify(null);
  return JSON.stringify(buildTimeline(data,{nights,logged,now,hours}));
 }
-// Momente (nur Rückblick): sichtbar erst beim Halten im Verlauf; dazu das häufigste Thema der letzten 14 Tage und die Themen selbst.
+// Momente der letzten 48 h (nur Rückblick) für die Zeichen im Verlauf auf „Jetzt“; dazu die Themen selbst.
 export function learn(input){
  const {logged=[],now=Date.now()}=JSON.parse(input||'{}');
- return JSON.stringify(data?learnNow(data,{logged,now,tz}):{moments:[],often:null});
+ return JSON.stringify(data?learnNow(data,{logged,now,tz}):[]);
 }
 export function topics(){return JSON.stringify(buildTopics());}

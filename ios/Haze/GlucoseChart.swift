@@ -138,8 +138,11 @@ struct GlucoseChart: View, Animatable {
     // Angetippter Messwert: antippen wählt (nochmals antippen löst), halten und ziehen fährt durch die Werte.
     @Binding var pick: Model.Point?
     @Binding var event: ChartEvent?
-    // Gehaltene Stelle liegt in einem erkannten Moment: der Abschnitt wird sichtbar, sonst nie.
+    // Gehaltene Stelle liegt in einer erkannten Situation: ihr Abschnitt wird hell.
     var moment: Moment?
+    // Situationen stehen als kleines Zeichen am Hoch oder Tief; antippen öffnet die Karte mit der möglichen Erklärung.
+    var moments: [Moment] = []
+    var open: (Moment) -> Void = { _ in }
     @State private var width: CGFloat = 0
     @State private var panFrom: Double?
     @State private var snapped = 0
@@ -222,6 +225,12 @@ struct GlucoseChart: View, Animatable {
 
     // Runde 8: Ist eine Blase offen, schließt Tippen daneben sie nur (wählt nichts Neues); ein anderes Zeichen wechselt direkt.
     private func tap(_ loc: CGPoint) {
+        if let m = signs().map({ ($0.0, hypot($0.1.x - loc.x, $0.1.y - loc.y)) }).filter({ $0.1 < 24 }).min(by: { $0.1 < $1.1 })?.0 {
+            pick = nil
+            event = nil
+            open(m)
+            return
+        }
         if laneOn, loc.y > Self.graph - 2, let e = nearestEvent(loc) {
             pick = nil
             event = event.map(cluster)?.contains(e) == true ? nil : e
@@ -274,6 +283,20 @@ struct GlucoseChart: View, Animatable {
             if d < bd { bd = d; best = e }
         }
         return best
+    }
+
+    // Zeichen über dem Hoch oder unter dem Tief; liegen zwei zu dicht, rückt das spätere weiter weg.
+    private func signs() -> [(Moment, CGPoint)] {
+        let w = width - Self.padL - Self.padR, h = Self.graph - 32
+        var out: [(Moment, CGPoint)] = []
+        for m in moments where m.at / 1000 > t0 && m.at / 1000 < t1 {
+            let side: CGFloat = m.kind == "low" ? 1 : -1
+            var p = CGPoint(x: x(m.at / 1000, w), y: 12 + h - CGFloat(log(min(max(m.value, 40), 400) / 40) / log(10)) * h + side * 18)
+            while out.contains(where: { hypot($0.1.x - p.x, $0.1.y - p.y) < 20 }) { p.y += side * 5 }
+            p.y = min(max(p.y, 9), Self.graph - 26)
+            out.append((m, p))
+        }
+        return out
     }
 
     // MARK: Zeichnen
@@ -370,7 +393,7 @@ struct GlucoseChart: View, Animatable {
         }
 
         if let m = moment, pick != nil {
-            plot.fill(Path(roundedRect: CGRect(x: xm(m.start) - 5, y: padT - 4, width: xm(m.end) - xm(m.start) + 10, height: h + 4), cornerRadius: 8), with: .color(Theme.range.opacity(0.18)))
+            plot.fill(Path(roundedRect: CGRect(x: xm(m.start) - 5, y: padT - 4, width: xm(m.end) - xm(m.start) + 10, height: h + 4), cornerRadius: 8), with: .color(Theme.learnInk.opacity(0.2)))
         }
 
         // Punkte mit Rand in der Kartenfarbe, damit sie über Schlaf und Training lesbar bleiben.
@@ -379,6 +402,19 @@ struct GlucoseChart: View, Animatable {
             let c = CGPoint(x: x(p.date.timeIntervalSince1970), y: y(p.value))
             plot.fill(Path(ellipseIn: CGRect(x: c.x - 3.1, y: c.y - 3.1, width: 6.2, height: 6.2)), with: .color(Theme.card))
             plot.fill(Path(ellipseIn: CGRect(x: c.x - 2.5, y: c.y - 2.5, width: 5, height: 5)), with: .color(Ink.now(p.value).opacity(dim ? 0.45 : 1)))
+        }
+
+        // Situationen: Punkt = Haze kennt einen möglichen Grund, Fragezeichen = keiner gefunden.
+        for (m, c) in signs() {
+            let on = pick != nil && moment == m
+            let ring = Path(ellipseIn: CGRect(x: c.x - 8, y: c.y - 8, width: 16, height: 16))
+            plot.fill(ring, with: .color(on ? Theme.learnInk : Theme.learn))
+            plot.stroke(ring, with: .color(Theme.learnInk), lineWidth: 1.5)
+            if m.cause != nil {
+                plot.fill(Path(ellipseIn: CGRect(x: c.x - 2.8, y: c.y - 2.8, width: 5.6, height: 5.6)), with: .color(on ? Theme.learn : Theme.learnInk))
+            } else {
+                plot.draw(Text("?").font(.system(size: 10.5, weight: .bold)).foregroundStyle(on ? Theme.learn : Theme.learnInk), at: c)
+            }
         }
 
         // Spur darunter: oben Gabel mit KH, unten Tropfen mit Einheiten; klein und grau = automatische Korrektur.

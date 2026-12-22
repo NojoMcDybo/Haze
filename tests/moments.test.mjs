@@ -1,6 +1,6 @@
 // Momente im Verlauf: auffällige Anstiege und Tiefs mit möglichem Grund, nur im Rückblick.
 import test from 'node:test';import assert from 'node:assert/strict';
-import {moments,rises,firstTopic} from '../shared/analysis/moments.mjs';
+import {moments,rises} from '../shared/analysis/moments.mjs';
 import {demoData} from '../shared/analysis/demo.mjs';
 const M=60e3,H=3600e3,D=24*H,tz='UTC',day=Date.UTC(2026,11,1),at=(h,d=0)=>day+d*D+h*H;
 // Kurve aus Stützpunkten [Stunde, Wert], alle 5 min.
@@ -45,11 +45,6 @@ test('Ohne Hinweis in den Daten bleibt der Grund offen; laufende Momente und Lü
  assert.deepEqual(run(p,{},{now:at(17.2)}),[]);
  assert.deepEqual(rises([{time:at(1),value:100},{time:at(4),value:220}]),[]);
  assert.deepEqual(moments({},{now:at(1),tz}),[]);
-});
-test('Womit anfangen: häufigster Grund an mindestens drei Tagen',()=>{
- const m=(cause,d)=>({cause,at:at(8,d)});
- assert.equal(firstTopic([m('auf',0),m('auf',0),m('auf',1),m(null,2)],tz),null);
- assert.deepEqual(firstTopic([m('auf',0),m('auf',1),m('auf',2),m('dawn',1)],tz),{id:'auf',days:3});
 });
 test('Simulierte Tage: Zeichen bleiben selten, keine Mengen im Ergebnis',()=>{
  const now=at(12),l=moments(demoData({now,tz}).data,{from:now-30*D,now,tz});

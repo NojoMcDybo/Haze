@@ -1,6 +1,6 @@
 // Momente im Verlauf: auffällige Anstiege und Tiefs, zu denen Haze einen möglichen Grund in den Daten findet.
 // Nur im Rückblick (der Moment muss vorbei sein), nie als Alarm. Haze nennt einen Grund und was dafür spricht, keine Dosis.
-import {MIN,HOUR,DAY,dayKey,minuteOfDay} from './time.mjs';
+import {MIN,HOUR,DAY,minuteOfDay} from './time.mjs';
 import {episodes} from './glucose.mjs';
 import {compressionLows,exclude} from './artifacts.mjs';
 import {mealList} from './meal.mjs';
@@ -64,11 +64,4 @@ export function moments(data,{logged=[],from=-Infinity,now=Date.now(),tz}={}){
  }
  return out.filter(x=>x.at>=from&&x.end+MOMENT.settle<=now).sort((a,b)=>a.at-b.at)
   .map(({found,...x})=>({...x,cause:found[0]?.[0]??null,why:found[0]?.[1]??null,also:found.slice(1).map(([id,why])=>({id,why}))}));
-}
-
-/** Womit anfangen: der Grund, der an den meisten Tagen vorkam (mindestens drei). */
-export function firstTopic(list,tz){
- const by=new Map();for(const m of list)if(m.cause)by.set(m.cause,(by.get(m.cause)||new Set()).add(dayKey(m.at,tz)));
- const best=[...by].map(([id,d])=>({id,days:d.size})).sort((a,b)=>b.days-a.days)[0];
- return best&&best.days>=3?best:null;
 }

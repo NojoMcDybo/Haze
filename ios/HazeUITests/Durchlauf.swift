@@ -81,7 +81,7 @@ final class Durchlauf: XCTestCase {
         }
     }
 
-    // Momente: nichts zu sehen, bis man eine Stelle hält; dann „Was war hier?“, Blatt, Thema und zurück.
+    // Situationen im Verlauf: halten („Was war hier?“) und Zeichen antippen, Karte, Thema und zurück.
     func testMomente() {
         launch()
         button("24").tap(); wait(1.2)
@@ -103,8 +103,18 @@ final class Durchlauf: XCTestCase {
             closeSheet()
         }
         XCTAssertGreaterThan(found, 0, "Kein Moment beim Halten gefunden")
-        app.buttons["Auswertung"].tap(); wait(7); shot("kommt-oft-vor"); audit("kommt-oft-vor")
+        // Zeichen im Verlauf antippen: Raster, weil die Lage vom Tag abhängt (Trefferkreis 24 pt).
+        let opened = app.staticTexts["Mögliche Erklärung"].firstMatch
+        search: for y in stride(from: 0.08, through: 0.72, by: 0.13) {
+            for x in stride(from: 0.06, through: 0.88, by: 0.1) {
+                chart.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
+                if opened.waitForExistence(timeout: 0.4) { break search }
+            }
+        }
+        guard opened.exists else { return XCTFail("Kein Zeichen antippbar") }
+        wait(1); shot("zeichen-angetippt")
         let all = button("Alle Themen")
+        scrollTo(all)
         guard all.exists else { return XCTFail("Zeile „Alle Themen“ fehlt") }
         all.tap(); wait(1); shot("alle-themen")
         // Jedes Thema einmal, damit Kurven, Nummern und lange Namen in der Zeitwahl geprüft sind.

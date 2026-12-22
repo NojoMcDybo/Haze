@@ -24,13 +24,13 @@ struct NowPage: View {
             readout
             GlucoseChart(hours: Double(hours), ahead: ahead.isEmpty ? 15 : 60, back: back, setBack: $back,
                          points: model.history, forecast: ahead, timeline: model.timeline,
-                         now: .now, pick: $pick, event: $event, moment: moment)
+                         now: .now, pick: $pick, event: $event, moment: moment, moments: model.moments) { ui.open(.learn($0)) }
                 .padding(.horizontal, 8).padding(.top, 12).padding(.bottom, 4)
                 .sensoryFeedback(.selection, trigger: pick?.date)
                 .sensoryFeedback(.selection, trigger: event)
                 .task(id: pick?.date) {
                     guard pick != nil else { return }
-                    // An einem erkannten Moment länger, damit man in Ruhe auf „Was war hier?“ tippen kann.
+                    // An einer erkannten Situation länger, damit man in Ruhe auf „Was war hier?“ tippen kann.
                     try? await Task.sleep(for: .seconds(moment == nil ? 6 : 12))
                     if !Task.isCancelled { withAnimation(.easeOut(duration: 0.25)) { pick = nil } }
                 }
@@ -39,11 +39,11 @@ struct NowPage: View {
                 .animation(.spring(duration: 0.62, bounce: 0), value: hours)
                 .animation(.spring(duration: 0.62, bounce: 0), value: ahead.isEmpty)
                 .sensoryFeedback(trigger: moment?.id) { _, new in new == nil ? nil : .impact(flexibility: .soft) }
-                .accessibilityActions { ForEach(model.moments) { m in Button("\(m.title), \(m.span): Was war hier?") { ui.open(.learn(.moment(m))) } } }
-            // Beim Halten an einem Moment steht hier kurz „Was war hier?“ statt der Zeitwahl; so überdeckt nichts den Verlauf.
+                .accessibilityActions { ForEach(model.moments) { m in Button("\(m.title), \(m.span): Was war hier?") { ui.open(.learn(m)) } } }
+            // Beim Halten an einer Situation steht hier kurz „Was war hier?“ statt der Zeitwahl; so überdeckt nichts den Verlauf.
             ZStack {
                 if let m = moment {
-                    Button { ui.open(.learn(.moment(m))) } label: {
+                    Button { ui.open(.learn(m)) } label: {
                         HStack(spacing: 7) {
                             Text(m.title).foregroundStyle(Theme.ink2)
                             Text("Was war hier?").fontWeight(.semibold)

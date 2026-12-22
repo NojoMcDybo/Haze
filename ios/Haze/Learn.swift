@@ -1,21 +1,16 @@
 import SwiftUI
 
-// Momente und Wissen (docs/design/momente-vorschau.html). Haze erkennt auffällige Stellen im Hintergrund; in der Kurve ist nichts zu
-// sehen, bis man eine Stelle hält. Zwei Bereiche, die verschieden aussehen: oben Fakten aus den eigenen Daten wie überall in der App,
-// darunter „Wissen“ auf warmem Papier mit Serifenschrift. Der Rahmen sagt einmal, dass es allgemein ist; die Texte bleiben kurz.
+// Situationen und ihre mögliche Erklärung (docs/design/momente-vorschau.html). Haze zeichnet auffällige Stellen als kleines Zeichen in
+// den Verlauf auf „Jetzt“; von dort geht es immer los. Die Karte beginnt mit der eigenen Kurve und dem, was gerade war, und schließt
+// die Erklärung direkt an. Sie liegt auf warmem Papier: das sagt einmal „Erklärung, keine Messung“, die Texte bleiben kurz.
 
 struct Moment: Decodable, Hashable, Identifiable {
     struct Other: Decodable, Hashable { let id: String, label: String }
-    let id: String, kind: String, start: Double, end: Double, title: String, span: String
+    let id: String, kind: String, start: Double, end: Double, at: Double, value: Double, title: String, span: String
     let cause: String?, why: String?, others: [Other]
 
     // Mit etwas Rand, damit man die Stelle mit dem Finger trifft.
     func contains(_ d: Date) -> Bool { let t = d.timeIntervalSince1970 * 1000; return t >= start - 300_000 && t <= end + 300_000 }
-}
-
-struct LearnNow: Decodable {
-    struct Often: Decodable { let id: String, title: String, text: String }
-    let moments: [Moment], often: Often?
 }
 
 struct Topic: Decodable, Identifiable {
@@ -29,8 +24,8 @@ struct Topic: Decodable, Identifiable {
 }
 
 extension Engine {
-    func learn(_ logged: [[String: Any]], now: Date = .now) async throws -> LearnNow {
-        try JSONDecoder().decode(LearnNow.self, from: try await run { try self.call("learn", ["logged": logged, "now": now.timeIntervalSince1970 * 1000]) })
+    func learn(_ logged: [[String: Any]], now: Date = .now) async throws -> [Moment] {
+        try JSONDecoder().decode([Moment].self, from: try await run { try self.call("learn", ["logged": logged, "now": now.timeIntervalSince1970 * 1000]) })
     }
 
     func topics() async throws -> [Topic] {
@@ -38,12 +33,12 @@ extension Engine {
     }
 }
 
-// Blatt: ein Moment aus der eigenen Kurve, ein Thema oder die Liste aller Themen.
+// Karte zu einer Situation; „Mehr dazu“ und „Alle Themen“ öffnen sich darin.
 struct LearnPanel: View {
-    enum Start: Hashable { case moment(Moment), topic(String), list }
     @Environment(Model.self) private var model
     @Environment(UI.self) private var ui
-    let start: Start
+    let moment: Moment
+    private static let all = "alle"
     // Zustand liegt hier und nicht in den Zeilen: Fitting baut den Inhalt zweimal (mit und ohne Scrollen).
     @State private var path: [String] = []
     @State private var cause: String?
@@ -53,13 +48,7 @@ struct LearnPanel: View {
     var body: some View {
         Fitting {
             VStack(alignment: .leading, spacing: 0) {
-                if let id = path.last { topic(id, back: true) } else {
-                    switch start {
-                    case .moment(let m): moment(m)
-                    case .topic(let id): topic(id, back: false)
-                    case .list: list
-                    }
-                }
+                if path.last == Self.all { list } else if let id = path.last { topic(id) } else { situation(moment) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20)
@@ -80,24 +69,25 @@ struct LearnPanel: View {
 
     private func find(_ id: String) -> Topic? { model.topics.first { $0.id == id } }
 
-    // MARK: Moment
+    // MARK: Situation
 
-    @ViewBuilder private func moment(_ m: Moment) -> some View {
+    @ViewBuilder private func situation(_ m: Moment) -> some View {
         Text(m.title).font(.system(size: 22, weight: .heavy)).kerning(-0.6)
-        Text("\(day(m)) \(m.span)").font(.system(size: 13)).foregroundStyle(Theme.ink2).monospacedDigit().padding(.top, 2)
-        own(m).padding(8).background(Theme.card, in: .rect(cornerRadius: 18)).padding(.top, 12)
-        if cause == nil, let w = m.why { Text(w).font(.system(size: 14.5)).fixedSize(horizontal: false, vertical: true).padding(.top, 10).padding(.horizontal, 2) }
+        Text("\(day(m)) \(m.span)").font(.system(size: 13)).foregroundStyle(Theme.learnInk).monospacedDigit().padding(.top, 2)
+        own(m, height: 150).padding(.top, 10)
+        if let w = m.why { Text(w).font(.system(size: 14.5)).fixedSize(horizontal: false, vertical: true).padding(.top, 10).padding(.horizontal, 2) }
         LearnCard {
+            LearnLabel().padding(.bottom, 6)
             if let id = cause ?? m.cause, let t = find(id) {
                 Text(t.title).font(Theme.serif(21, .bold))
                 Text(t.sub).font(.system(size: 14.5)).foregroundStyle(Theme.learnInk).fixedSize(horizontal: false, vertical: true)
-                tips(t).padding(.top, 10)
+                tips(t).padding(.top, 8)
                 line
                 row("Mehr dazu") { go(id) }
                 line
                 fold("other", "Andere Gründe") {
-                    ForEach(m.others.filter { $0.id != cause }, id: \.id) { o in row(o.label, small: true) { pick(o.id) } }
                     if cause != nil, let c = m.cause, let t = find(c) { row(t.title, small: true) { pick(nil) } }
+                    ForEach(m.others.filter { $0.id != cause }, id: \.id) { o in row(o.label, small: true) { pick(o.id) } }
                 }
             } else {
                 Text("Was war da los?").font(Theme.serif(21, .bold)).padding(.bottom, 6)
@@ -112,7 +102,8 @@ struct LearnPanel: View {
                 }
             }
         }
-        .padding(.top, 16)
+        .padding(.top, 14)
+        LearnCard { row("Alle Themen") { go(Self.all) } }.padding(.top, 10)
     }
 
     private func pick(_ id: String?) {
@@ -125,38 +116,36 @@ struct LearnPanel: View {
         return c.isDateInToday(d) ? "Heute," : c.isDateInYesterday(d) ? "Gestern," : d.formatted(.dateTime.weekday(.wide)) + ","
     }
 
-    // Eigene Kurve: der Moment mit 90 Minuten davor und danach.
-    private func own(_ m: Moment) -> some View {
+    // Eigene Kurve: die Situation mit 90 Minuten davor und danach.
+    private func own(_ m: Moment, height: CGFloat) -> some View {
         let a: Double = m.start / 1000 - 5400, b: Double = min(m.end / 1000 + 5400, Date.now.timeIntervalSince1970)
         let pts = model.history.map { ($0.date.timeIntervalSince1970, $0.value) }.filter { $0.0 >= a && $0.0 <= b }
         let step: Double = b - a > 6 * 3600 ? 7200 : 3600, off = Double(TimeZone.current.secondsFromGMT())
         let first: Double = ((a + off) / step).rounded(.up) * step - off
         let ticks: [Topic.Tick] = stride(from: first, through: b, by: step).map { Topic.Tick(t: $0, label: ($0 * 1000).clock) }
-        return LearnCurve(from: a, to: b, points: pts, ticks: ticks, band: (m.start / 1000)...(m.end / 1000)).frame(height: 150)
+        return LearnCurve(from: a, to: b, points: pts, ticks: ticks, band: (m.start / 1000)...(m.end / 1000)).frame(height: height)
             .accessibilityElement().accessibilityLabel("Eigene Kurve, \(m.title), \(m.span)")
+            .padding(8).background(Theme.learnCard, in: .rect(cornerRadius: 18))
     }
 
     // MARK: Thema
 
-    @ViewBuilder private func topic(_ id: String, back: Bool) -> some View {
+    @ViewBuilder private func topic(_ id: String) -> some View {
         if let t = find(id) {
             let o = t.options[min(option, t.options.count - 1)]
             let other: Topic.Option? = t.options.count > 1 ? t.options[option == 0 ? 1 : 0] : nil
             let main = o.points.map { ($0[0], $0[1]) }, ghost = (other?.points ?? []).map { ($0[0], $0[1]) }
-            HStack(spacing: 8) {
-                if back {
-                    Button { go(nil) } label: { FolioIcon(icon: .back, size: 20, color: Theme.learnInk).frame(width: 34, height: 34).contentShape(.rect) }
-                        .buttonStyle(Press()).accessibilityLabel("Zurück").padding(.leading, -8)
-                }
-                LearnLabel()
-                Spacer()
-                Text(t.level).font(Theme.mono(10)).foregroundStyle(Theme.learnInk)
-            }
-            .frame(height: 34)
+            head { Text(t.level).font(Theme.mono(10)).foregroundStyle(Theme.learnInk) }
             Text(t.title).font(Theme.serif(26, .bold)).fixedSize(horizontal: false, vertical: true)
             Text(t.sub).font(.system(size: 15)).foregroundStyle(Theme.learnInk).fixedSize(horizontal: false, vertical: true).padding(.top, 2)
-            if t.options.count > 1 { Seg(options: t.options.enumerated().map { (label: $0.element.name, value: $0.offset) }, value: $option).padding(.top, 12) }
-            LearnCard(label: false) {
+            // Die eigene Kurve bleibt dabei, das Beispiel steht darunter zum Vergleichen.
+            if id == (cause ?? moment.cause) {
+                caption("Bei dir · \(moment.title)")
+                own(moment, height: 118)
+            }
+            caption("Typisch")
+            if t.options.count > 1 { Seg(options: t.options.enumerated().map { (label: $0.element.name, value: $0.offset) }, value: $option).padding(.bottom, 10) }
+            LearnCard {
                 LearnCurve(from: t.from, to: t.to, points: main, other: ghost, ticks: t.ticks, marks: o.marks.map { ($0.t, $0.value) })
                     .frame(height: 190).accessibilityElement().accessibilityLabel("Beispielkurve: \(o.name)")
                 if let other { Text("● \(o.name)   ○ \(other.name)").font(.system(size: 12)).foregroundStyle(Theme.learnInk).padding(.top, 2) }
@@ -177,20 +166,19 @@ struct LearnPanel: View {
                     .accessibilityElement(children: .combine)
                 }
             }
-            .padding(.top, 12)
             if t.emergency {
                 Text("**Bewusstlos:** nichts in den Mund geben, Glukagon (Nasenspray oder Spritze), 112 rufen.").font(.system(size: 14))
                     .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(14)
                     .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.low, lineWidth: 1.5)).padding(.top, 10)
             }
-            LearnCard(label: false) {
+            LearnCard {
                 Text("Warum").font(Theme.serif(17, .bold))
                 Text(t.why).font(.system(size: 15)).fixedSize(horizontal: false, vertical: true).padding(.top, 2)
                 Text("Was man anpassen kann").font(Theme.serif(17, .bold)).padding(.top, 16)
                 tips(t).padding(.top, 2)
             }
             .padding(.top, 10)
-            LearnCard(label: false) {
+            LearnCard {
                 fold("person", "Von Person zu Person") { text(t.person) }
                 if let r = t.reports { line; fold("reports", "Was andere berichten") { text(r); links(t.reportLinks) } }
                 line
@@ -205,9 +193,9 @@ struct LearnPanel: View {
     // MARK: Liste
 
     @ViewBuilder private var list: some View {
-        LearnLabel().frame(height: 34)
+        head { EmptyView() }
         Text("Alle Themen").font(Theme.serif(26, .bold))
-        LearnCard(label: false) {
+        LearnCard {
             ForEach(Array(model.topics.enumerated()), id: \.element.id) { i, t in
                 if i > 0 { line }
                 row(t.title) { go(t.id) }
@@ -217,6 +205,20 @@ struct LearnPanel: View {
     }
 
     // MARK: Bausteine
+
+    private func head(@ViewBuilder _ trailing: () -> some View) -> some View {
+        HStack {
+            Button { go(nil) } label: { FolioIcon(icon: .back, size: 20, color: Theme.learnInk).frame(width: 34, height: 34).contentShape(.rect) }
+                .buttonStyle(Press()).accessibilityLabel("Zurück").padding(.leading, -8)
+            Spacer()
+            trailing()
+        }
+        .frame(height: 34)
+    }
+
+    private func caption(_ s: String) -> some View {
+        Text(s.uppercased()).font(Theme.mono(10)).tracking(1.4).foregroundStyle(Theme.learnInk).padding(.top, 16).padding(.bottom, 7).padding(.horizontal, 2)
+    }
 
     private var line: some View { Rectangle().fill(Theme.hair).frame(height: 1) }
 
@@ -274,29 +276,25 @@ struct LearnPanel: View {
     }
 }
 
-// Kennzeichen des Bereichs: einmal je Blatt, statt Absicherung in jedem Satz.
+// Einmal je Karte, statt Absicherung in jedem Satz.
 struct LearnLabel: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "book.fill").font(.system(size: 11, weight: .semibold))
-            Text("WISSEN · ALLGEMEIN").font(Theme.mono(10, .semibold)).tracking(1.4)
+            Text("MÖGLICHE ERKLÄRUNG").font(Theme.mono(10, .semibold)).tracking(1.4)
         }
         .foregroundStyle(Theme.learnInk)
-        .accessibilityElement(children: .ignore).accessibilityLabel("Wissen, allgemein")
+        .accessibilityElement(children: .ignore).accessibilityLabel("Mögliche Erklärung")
     }
 }
 
 struct LearnCard<Content: View>: View {
-    var label = true
     @ViewBuilder var content: Content
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if label { LearnLabel().padding(.bottom, 8) }
-            content
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(Theme.learn, in: .rect(cornerRadius: 18))
+        VStack(alignment: .leading, spacing: 0) { content }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .background(Theme.learnCard, in: .rect(cornerRadius: 18))
     }
 }
 
@@ -318,7 +316,7 @@ struct LearnCurve: View {
             let y = { (v: Double) -> CGFloat in padT + h - CGFloat(log(v / lo) / log(top / lo)) * h }
             ctx.fill(Path(CGRect(x: padL, y: y(180), width: w, height: y(70) - y(180))), with: .color(Theme.ink.opacity(0.06)))
             if let b = band {
-                ctx.fill(Path(roundedRect: CGRect(x: x(b.lowerBound) - 4, y: padT - 12, width: x(b.upperBound) - x(b.lowerBound) + 8, height: h + 12), cornerRadius: 8), with: .color(Theme.range.opacity(0.2)))
+                ctx.fill(Path(roundedRect: CGRect(x: x(b.lowerBound) - 4, y: padT - 12, width: x(b.upperBound) - x(b.lowerBound) + 8, height: h + 12), cornerRadius: 8), with: .color(Theme.learnInk.opacity(0.2)))
             }
             for (v, c) in [(70.0, Theme.low), (180.0, Theme.high)] {
                 var p = Path(); p.move(to: CGPoint(x: padL, y: y(v))); p.addLine(to: CGPoint(x: padL + w, y: y(v)))

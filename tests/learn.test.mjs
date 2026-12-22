@@ -24,7 +24,7 @@ test('Kurve bleibt zwischen den Stützpunkten ohne Überschwinger',()=>{
  for(let t=0;t<=30;t+=.5)assert.ok(f(t)>=99.999&&f(t)<=200.001);assert.equal(f(10),200);
 });
 test('Jeder Grund wird ein Satz; ohne Grund bleibt er leer, Auswahl enthält nie den genannten Grund',()=>{
- const m={start:now-5*36e5,end:now-4*36e5,value:190,from:120,also:[{id:'kath',why:{days:4}}]},w={late:20,name:'Pizza',fat:38,after:290,low:58,gap:50,at:now-6*36e5,minutes:60,days:4};
+ const m={start:now-5*36e5,end:now-4*36e5,at:now-4*36e5,value:190,from:120,also:[{id:'kath',why:{days:4}}]},w={late:20,name:'Pizza',fat:38,after:290,low:58,gap:50,at:now-6*36e5,minutes:60,days:4};
  for(const cause of ['abstand','pizza','druck','auf','dawn','warten','stapel','lauf','kraft','kath'])for(const kind of ['rise','low']){
   const e=explain({...m,kind,cause,why:w},tz);
   assert.ok(e.why.endsWith('.')&&!/undefined|NaN|null/.test(JSON.stringify(e)),cause);assert.ok(!e.others.some(o=>o.id===cause)&&e.others.every(o=>T[o.id]&&o.label));
@@ -32,11 +32,12 @@ test('Jeder Grund wird ein Satz; ohne Grund bleibt er leer, Auswahl enthält nie
  const none=explain({...m,kind:'rise',cause:null,why:null,also:[]},tz);
  assert.equal(none.cause,null);assert.equal(none.why,null);assert.equal(none.title,'Anstieg um 70');assert.equal(none.span,'07:00 bis 08:00');
 });
-test('Letzte 48 h und häufigstes Thema; im Bündel gleich',async()=>{
+test('Letzte 48 h mit Häufigkeit; im Bündel gleich',async()=>{
  const d=demoData({now,tz}).data,l=learnNow(d,{now,tz});
- assert.ok(l.moments.every(m=>m.end>=now-2*DAY&&m.end<now));assert.match(l.often.text,/^An \d+ von \d+ Tagen/);assert.ok(T[l.often.id]);
+ assert.ok(l.length&&l.every(m=>m.end>=now-2*DAY&&m.end<now&&m.at>=m.start&&m.at<=m.end));
+ assert.ok(l.some(m=>/Das war an \d+ von 14 Tagen so\.$/.test(m.why||'')));assert.ok(l.every(m=>m.cause||m.why===null));
  const ctx=vm.createContext({});vm.runInContext(await bundle(),ctx);const E=vm.runInContext('HazeEngine',ctx);
- assert.deepEqual(JSON.parse(E.learn('{}')),{moments:[],often:null});assert.equal(JSON.parse(E.topics()).length,18);
+ assert.equal(E.learn('{}'),'[]');assert.equal(JSON.parse(E.topics()).length,18);
  E.demo(JSON.stringify({now,zone:tz}));const t0=performance.now(),r=JSON.parse(E.learn(JSON.stringify({now})));
- assert.ok(performance.now()-t0<1500);assert.ok(r.often);
+ assert.ok(performance.now()-t0<1500);assert.ok(r.length);
 });

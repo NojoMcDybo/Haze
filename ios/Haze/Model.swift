@@ -37,9 +37,8 @@ final class Model {
     var body: LoadResult.Body?
     // Verlauf auf „Jetzt“: 48 h Glukose, Schlaf, Training, Essen und Bolus (Meals.refresh lädt ihn mit).
     var timeline: Timeline? { didSet { mergeHistory() } }
-    // Momente der letzten 48 h, das häufigste Thema der letzten 14 Tage und alle Themen (Learn.swift).
+    // Situationen der letzten 48 h für die Zeichen im Verlauf und alle Themen dazu (Learn.swift).
     var moments: [Moment] = []
-    var often: LearnNow.Often?
     var topics: [Topic] = []
     // Punkte für den Graphen: ältere Werte aus dem Verlauf, ab dem ersten neueren Wert aus `recent` (immer der neueste Stand).
     private(set) var history: [Point] = []

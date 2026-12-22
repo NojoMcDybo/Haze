@@ -214,7 +214,7 @@ final class Meals {
         // Verlauf auf „Jetzt“ (48 h) mit denselben Einträgen, damit eine neue Mahlzeit gleich dort erscheint.
         await loadTimeline()
         await loadTopics()
-        if let l = try? await engine.learn(Self.payload(logged)) { model?.moments = l.moments; model?.often = l.often }
+        if let l = try? await engine.learn(Self.payload(logged)) { model?.moments = l }
     }
 
     // Themen hängen nicht an den Daten: einmal, auf der eigenen Engine.

@@ -1,7 +1,7 @@
 // Momente und Themen für die App als fertige Sätze. Zwei Teile, die in der App getrennt aussehen: Fakten aus den eigenen
-// Daten (title, span, why) und allgemeines Wissen (Thema, Tipps). Keine Mengen, keine Dosis.
+// Daten (title, span, why mit Häufigkeit) und allgemeines Wissen (Thema, Tipps). Keine Mengen, keine Dosis.
 import {MIN,addDays,dayKey,dayStart,minuteOfDay} from '../analysis/time.mjs';
-import {moments,firstTopic} from '../analysis/moments.mjs';
+import {moments} from '../analysis/moments.mjs';
 import {T,Q,EV,A} from './topics.mjs';
 
 const pad=n=>String(n).padStart(2,'0'),hhmm=m=>pad(Math.floor(m/60))+':'+pad(Math.round(m%60));
@@ -23,21 +23,17 @@ const WHY={
  kraft:()=>'Der Anstieg begann bei einem harten Training.',
  kath:(w)=>`Dein Katheter war an Tag ${w.days}.`,
 };
-export function explain(m,tz){
+export function explain(m,tz,often=null){
  const others=[...new Set([...m.also.map(a=>a.id),...OTHER[m.kind]])].filter(id=>id!==m.cause);
- return {id:`${m.kind}:${m.start}`,kind:m.kind,start:m.start,end:m.end,title:m.kind==='rise'?`Anstieg um ${Math.round(m.value-m.from)}`:`Tief bis ${Math.round(m.value)}`,
-  span:`${clock(m.start,tz)} bis ${clock(m.end,tz)}`,cause:m.cause,why:m.cause?WHY[m.cause](m.why,m,tz):null,others:others.slice(0,5).map(id=>({id,label:ASK[id]??T[id].t}))};
+ return {id:`${m.kind}:${m.start}`,kind:m.kind,start:m.start,end:m.end,at:m.at,value:Math.round(m.value),title:m.kind==='rise'?`Anstieg um ${Math.round(m.value-m.from)}`:`Tief bis ${Math.round(m.value)}`,
+  span:`${clock(m.start,tz)} bis ${clock(m.end,tz)}`,cause:m.cause,why:m.cause?WHY[m.cause](m.why,m,tz)+(often?` ${often}`:''):null,others:others.slice(0,5).map(id=>({id,label:ASK[id]??T[id].t}))};
 }
-/** Momente der letzten Stunden für „Jetzt“ und das häufigste Thema der letzten Tage für die Auswertung. */
+/** Momente der letzten Stunden für „Jetzt“, dazu, an wie vielen der letzten Tage derselbe Grund vorkam. */
 export function learnNow(data,{logged=[],now=Date.now(),tz,hours=48,days=14}={}){
- const from=dayStart(addDays(dayKey(now,tz),1-days),tz),all=moments(data,{logged,from,now,tz}),first=firstTopic(all,tz);
- let often=null;
- if(first){
-  const mine=all.filter(m=>m.cause===first.id),of=new Set(data.glucose.filter(g=>g.time>=from&&g.time<=now).map(g=>dayKey(g.time,tz))).size;
-  const rises=mine.filter(m=>m.kind==='rise'),mean=rises.length?Math.round(rises.reduce((s,m)=>s+m.value-m.from,0)/rises.length):null;
-  often={id:first.id,title:T[first.id].t,text:`An ${first.days} von ${of} Tagen${mean?`, im Mittel um ${mean} mg/dL`:''}`};
- }
- return {moments:all.filter(m=>m.end>=now-hours*60*MIN).map(m=>explain(m,tz)),often};
+ const from=dayStart(addDays(dayKey(now,tz),1-days),tz),all=moments(data,{logged,from,now,tz});
+ const of=new Set(data.glucose.filter(g=>g.time>=from&&g.time<=now).map(g=>dayKey(g.time,tz))).size;
+ const often=cause=>{const n=new Set(all.filter(m=>m.cause===cause).map(m=>dayKey(m.at,tz))).size;return n>1?`Das war an ${n} von ${of} Tagen so.`:null;};
+ return all.filter(m=>m.end>=now-hours*60*MIN).map(m=>explain(m,tz,m.cause&&often(m.cause)));
 }
 
 // Monotone kubische Interpolation (Fritsch-Carlson): keine erfundenen Überschwinger zwischen den Stützpunkten.

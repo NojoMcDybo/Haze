@@ -7,7 +7,9 @@ final class UI {
     enum Kind: Equatable { case ok, view, sim, low, link }
     struct Toast: Equatable { let id = UUID(); let kind: Kind; let text: String }
     struct Remark: Equatable { let id = UUID(); let who: String; let text: String }
-    enum Panel: Hashable { case settings, consent, detail(String), ketone, quick, mealResult, meal(String), learn(LearnPanel.Start) }
+    enum Panel: Hashable { case settings, consent, detail(String), ketone, quick, mealResult, meal(String), learn(Moment)
+        var isLearn: Bool { if case .learn = self { true } else { false } }
+    }
 
     var toast: Toast?
     var remark: Remark?
@@ -229,14 +231,14 @@ struct RootView: View {
                 case .quick: QuickMenu()
                 case .mealResult: MealResult()
                 case .meal(let id): MealPanel(id: id)
-                case .learn(let start): LearnPanel(start: start)
+                case .learn(let m): LearnPanel(moment: m)
                 }
             }
             .padding(.bottom, 40)
         }
         .frame(maxWidth: .infinity)
         .background(alignment: .top) {
-            UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26).fill(Theme.paper)
+            UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26).fill(p.isLearn ? Theme.learn : Theme.paper)
                 .padding(.bottom, -120)
                 .shadow(color: .black.opacity(0.18), radius: 24, y: -4)
         }
