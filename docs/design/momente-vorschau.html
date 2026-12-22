@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Haze iPhone – Vorschau Wissen</title>
+<title>Haze iPhone – Vorschau Momente</title>
 <style>
 /* Stil wie feinschliff-vorschau.html (Farben aus Theme in HazeApp.swift). Alle Kurven sind gezeichnete Beispiele, keine Messwerte. */
 :root{--paper:#1c1c1e;--card:#242426;--sink:#2c2c2e;--ink:#f5f5f7;--ink2:#a1a1a6;--ink3:#8a8a90;--hair:rgba(255,255,255,.12);--low:#ff7971;--high:#edbc56;--range:#75b8ff;--ok:#5fd39a;--on:#48484a;
@@ -17,7 +17,7 @@ h1{font-size:24px;letter-spacing:-.5px;margin:0 0 6px}h2{font-size:17px;margin:2
 .pick button[aria-pressed=true]{background:var(--ink);color:var(--paper)}.pick .lbl{width:100%;font:600 10.5px var(--mono);color:var(--ink3);letter-spacing:.1em;text-transform:uppercase;margin-top:6px}
 .phoneCol{position:sticky;top:16px}
 .phone{width:393px;height:852px;border-radius:55px;position:relative;overflow:hidden;box-shadow:0 0 0 10px #000,0 0 0 11px #333,0 30px 80px rgba(0,0,0,.5);background:var(--paper);color:var(--ink)}
-.phone.se{width:375px;height:667px;border-radius:22px}.phone.se .island,.phone.se .home{display:none}.phone.se .stat{top:3px;left:16px;right:14px;font-size:12px}.phone.se .scr{padding-top:26px}.phone.se .stat+.fade{height:22px}
+.phone.se{width:375px;height:667px;border-radius:22px}.phone.se .island,.phone.se .home{display:none}.phone.se .stat{top:3px;left:16px;right:14px;font-size:12px}.phone.se .scr{padding-top:26px}.phone.se .sheet{max-height:calc(100% - 306px)}.phone.se .stat+.fade{height:22px}
 @media(max-width:430px){.phone{transform:scale(.84);transform-origin:top center;margin-bottom:-136px}}
 .ic{flex:none;display:block}.island{position:absolute;top:11px;left:50%;transform:translateX(-50%);height:37px;width:126px;border-radius:20px;background:#000;z-index:50}
 .stat{position:absolute;top:18px;left:36px;right:30px;display:flex;justify-content:space-between;font-size:15px;font-weight:600;z-index:41}.fade{position:absolute;top:0;left:0;right:0;height:54px;background:var(--paper);z-index:40}
@@ -37,7 +37,8 @@ h1{font-size:24px;letter-spacing:-.5px;margin:0 0 6px}h2{font-size:17px;margin:2
 .rail{position:absolute;bottom:24px;left:50%;transform:translateX(-50%);display:flex;gap:7px;padding:9px 12px;border-radius:16px;background:var(--sink);z-index:45}.rail i{width:7px;height:7px;border-radius:4px;background:var(--ink3);opacity:.5}.rail .a{width:20px;background:var(--ink);opacity:1}
 .bl{font:600 10px var(--mono);padding:3px 7px;border-radius:7px;background:var(--sink);color:var(--ink2);white-space:nowrap}
 .det>summary{list-style:none;cursor:pointer}.det>summary::-webkit-details-marker{display:none}.det .plus{transition:transform .3s}.det[open] .plus{transform:rotate(45deg)}.det .body{padding:0 14px 14px;font-size:14px;line-height:1.45;color:var(--ink2)}.det+.det{border-top:.5px solid var(--hair)}.det .body a{color:var(--range);text-decoration:none}.det .body p{margin:0 0 8px}
-.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--card);border-radius:26px 26px 0 0;padding:10px 16px 30px;z-index:55;box-shadow:0 -10px 40px rgba(0,0,0,.35);max-height:66%;overflow-y:auto;scrollbar-width:none}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--card);border-radius:26px 26px 0 0;padding:10px 16px 30px;z-index:55;box-shadow:0 -10px 40px rgba(0,0,0,.35);max-height:calc(100% - 338px);overflow-y:auto;scrollbar-width:none}
+.shade{position:absolute;inset:0;background:rgba(0,0,0,.12);z-index:54}.sheet .grp{background:var(--sink)}
 .grab{width:36px;height:5px;border-radius:3px;background:var(--ink3);opacity:.5;margin:0 auto 12px}
 .in{animation:in .42s cubic-bezier(.22,.9,.24,1)}@keyframes in{from{transform:translateX(60px);opacity:0}}
 .up{animation:up .4s cubic-bezier(.22,.9,.24,1)}@keyframes up{from{transform:translateY(100%)}}
@@ -49,8 +50,8 @@ svg text{font-family:var(--mono)}
 <div class="wrap">
  <div class="phoneCol"><div class="phone" id="phone"></div></div>
  <div class="side">
-  <h1>Wissen: was den Zucker bewegt</h1>
-  <p>Neuer Bereich neben Jetzt, Auswertung und Körper. Er erklärt allgemein, was den Zucker hebt, senkt oder den Sensor täuscht. Alles im Telefon lässt sich antippen.</p>
+  <h1>Was war hier los?</h1>
+  <p>Haze erkennt auffällige Stellen in deiner Kurve, nennt einen möglichen Grund und sagt, was du anpassen kannst. Alles im Telefon lässt sich antippen. Die Werte sind erfunden.</p>
   <div class="pick" id="opts"></div>
   <div id="text"></div>
  </div>
@@ -174,12 +175,40 @@ const T={
      {n:'Blut',v:[[-10,120],[0,118],[16,90],[32,64],[42,58],[52,69],[66,98],[90,115]],m:[[42,'Tiefster Punkt','Etwa sechs Minuten früher als am Sensor.']]}],
   w:'Der Sensor misst zwischen den Zellen. Zucker braucht dorthin fünf bis sechs Minuten, dazu glätten die Geräte.',p:'In ruhigen Phasen fällt das nicht auf. Beim Sport, nach dem Essen und im Tief schon.'},
 };
-const KURZ=[['Stress','Der Puls steigt sicher, der Zucker nur manchmal. Im Labor blieb er nüchtern gleich und fiel nach dem Essen später ab.'],['Kaffee','Mit Koffein spürten in einer Studie 9 von 12 Menschen ein Tief deutlicher.'],['Zyklus','In der zweiten Zyklushälfte wirkt Insulin bei vielen schwächer. Studien sind sich nicht einig, wie stark.'],['Verhärtete Stellen','Wer immer an dieselbe Stelle spritzt, bekommt Knoten im Fettgewebe. Unerklärte Tiefs sind dann rund siebenmal häufiger.'],['Tiefs nicht mehr spüren','Viele Tiefs dämpfen die Warnzeichen. Zwei bis drei Wochen ohne Tief bringen sie meist zurück.'],['Honeymoon','Nach der Diagnose arbeitet die Bauchspeicheldrüse oft Monate weiter mit. Danach steigt der Bedarf, ohne dass man etwas falsch macht.']];
 const K={tief:['Bei Unterzucker','sos','--low'],hebt:['Hebt','up','--high'],senkt:['Senkt','down','--range'],essen:['Beim Essen','food','--ok'],taeuscht:['Täuscht den Sensor','eye','--ink2']};
-/* Ein Beispieltag, Mitternacht bis Mitternacht; [Minute, Kurztitel, Thema] */
-const TAG={r:[0,1440],c:0,v:[[0,128],[60,122],[95,120],[110,68],[125,64],[140,116],[190,114],[270,132],[380,162],[410,164],[445,186],[475,192],[520,208],[570,228],[640,178],[710,126],[750,120],[790,146],[830,152],[890,132],[990,146],[1035,138],[1080,96],[1098,66],[1108,62],[1130,98],[1160,116],[1200,122],[1260,138],[1330,172],[1400,212],[1440,218]],
- m:[[112,'Auf dem Sensor gelegen','druck'],[300,'Dawn-Phänomen','dawn'],[440,'Aufgestanden','auf'],[570,'Insulin erst beim Frühstück','abstand'],[815,'Mittag, danach spazieren','geh'],[1035,'Laufen','lauf'],[1104,'Tief: Traubenzucker','tief'],[1390,'Die Pizza meldet sich','pizza']]};
+/* Was man anpassen kann: Verhalten zuerst; alles rund um Insulin nur als Frage fürs Diabetesteam, nie als Menge. */
+const A={
+ tief:{a:[['Traubenzucker überall griffbereit','Jacke, Rucksack, Nachttisch, Sporttasche.'],['Donut für später aufheben','Süßes mit Fett passt, wenn der Wert wieder im Ziel ist.']],f:'Wie viel Traubenzucker passt zu mir und meiner Pumpe?'},
+ warten:{a:[['Portionen abzählen','Vorher einpacken, dann muss man im Tief nicht rechnen.'],['Wecker auf 15 Minuten','Erst danach entscheiden, ob noch etwas nötig ist.']],f:'Reicht mir im Tief eine kleinere Menge, weil die Pumpe schon bremst?'},
+ dawn:{a:[['Morgens vor dem Frühstück bewegen','Zehn Minuten gehen reichen für einen Versuch.'],['Mehrere Nächte vergleichen','Beginnt es jedes Mal um dieselbe Zeit, spricht das für Dawn.']],f:'Passt mein Basalprofil zwischen 3 und 7 Uhr?'},
+ auf:{a:[['Nach dem Aufstehen 10 bis 15 Minuten gehen','Locker, nicht hart. Hartes Training hebt den Wert eher.'],['Eine Woche mit und ohne vergleichen','So siehst du, ob es bei dir etwas bringt.']],f:'Der Anstieg kommt erst beim Aufstehen. Was können wir da ändern?'},
+ pizza:{a:[['Fett und Eiweiß mit eintragen','Dann zeigt Haze den späten Teil gleich in der Kurve.'],['Fettiges eher mittags','Der späte Anstieg liegt dann nicht im Schlaf.'],['Nach dem Essen eine Runde gehen','Hilft vor allem in den ersten Stunden.']],f:'Wie gehe ich bei fettigem Essen mit einem verzögerten Bolus um?'},
+ kraft:{a:[['Locker ausklingen lassen','Nach dem harten Teil noch ein paar Minuten ruhig bewegen.'],['Zu einer anderen Tageszeit trainieren','Nüchtern am Morgen steigt es eher.']],f:'Wie gehe ich mit Anstiegen durch hartes Training um?'},
+ krank:{a:[['Öfter messen und viel trinken','Auch wenn du kaum isst.'],['Ketone messen','Bei hohen Werten über Stunden, Übelkeit oder Bauchweh.']],f:'Was ist mein Plan für kranke Tage?'},
+ schlaf:{a:[['Den Tag nicht überbewerten','Nach einer kurzen Nacht sind höhere Werte normal.'],['Nach dem Frühstück gehen','Bewegung gleicht einen Teil aus.']],f:'Was mache ich an Tagen nach Schichtdienst oder kurzer Nacht?'},
+ kath:{a:[['Stelle ansehen','Rot, hart oder nass: Katheter wechseln.'],['Wechseltag festlegen','Zum Beispiel immer am dritten Tag nach dem Duschen.']],f:'Wie lange kann ich meinen Katheter tragen?'},
+ geh:{a:[['Nach dem Essen 15 Minuten gehen','Traubenzucker mitnehmen.']],f:'Worauf muss ich achten, wenn ich nach dem Bolus losgehe?'},
+ lauf:{a:[['Sportmodus vorher einschalten','Falls deine Pumpe einen hat.'],['Vor dem Schlafen auf den Wert schauen','Etwas zu essen ans Bett legen.']],f:'Was ändere ich in der Nacht nach langem Sport?'},
+ alk:{a:[['Beim Trinken etwas essen','Und vor dem Schlafen den Wert ansehen.'],['Jemandem Bescheid sagen','Und den Alarm laut stellen.']],f:'Wie gehe ich mit der Nacht und dem Vormittag nach Alkohol um?'},
+ sauna:{a:[['Nicht direkt nach dem Spritzen in die Hitze','Und Traubenzucker mitnehmen.']],f:'Was mache ich mit der Pumpe in der Sauna?'},
+ stapel:{a:[['Vor dem Nachlegen auf das aktive Insulin schauen','Die Pumpe zeigt, wie viel noch wirkt.'],['Uhr mitlaufen lassen','Nach einer Stunde ist das meiste noch unterwegs.']],f:'Stimmen Wirkdauer und Korrekturfaktor in meiner Pumpe?'},
+ abstand:{a:[['Früher ans Insulin denken','Zum Beispiel, wenn das Wasser kocht. Nicht bei tiefem Wert.'],['Mit Eiweiß oder Salat anfangen','Das Brot kommt dann später an.']],f:'Welcher Abstand zwischen Spritzen und Essen passt zu meinem Insulin?'},
+ folge:{a:[['Brot und Beilagen zuletzt essen','Ein Versuch über ein paar Mahlzeiten.']],f:'Lohnt sich das bei mir?'},
+ druck:{a:[['Sensor woanders setzen','Auf die Seite, auf der du nicht schläfst.'],['Im Zweifel mit dem Finger messen','Bevor du etwas isst.']],f:'Welche Stellen sind für meinen Sensor zugelassen?'},
+ lag:{a:[['Auf den Pfeil achten','Bei schnellen Wechseln zählt die Richtung mehr als die Zahl.'],['Passt das Gefühl nicht: Finger','Vor allem im Tief.']],f:'Wann soll ich zusätzlich mit dem Finger messen?'},
+};
+/* Beispieltag, 11:00 gestern bis 11:00 heute. h: möglicher Grund, d: was in den Daten dafür spricht, w: andere Gründe. */
+const TAG={r:[0,1440],c:660,v:[[0,124],[60,118],[95,122],[130,170],[165,212],[200,196],[260,140],[320,124],[350,128],[390,168],[420,196],[450,188],[500,142],[540,126],[590,150],[650,140],[720,146],[780,178],[830,204],[880,198],[940,158],[985,134],[1000,96],[1012,62],[1026,60],[1040,108],[1052,126],[1120,122],[1190,120],[1215,126],[1250,164],[1285,186],[1330,172],[1380,140],[1440,126]]};
+const MO=[
+ {a:95,b:165,t:'Anstieg um 90',u:'12:35 bis 13:45',h:'abstand',d:'Mittagessen um 12:30, der Bolus kam 22 Minuten später.',w:['kath','geh']},
+ {a:350,b:420,t:'Anstieg um 68',u:'16:50 bis 18:00',h:null,d:''},
+ {a:720,b:830,t:'Anstieg um 58',u:'23:00 bis 00:50',h:'pizza',d:'Pizza um 20:05 mit 38 g Fett, danach nichts mehr gegessen.',w:['kath','warten']},
+ {a:985,b:1040,t:'Kurz auf 60 gefallen',u:'03:25 bis 04:20',h:'druck',d:'Du hast geschlafen. Der Wert fiel steil und sprang gleich wieder zurück.',w:['lauf','stapel']},
+ {a:1200,b:1285,t:'Anstieg um 65',u:'07:00 bis 08:25',h:'auf',d:'Aufgewacht um 06:58, nichts gegessen, die Nacht davor war ruhig.',w:['dawn','schlaf','kath']},
+];
+const FRAGE=[['Essen ohne Eintrag','mahl'],['Stress oder Aufregung','stress'],['Hart trainiert','kraft'],['Ich werde krank','krank'],['Kurz geschlafen','schlaf']];
 
+window.T_=T;
 /* ---------- Kurven ---------- */
 // Monotone kubische Interpolation (Fritsch-Carlson): keine erfundenen Überschwinger zwischen den Stützpunkten.
 function curve(P){const n=P.length,d=[],m=[];for(let i=0;i<n-1;i++)d[i]=(P[i+1][1]-P[i][1])/(P[i+1][0]-P[i][0]);m[0]=d[0];m[n-1]=d[n-2];
@@ -197,6 +226,14 @@ function chart(T,f,g,M,sel,p=1,H=212){const W=($('#phone').clientWidth||393)-48,
  for(const [t,l] of ticks(T)){const X=x(t);if(X>pL+8&&X<pL+w-8)s+=`<text x="${X}" y="${H-6}" font-size="10" text-anchor="middle" fill="var(--ink2)">${l}</text>`}
  if(g)for(let i=0;i<=N;i++){const t=a+(b-a)*i/N;s+=`<circle cx="${x(t).toFixed(1)}" cy="${y(g(t)).toFixed(1)}" r="1.7" fill="none" stroke="var(--ink3)" stroke-width="1"/>`}
  for(let i=0;i<=N*p;i++){const t=a+(b-a)*i/N,v=f(t);s+=`<circle cx="${x(t).toFixed(1)}" cy="${y(v).toFixed(1)}" r="${R}" fill="${tone(v)}"/>`}
+ const act=i=>`role="button" tabindex="0" onclick="${T===TAG?'openM':'pickM'}(${i})" onkeydown="if(event.key==='Enter')${T===TAG?'openM':'pickM'}(${i})" style="cursor:pointer"`;
+ if(T===TAG){const on=S.Bildschirm!=='Verlauf'&&MO[S.mo];
+  if(on)s=s.replace('<circle',`<rect x="${x(on.a)-5}" y="${pT-12}" width="${x(on.b)-x(on.a)+10}" height="${h+12}" rx="8" fill="var(--range)" opacity=".2"/><circle`);
+  MO.forEach((m,i)=>{if(m.b>a+(b-a)*p+.01)return;const X0=x(m.a)-6,X1=x(m.b)+6,lb=`${m.t}, ${m.u}, ${m.h?'möglicher Grund: '+window.T_[m.h].t:'kein Grund gefunden'}`;
+   if(S.Hinweis==='Streifen')s+=`<g class="pin" aria-label="${esc(lb)}" ${act(i)}><rect x="${X0-4}" y="${pT-14}" width="${Math.max(44,X1-X0+8)}" height="${h+16}" fill="transparent"/><line x1="${X0+3}" x2="${X1-3}" y1="${pT+h+1}" y2="${pT+h+1}" stroke="var(${m.h?'--range':'--ink3'})" stroke-width="4" stroke-linecap="round" ${m.h?'':'stroke-dasharray="1 7"'}/></g>`;
+   else if(S.Hinweis==='Punkt'){const low=m.h==='druck',tp=low?1019:m.b,X=x(tp),Y=y(f(tp))+(low?20:-20),sel=on===m;
+    s+=`<g class="pin" aria-label="${esc(lb)}" ${act(i)}><circle cx="${X}" cy="${Y}" r="22" fill="transparent"/><circle cx="${X}" cy="${Y}" r="8.500" fill="var(${sel?'--range':'--card'})" stroke="var(${m.h?'--range':'--ink3'})" stroke-width="1.800"/>${m.h?`<circle cx="${X}" cy="${Y}" r="3" fill="var(${sel?'--card':'--range'})"/>`:`<text x="${X}" y="${Y+3.7}" font-size="10.500" font-weight="700" text-anchor="middle" fill="var(${sel?'--card':'--ink2'})">?</text>`}</g>`}
+   else s+=`<g class="pin" aria-label="${esc(lb)}" ${act(i)}><rect x="${X0-4}" y="${pT-14}" width="${Math.max(44,X1-X0+8)}" height="${h+16}" fill="transparent"/></g>`});return s+'</svg>'}
  const used=[];M.forEach((m,i)=>{const X=Math.min(Math.max(x(m[0]),pL+10),pL+w-10),Y=y(f(m[0]));if(m[0]>a+(b-a)*p+.01)return;
   // Nummer dahin, wo sie am wenigsten Punkte und keine andere Nummer verdeckt; sonst lieber über dem Punkt.
   const hit=v=>{let n=0;for(let j=0;j<=N;j++){const t=a+(b-a)*j/N;for(const q of g?[f,g]:[f])if(Math.hypot(x(t)-X,y(q(t))-v)<12.5)n++}return n+(used.some(u=>Math.hypot(u[0]-X,u[1]-v)<21)?50:0)};
@@ -207,24 +244,38 @@ const spark=T=>{const W=62,H=30,f=curve(T.o[0].v),y=v=>H-2-Math.log(Math.min(Mat
  for(let i=0;i<=15;i++){const v=f(T.r[0]+(T.r[1]-T.r[0])*i/15);s+=`<circle cx="${2+i*3.86}" cy="${y(v).toFixed(1)}" r="1.5" fill="${tone(v)}"/>`}return s+'</svg>'};
 
 /* ---------- Bildschirme ---------- */
-const O={Einstieg:['Tag + Liste','Hebt / Senkt','Fragen'],Bildschirm:['Übersicht','Thema','Im eigenen Verlauf'],Farbe:['dunkel','hell'],Gerät:['iPhone 13–16','iPhone SE']};
-const S={Einstieg:'Tag + Liste',Bildschirm:'Übersicht',Farbe:'dunkel',Gerät:'iPhone 13–16',id:'tief',o:0,m:null,seg:'hebt',mark:null,sheet:true};
-const chrome=`<div class="stat"><span>19:04</span><span>●●● ▮</span></div><div class="fade"></div><div class="island"></div><div class="home"></div>`;
-const rail=i=>`<div class="rail" aria-hidden="true">${[0,1,2,3].map(j=>`<i class="${j===i?'a':''}"></i>`).join('')}</div>`;
-const line=(id,q)=>{const t=T[id];return `<button class="ln" onclick="openT('${id}')"><span style="color:var(${K[t.k][2]});flex:none">${ic(K[t.k][1],19)}</span><span class="tx"><div class="tt">${q?t.q:t.t}</div><div class="sm">${q?t.t:t.s}</div></span>${q?'':spark(t)}<span style="color:var(--ink3)">${ic('chev',14)}</span></button>`};
-const list=(k,q)=>`<div class="grp">${Object.keys(T).filter(i=>T[i].k===k).map(i=>line(i,q)).join('')}</div>`;
-const kurz=`<div class="xs sec">Kurz erklärt</div><div class="grp">${KURZ.map(([a,b])=>`<details class="det"><summary class="ln"><span class="tx tt">${a}</span><span class="plus" style="color:var(--ink3)">${ic('plus',16)}</span></summary><div class="body">${b}</div></details>`).join('')}</div>`;
-const foot=`<p class="sm" style="margin:16px 4px 0">Allgemeines Wissen, keine Beratung. Die Kurven sind gezeichnete Beispiele. Bei dir kann es anders aussehen.</p>`;
-const head=`<div style="font-size:28px;font-weight:800;letter-spacing:-.8px;margin-bottom:12px">Wissen</div>`;
-const seg=(a,on,fn)=>`<div class="seg" role="group"><i class="ind"></i>${a.map(([v,l])=>`<button class="${v===on?'on':''}" aria-pressed="${v===on}" onclick="${fn}(${typeof v==='number'?v:`'${v}'`},this)">${l}</button>`).join('')}</div>`;
-function uebersicht(){
- if(S.Einstieg==='Tag + Liste')return `<div class="scr" id="scr">${head}<div class="card"><div class="row" style="padding:0 8px 4px"><span class="tt" style="font-weight:700">Ein Tag, acht Momente</span><span class="bl">Beispiel</span></div><div id="ch"></div></div>
-  <div class="grp" id="mom" style="margin-top:10px"></div>${['tief','hebt','senkt','essen','taeuscht'].map(k=>`<div class="xs sec">${K[k][0]}</div>${list(k)}`).join('')}${kurz}${foot}</div>${rail(3)}`;
- if(S.Einstieg==='Hebt / Senkt')return `<div class="scr" id="scr">${head}${seg([['hebt','Hebt'],['senkt','Senkt'],['taeuscht','Täuscht']],S.seg,'setSeg')}<div style="height:12px"></div>${list(S.seg)}<div class="xs sec">Bei Unterzucker</div>${list('tief')}<div class="xs sec">Beim Essen</div>${list('essen')}${kurz}${foot}</div>${rail(3)}`;
- const G=[['Gerade tief',['tief','warten','stapel']],['Morgens',['dawn','auf','schlaf']],['Nach dem Essen',['geh','pizza','abstand','folge']],['Sport',['lauf','kraft']],['Nachts',['druck','alk']],['Einfach so höher oder tiefer',['krank','kath','sauna','lag']]];
- return `<div class="scr" id="scr">${head}${G.map(([a,ids],i)=>`<div class="xs sec" ${i?'':'style="margin-top:0"'}>${a}</div><div class="grp">${ids.map(i=>line(i,1)).join('')}</div>`).join('')}${kurz}${foot}</div>${rail(3)}`}
+const O={Bildschirm:['Verlauf','Moment','Kein Grund gefunden','Womit anfangen','Thema'],Hinweis:['Punkt','Streifen','Erst beim Halten'],Farbe:['dunkel','hell'],Gerät:['iPhone 13–16','iPhone SE']};
+const S={Bildschirm:'Verlauf',Hinweis:'Punkt',Farbe:'dunkel',Gerät:'iPhone 13–16',id:'auf',o:0,m:null,mo:4,cause:null,back:'Verlauf',more:false,ok:{},toast:''};
+const chrome=`<div class="stat"><span>11:00</span><span>●●● ▮</span></div><div class="fade"></div><div class="island"></div><div class="home"></div>`;
+const rail=i=>`<div class="rail" aria-hidden="true">${[0,1,2].map(j=>`<i class="${j===i?'a':''}"></i>`).join('')}</div>`;
+const seg=(a,on,fn)=>`<div class="seg" role="group"><i class="ind"></i>${a.map(([v,l])=>`<button class="${v===on?'on':''}" aria-pressed="${v===on}" onclick="${fn}(${v},this)">${l}</button>`).join('')}</div>`;
+const chev=`<span style="color:var(--ink3)">${ic('chev',14)}</span>`;
+const row=(t,u,fn,x='')=>`<button class="ln" onclick="${fn}"><span class="tx"><div class="tt">${t}</div>${u?`<div class="sm">${u}</div>`:''}</span>${x}${chev}</button>`;
+const fakt=(a,b)=>`<div class="ln" style="min-height:42px;padding:8px 14px"><span class="tx sm">${a}</span><span style="font-size:14px;font-weight:600;text-align:right">${b}</span></div>`;
+const tipp=(a,b)=>`<div class="ln"><span class="tx"><div class="tt">${a}</div><div class="sm">${b}</div></span></div>`;
+const foot=`<p class="sm" style="margin:14px 4px 0">Allgemeines Wissen, keine Beratung. Die Kurven sind gezeichnete Beispiele. Bei dir kann es anders aussehen.</p>`;
+const jetzt=zu=>`<div class="scr" id="scr"><div style="font-size:28px;font-weight:800;letter-spacing:-.8px">haze<span style="color:var(--range)">.</span></div>
+ ${zu?'<div style="height:8px"></div>':`<div style="text-align:center;margin:${S.Gerät==='iPhone SE'?'4px 0 8px':'18px 0 20px'}"><span style="font-size:${S.Gerät==='iPhone SE'?56:76}px;font-weight:800;letter-spacing:-4px;line-height:1">126</span><div class="xs" style="letter-spacing:.16em;margin-top:8px">mg/dL</div></div>`}
+ <div class="card"><div id="ch"></div></div><p class="sm" style="margin:10px 4px 0;text-align:center">${S.toast||(S.Hinweis==='Erst beim Halten'?'Stelle im Verlauf halten: „Was war hier?“':'')}</p></div>${rail(0)}`;
+const patt=m=>m.h==='auf'?'an 6 von 14 Tagen':m.h==='pizza'?'3-mal in 14 Tagen':m.h==='abstand'?'an 5 von 14 Tagen':m.h==='druck'?'2-mal in 14 Tagen':'';
+const anpassen=id=>`<div class="xs sec">Was du anpassen kannst</div><div class="grp in2">${A[id].a.map(([a,b])=>tipp(a,b)).join('')}</div>
+ <div class="xs sec">Frage fürs Diabetesteam</div><button class="grp in2 ln" onclick="merk(this)"><span class="tx" style="font-size:15px;line-height:1.35">„${A[id].f}“</span><span class="tk" style="color:var(--range);font-weight:600;font-size:14px">Merken</span></button>`;
+const sheet=h=>`<div class="shade" onclick="S.Bildschirm='Verlauf';S.more=false;draw()"></div><div class="sheet up" id="sh"><div class="grab"></div>${h}</div>`;
+function moment(){const m=MO[S.mo],id=S.cause||m.h;
+ if(!id)return frage(m);
+ return jetzt(1)+sheet(`<div class="sm">${m.t} · ${m.u}</div><div style="font-size:23px;font-weight:800;letter-spacing:-.5px;line-height:1.2;margin:2px 0 4px">Vielleicht: ${T[id].t}</div><div class="sm" style="font-size:15px">${T[id].s}</div>
+ ${S.cause?'':`<div class="grp in2" style="margin-top:12px;padding:11px 14px;font-size:15px;line-height:1.4"><b>Dafür spricht:</b> ${m.d} <span style="color:var(--ink2)">Kam ${patt(m)} vor.</span></div>`}
+ ${anpassen(id)}
+ <div class="grp in2" style="margin-top:20px">${row('Mehr darüber lernen','Kurve, Grund, Belege',`lern('${id}')`)}${m.w&&!S.cause?`<details class="det"><summary class="ln"><span class="tx tt">Passt nicht?</span><span class="plus" style="color:var(--ink3)">${ic('plus',16)}</span></summary>${m.w.map(i=>row(T[i].t,T[i].s,`S.cause='${i}';draw()`)).join('')}${row('Etwas anderes','',`S.mo=1;S.cause=null;S.Bildschirm='Kein Grund gefunden';draw()`)}</details>`:''}</div>`)}
+function frage(m){return jetzt(1)+sheet(`<div class="sm">${m.t} · ${m.u}</div><div style="font-size:23px;font-weight:800;letter-spacing:-.5px;line-height:1.2;margin:2px 0 4px">Haze findet keinen Grund</div><div class="sm" style="font-size:15px">Das kommt oft vor. Weißt du noch, was war?</div>
+ <div class="grp in2" style="margin-top:14px">${FRAGE.map(([t,i])=>row(t,'',i==='mahl'?`ohne('Mahlzeit nachtragen öffnet sich mit 16:50 Uhr.')`:i==='stress'?`ohne('Als Stress gemerkt. Der Puls steigt dabei sicher, der Zucker nur manchmal.')`:`S.cause='${i}';S.Bildschirm='Moment';draw()`)).join('')}${row('Weiß ich nicht','Haze fragt zu diesem Moment nicht mehr.',`ohne('Alles gut. Manche Anstiege bleiben ohne Grund.')`)}</div>`)}
+const anfang=()=>`<div class="scr" id="scr"><div style="font-size:28px;font-weight:800;letter-spacing:-.8px;margin-bottom:12px">Auswertung</div>
+ <div class="grp">${[['Im Ziel','71 %'],['Darunter','2 %'],['Mittelwert','148 mg/dL']].map(([a,b])=>fakt(a,b)).join('')}</div>
+ <div class="xs sec">Kommt oft vor</div><div class="grp"><button class="ln" onclick="S.mo=4;S.cause=null;S.Bildschirm='Moment';draw()">${spark(T.auf)}<span class="tx"><div class="tt">Anstieg nach dem Aufstehen</div><div class="sm">An 6 von 14 Tagen, im Mittel 58 mg/dL</div></span>${chev}</button></div>
+ <p class="sm" style="margin:8px 4px 0">Ein guter Punkt zum Anfangen. Haze zeigt immer nur ein Thema, das nächste kommt, wenn dieses seltener wird.</p>
+ <div class="xs sec">Zum Nachlesen</div><div class="grp"><details class="det"><summary class="ln"><span class="tx tt">Alle Themen</span><span class="sm">${Object.keys(T).length}</span><span class="plus" style="color:var(--ink3)">${ic('plus',16)}</span></summary>${Object.keys(T).map(i=>row(T[i].t,'',`lern('${i}')`)).join('')}</details></div></div>${rail(1)}`;
 function thema(){const t=T[S.id],ln=k=>`<a href="${Q[k][1]}" target="_blank" rel="noopener">${Q[k][0]}</a>`;
- return `<div class="scr in" id="scr"><div class="row" style="height:34px;margin-bottom:6px"><button onclick="S.Bildschirm='Übersicht';draw()" aria-label="Zurück" style="color:var(--range);display:flex;align-items:center;gap:2px;font-size:15px;padding:6px 8px 6px 0">${ic('back',20)}Wissen</button><span class="bl">${EV[t.ev]}</span></div>
+ return `<div class="scr in" id="scr"><div class="row" style="height:34px;margin-bottom:6px"><button onclick="S.Bildschirm=S.back;draw()" aria-label="Zurück" style="color:var(--range);display:flex;align-items:center;gap:2px;font-size:15px;padding:6px 8px 6px 0">${ic('back',20)}Zurück</button><span class="bl">${EV[t.ev]}</span></div>
  <div style="font-size:24px;font-weight:800;letter-spacing:-.6px;line-height:1.15">${t.t}</div><div class="sm" style="margin:4px 0 12px;font-size:15px">${t.s}</div>
  ${t.o.length>1?seg(t.o.map((o,i)=>[i,o.n]),S.o,'setO'):''}
  <div class="card" style="margin-top:10px"><div id="ch"></div>${t.o.length>1?`<div class="sm" id="leg" style="padding:2px 8px 4px;font-size:12px"></div>`:''}</div>
@@ -233,35 +284,36 @@ function thema(){const t=T[S.id],ln=k=>`<a href="${Q[k][1]}" target="_blank" rel
  <div class="grp" style="margin-top:12px"><details class="det" open><summary class="ln"><span class="tx tt">Von Person zu Person</span><span class="plus" style="color:var(--ink3)">${ic('plus',16)}</span></summary><div class="body">${t.p}</div></details>
  ${t.x?`<details class="det"><summary class="ln"><span class="tx tt">Was andere berichten</span><span class="plus" style="color:var(--ink3)">${ic('plus',16)}</span></summary><div class="body"><p>${t.x}</p>${t.exp.map(ln).join('<br>')}</div></details>`:''}
  <details class="det"><summary class="ln"><span class="tx tt">Belege</span><span class="plus" style="color:var(--ink3)">${ic('plus',16)}</span></summary><div class="body">${t.src.map(ln).join('<br>')}</div></details></div>
- ${t.sos?`<div class="grp" style="margin-top:12px;padding:12px 14px;display:flex;gap:12px;box-shadow:inset 0 0 0 1px var(--low)"><span style="color:var(--low)">${ic('sos',20)}</span><span style="font-size:14px;line-height:1.45"><b>Bewusstlos:</b> nichts in den Mund geben, Glukagon (Nasenspray oder Spritze), 112 rufen.</span></div>`:''}${foot}</div>${rail(3)}`}
-const EIG={r:[0,600],c:0,v:[[0,142],[90,134],[170,128],[240,134],[320,156],[380,176],[430,188],[480,206],[540,190],[600,164]]};
-function eigen(){return `<div class="scr" id="scr" style="overflow:hidden"><div style="font-size:28px;font-weight:800;letter-spacing:-.8px">haze<span style="color:var(--range)">.</span></div><div class="card" style="margin-top:14px"><div class="row" style="padding:0 8px 4px"><span style="font-weight:700">Heute, 00:00 bis 10:00</span><span class="bl">simuliert</span></div><div id="ch"></div></div><p class="sm" style="margin:10px 4px">${S.sheet?'':'Eine Stelle im Verlauf halten, dann „Was kann das sein?“. '}</p>${S.sheet?'':`<button class="grp ln" onclick="S.sheet=true;draw()" style="justify-content:center;font-weight:600;color:var(--range)">Was kann das sein?</button>`}</div>
- ${S.sheet?`<div class="sheet up"><div class="grab"></div><div style="font-size:19px;font-weight:800;letter-spacing:-.4px">Anstieg zwischen 04:00 und 08:00</div><div class="sm" style="margin:4px 0 12px">Das steckt zu dieser Zeit oft dahinter. Haze bewertet deine Werte nicht, du entscheidest, was passt.</div>
- <div class="grp" style="background:var(--sink)">${[['dawn','Begann es schon im Schlaf?'],['auf','Begann es erst beim Aufstehen?'],['pizza','Gab es spät etwas Fettiges?'],['kath','Sitzt der Katheter schon länger?']].map(([i,q])=>`<div class="ln"><button class="tx" onclick="openT('${i}')"><div class="tt">${T[i].t}</div><div class="sm">${q}</div></button><button onclick="S.mark='${i}';S.sheet=false;draw()" style="color:var(--range);font-weight:600;font-size:14px;padding:10px 0 10px 8px">Eintragen</button></div>`).join('')}</div></div>`:rail(0)}`}
-
+ ${anpassen(S.id)}
+ ${t.sos?`<div class="grp" style="margin-top:12px;padding:12px 14px;display:flex;gap:12px;box-shadow:inset 0 0 0 1px var(--low)"><span style="color:var(--low)">${ic('sos',20)}</span><span style="font-size:14px;line-height:1.45"><b>Bewusstlos:</b> nichts in den Mund geben, Glukagon (Nasenspray oder Spritze), 112 rufen.</span></div>`:''}${foot}</div>`}
 /* ---------- Ablauf ---------- */
 let F=null,raf=0;
 const still=()=>matchMedia('(prefers-reduced-motion:reduce)').matches||document.hidden;
-const ctx=()=>S.Bildschirm==='Thema'?{t:T[S.id],f:curve(T[S.id].o[S.o].v),g:T[S.id].o.length>1?curve(T[S.id].o[S.o===0?1:0].v):null,M:T[S.id].o[S.o].m}:S.Bildschirm==='Übersicht'?{t:TAG,f:curve(TAG.v),g:null,M:TAG.m}:{t:EIG,f:curve(EIG.v),g:null,M:S.mark?[[S.mark==='auf'?430:S.mark==='pizza'?60:330,T[S.mark].t]]:[]};
+const ctx=()=>S.Bildschirm==='Thema'?{t:T[S.id],f:curve(T[S.id].o[S.o].v),g:T[S.id].o.length>1?curve(T[S.id].o[S.o===0?1:0].v):null,M:T[S.id].o[S.o].m}:{t:TAG,f:curve(TAG.v),g:null,M:[]};
 function paint(p=1){const c=ctx(),e=$('#ch');if(e)e.innerHTML=chart(c.t,F||c.f,c.g,c.M,S.m,p)}
 function anim(ms,step,end){cancelAnimationFrame(raf);if(still()){step(1);end&&end();return}const t0=performance.now();(function go(n){const k=Math.min(1,Math.max(0,(n-t0)/ms));step(k);if(k<1)raf=requestAnimationFrame(go);else end&&end()})(t0)}
-function moms(){const e=$('#mom');if(!e)return;const c=ctx(),day=S.Bildschirm==='Übersicht';
- e.innerHTML=c.M.map((m,i)=>`<button class="ln ${S.m===i?'on':''}" aria-pressed="${S.m===i}" onclick="${day?`openT('${m[2]}')`:`pickM(${i})`}" style="${day?'min-height:48px':'align-items:flex-start'}"><span class="nr">${i+1}</span><span class="tx"><div class="tt">${m[1]}</div>${day?(S.m===i?`<div class="sm">${T[m[2]].s}</div>`:''):`<div class="sm" style="margin-top:2px">${m[2]}</div>`}</span><span class="xs" style="text-transform:none;letter-spacing:0;padding-top:${day?0:3}px">${when(c.t,m[0])}</span>${day?`<span style="color:var(--ink3)">${ic('chev',14)}</span>`:''}</button>`).join('');
+function moms(){const e=$('#mom');if(!e)return;const c=ctx();
+ e.innerHTML=c.M.map((m,i)=>`<button class="ln ${S.m===i?'on':''}" aria-pressed="${S.m===i}" onclick="pickM(${i})" style="align-items:flex-start"><span class="nr">${i+1}</span><span class="tx"><div class="tt">${m[1]}</div><div class="sm" style="margin-top:2px">${m[2]}</div></span><span class="xs" style="text-transform:none;letter-spacing:0;padding-top:3px">${when(c.t,m[0])}</span></button>`).join('');
  const l=$('#leg');if(l){const t=T[S.id];l.innerHTML=`<b style="color:var(--ink)">●</b> ${t.o[S.o].n} &nbsp; ○ ${t.o[S.o===0?1:0].n}`}}
 function pickM(i){S.m=S.m===i?null:i;paint();moms()}
 function openT(id){S.id=id;S.o=0;S.m=null;S.Bildschirm='Thema';draw()}
-function setSeg(v){S.seg=v;draw(true)}
+function lern(id){S.back=S.Bildschirm;openT(id)}
+function openM(i){S.mo=i;S.cause=null;S.toast='';S.Bildschirm=MO[i].h?'Moment':'Kein Grund gefunden';draw()}
+function ohne(t){S.toast=t;S.Bildschirm='Verlauf';draw()}
+function merk(b){b.querySelector('.tk').textContent='Gemerkt'}
 function setO(i,el){if(i===S.o)return;const a=ctx().f;S.o=i;S.m=null;const b=ctx().f;el.parentNode.querySelectorAll('button').forEach(x=>{x.classList.toggle('on',x===el);x.setAttribute('aria-pressed',x===el)});place();moms();
  anim(420,k=>{const e=1-Math.pow(1-k,3);F=t=>a(t)+(b(t)-a(t))*e;paint()},()=>{F=null;paint()})}
 function place(){document.querySelectorAll('.seg').forEach(s=>{const on=s.querySelector('.on'),i=s.querySelector('.ind');if(on){i.style.left=on.offsetLeft+'px';i.style.width=on.offsetWidth+'px'}})}
-function set(a,v){S[a]=v;S.m=null;if(v==='Im eigenen Verlauf'){S.sheet=true;S.mark=null}draw()}
-const TXT={'Tag + Liste':'<b>Empfehlung.</b> Oben ein ganzer Beispieltag mit acht Momenten. Eine Nummer antippen hebt die passende Zeile hervor, die Zeile öffnet das Thema. Darunter alle Themen in Zeilen mit kleiner Kurve. So sehen Neue zuerst, dass der Zucker den ganzen Tag Gründe hat, sich zu bewegen.','Hebt / Senkt':'Direkt nach Wirkung sortiert: Was bringt den Zucker hoch, was runter, was täuscht nur den Sensor. Schnell, wenn man schon weiß, wonach man sucht. Der Überblick über den Tag fehlt.','Fragen':'Nach Situationen sortiert, in den Worten, in denen man fragt. Am zugänglichsten für Neue und Angehörige, aber ohne Kurven auf der ersten Seite.'};
-function side(){$('#opts').innerHTML=Object.entries(O).map(([a,vs])=>`<span class="lbl">${a}</span>${vs.map(v=>`<button aria-pressed="${S[a]===v}" onclick="set('${a}','${v}')">${v}</button>`).join('')}`).join('');
- const n=Object.keys(T).length;$('#text').innerHTML=S.Bildschirm==='Übersicht'?`<h2>Einstieg: ${S.Einstieg}</h2><p>${TXT[S.Einstieg]}</p><h2>Was drin ist</h2><p>${n} Themen mit Kurve, ${KURZ.length} kurz erklärt.</p><ul>${Object.keys(K).map(k=>`<li><b>${K[k][0]}:</b> ${Object.values(T).filter(t=>t.k===k).map(t=>t.t).join(', ')}</li>`).join('')}<li><b>Ohne Kurve:</b> ${KURZ.map(k=>k[0]).join(', ')}</li></ul>`
- :S.Bildschirm==='Thema'?`<h2>Ein Thema</h2><p>Immer gleich aufgebaut: <b>zwei oder drei Kurven zum Umschalten</b>, die andere bleibt als hohle Punkte stehen. Darunter die nummerierten Momente, dann der Grund, die Unterschiede zwischen Menschen, Berichte und Belege.</p><p>Oben rechts steht, wie sicher das Wissen ist: <b>gut belegt</b>, <b>kleine Studien</b> oder <b>Erfahrung</b>.</p><div class="pick"><span class="lbl">Thema wechseln</span>${Object.keys(T).map(i=>`<button aria-pressed="${i===S.id}" onclick="openT('${i}')">${T[i].t}</button>`).join('')}</div>`
- :`<h2>Momente im eigenen Verlauf</h2><p>Man hält eine Stelle im Verlauf und fragt „Was kann das sein?“. Haze zeigt Muster, die zu dieser Uhrzeit oft vorkommen, und eine Frage, mit der man sie unterscheidet. <b>Eintragen</b> setzt die Notiz als Nummer in den Verlauf.</p><p>Haze entscheidet nicht selbst und sagt nichts dazu, was zu tun ist. So bleibt es Wissen und wird keine Therapieempfehlung.</p>`}
+function set(a,v){S[a]=v;S.m=null;S.toast='';if(a==='Bildschirm'){S.cause=null;S.back='Verlauf';if(v==='Moment')S.mo=4;if(v==='Kein Grund gefunden')S.mo=1}draw()}
+const TXT={
+ Verlauf:()=>`<h2>Haze läuft im Hintergrund mit</h2><p>In der Kurve steht nur ein kleines Zeichen, wo etwas Auffälliges war. Kein Alarm, keine Mitteilung. Wer es nicht antippt, wird nicht gestört.</p><p>${{Punkt:'<b>Punkt (Empfehlung):</b> ein kleiner Ring an der Spitze. Gefüllt heißt: Haze hat einen möglichen Grund. Fragezeichen heißt: Haze findet keinen.',Streifen:'<b>Streifen:</b> eine blaue Linie unter dem Abschnitt. Zeigt die Dauer, konkurriert aber mit Essen und Bolus, die in der App direkt darunter stehen.','Erst beim Halten':'<b>Erst beim Halten:</b> nichts zu sehen, bis man eine Stelle antippt oder hält. Am ruhigsten, aber man erfährt nicht, dass Haze etwas weiß.'}[S.Hinweis]}</p><p>Ein Zeichen kommt erst, wenn der Moment vorbei ist. Erklärt eine Mahlzeit den Anstieg, bleibt die Kurve leer.</p>`,
+ Moment:()=>`<h2>Vier Schritte, von oben nach unten</h2><ul><li><b>Vielleicht:</b> ein möglicher Grund, nicht mehrere auf einmal.</li><li><b>Dafür spricht:</b> was in deinen Daten dazu passt, in ein bis zwei Sätzen.</li><li><b>Was du anpassen kannst:</b> zwei oder drei Dinge zum Ausprobieren.</li><li><b>Mehr darüber lernen:</b> öffnet das Thema mit Kurve und Belegen, nur wenn man will.</li></ul><p>Alles, was mit Insulin zu tun hat, steht als <b>Frage fürs Diabetesteam</b> da. Haze nennt keine Mengen. „Passt nicht?“ zeigt andere Gründe.</p>`,
+ 'Kein Grund gefunden':()=>`<h2>Haze fragt, statt zu raten</h2><p>Oft fehlt ein Eintrag oder etwas, das kein Gerät misst. Ein Tippen genügt, danach kommen Grund und Anpassung wie sonst auch. „Weiß ich nicht“ ist eine normale Antwort.</p>`,
+ 'Womit anfangen':()=>`<h2>Ein Thema statt achtzehn</h2><p>In der Auswertung steht nur das, was bei dir am häufigsten vorkommt. Das ist der Einstieg ins Lernen. Die ganze Liste liegt zugeklappt darunter.</p>`,
+ Thema:()=>`<h2>Die Seite zum Weiterlernen</h2><p>Man kommt nur von einem Moment oder aus der zugeklappten Liste hierher. Zwei oder drei Kurven zum Umschalten, nummerierte Stellen, Grund, Unterschiede, Belege.</p><div class="pick"><span class="lbl">Thema wechseln</span>${Object.keys(T).map(i=>`<button aria-pressed="${i===S.id}" onclick="openT('${i}')">${T[i].t}</button>`).join('')}</div>`};
+function side(){$('#opts').innerHTML=Object.entries(O).map(([a,vs])=>`<span class="lbl">${a}</span>${vs.map(v=>`<button aria-pressed="${S[a]===v}" onclick="set('${a}','${v}')">${v}</button>`).join('')}`).join('');$('#text').innerHTML=TXT[S.Bildschirm]()}
 function draw(keep){const ph=$('#phone'),y=keep&&$('#scr')?$('#scr').scrollTop:0;ph.className='phone'+(S.Farbe==='hell'?' hell':'')+(S.Gerät==='iPhone SE'?' se':'');cancelAnimationFrame(raf);F=null;
- ph.innerHTML=(S.Bildschirm==='Übersicht'?uebersicht():S.Bildschirm==='Thema'?thema():eigen())+chrome;if(y)$('#scr').scrollTop=y;side();moms();place();if($('#ch')){paint(1);if(!keep)anim(700,k=>paint(k))}}
+ ph.innerHTML=({Verlauf:()=>jetzt(),Moment:moment,'Kein Grund gefunden':moment,'Womit anfangen':anfang,Thema:thema})[S.Bildschirm]()+chrome;if(y)$('#scr').scrollTop=y;side();moms();place();if($('#ch')){paint(1);if(S.Bildschirm==='Thema'||S.Bildschirm==='Verlauf'&&!S.gez){S.gez=1;anim(700,k=>paint(k))}}}
 const H=location.hash.slice(1);if(T[H]){S.id=H;S.Bildschirm='Thema'}draw();
 </script>
 </body>
