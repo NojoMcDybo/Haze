@@ -62,6 +62,7 @@ struct RootView: View {
     @Environment(UI.self) private var ui
     @Environment(\.colorScheme) private var scheme
     @State private var page: Int? = 0
+    @State private var paging = false
     @State private var panelDrag: CGFloat = 0
     @State private var toastDrag: CGSize = .zero
     @State private var remarkDrag: CGFloat = 0
@@ -92,7 +93,8 @@ struct RootView: View {
                 }
                 // Höchstens 86 % des Bildschirms und nie unter die Tastatur.
                 if let p = ui.panel { panel(p, height: min(full * 0.86, g.size.height + inset.top - 10)) }
-                if !ui.capturing { topbar(inset) }
+                // Über anderen Blättern läge das Zahnrad auf Uhrzeit und Schrittleiste.
+                if !ui.capturing && (ui.panel == nil || ui.panel == .settings) { topbar(inset).transition(.opacity) }
                 remark(inset)
                 toast(inset)
             }
@@ -129,7 +131,7 @@ struct RootView: View {
                         .containerRelativeFrame(.horizontal)
                         .background(Theme.paper)
                         .clipShape(.rect(cornerRadius: i == 0 ? 0 : 26))
-                        .shadow(color: .black.opacity(i == 0 ? 0 : 0.28), radius: 20, x: -18)
+                        .shadow(color: .black.opacity(i == 0 || !paging ? 0 : 0.28), radius: 20, x: -18)
                         .visualEffect { content, proxy in
                             let x = proxy.frame(in: .scrollView).minX, w = max(proxy.size.width, 1)
                             let f = x < 0 ? min(1, -x / w) : 0
@@ -143,6 +145,8 @@ struct RootView: View {
         .scrollTargetBehavior(.paging)
         .scrollIndicators(.hidden)
         .scrollPosition(id: $page)
+        // Schatten nur beim Blättern, sonst liegt er als grauer Streifen am rechten Rand.
+        .onScrollPhaseChange { _, p in withAnimation(.easeOut(duration: 0.2)) { paging = p != .idle } }
     }
 
     @ViewBuilder private func pageContent(_ i: Int, _ inset: EdgeInsets) -> some View {
@@ -431,9 +435,10 @@ struct Seg<V: Hashable>: View {
                 Button { withAnimation(Theme.bounce) { value = o.value } } label: {
                     HStack(spacing: 4) {
                         Text(o.label)
+                        // fixedSize: sonst bricht „3 Std“ beim Umschalten um.
                         if selected, let unit { Text(unit).transition(.opacity.combined(with: .scale(scale: 0.6, anchor: .leading))) }
                     }
-                    .font(Theme.mono(11.5))
+                    .font(Theme.mono(11.5)).lineLimit(1).fixedSize()
                         .foregroundStyle(selected ? Theme.paper : Theme.ink2)
                         .padding(.horizontal, 10)
                         .frame(minWidth: 36, minHeight: 30)
@@ -623,7 +628,12 @@ struct PageScroll<Content: View>: View {
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 36 } action: { _, down in
             if reportsScroll { ui.scrolledDown = down }
         }
-        if let refresh { scroll.refreshable { await refresh() } } else { scroll }
+        Group { if let refresh { scroll.refreshable { await refresh() } } else { scroll } }
+            // Gescrolltes blendet unter der Statusleiste aus, statt auf der Uhrzeit zu liegen.
+            .overlay(alignment: .top) {
+                LinearGradient(stops: [.init(color: Theme.paper, location: 0), .init(color: Theme.paper.opacity(0.94), location: 0.7), .init(color: Theme.paper.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: inset.top + 8).ignoresSafeArea().allowsHitTesting(false)
+            }
     }
 }
 

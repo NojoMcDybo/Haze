@@ -762,11 +762,15 @@ struct CaptureLayer: View {
                 }
                 .transition(.opacity)
             }
+            if video && capture.cameraReady {
+                LinearGradient(colors: [.black.opacity(0), .black.opacity(0.6)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 280).frame(maxHeight: .infinity, alignment: .bottom).allowsHitTesting(false)
+            }
             if !video { ton }
             VStack(spacing: 0) {
                 VStack(spacing: 8) {
                     top
-                    StepBar(step: 0).padding(.horizontal, 12).padding(.vertical, 6).background(.ultraThinMaterial, in: .rect(cornerRadius: 14))
+                    StepBar(step: 0).padding(.horizontal, 12).padding(.vertical, 6).background(CaptureLayer.glass, in: .rect(cornerRadius: 14))
                 }
                 .padding(.top, 58)
                 if video { chips.padding(.top, 14) }
@@ -779,6 +783,7 @@ struct CaptureLayer: View {
         }
         .animation(.easeInOut(duration: 0.25), value: video)
         .animation(.easeInOut(duration: 0.3), value: capture.cameraReady)
+        .environment(\.colorScheme, .dark)
         .ignoresSafeArea()
         // from in globalen Punkten; die Fläche deckt den ganzen Bildschirm, also gleiche Koordinaten.
         .mask {
@@ -812,12 +817,14 @@ struct CaptureLayer: View {
             }
             .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.white)
             .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(.ultraThinMaterial, in: .rect(cornerRadius: 12))
+            .background(CaptureLayer.glass, in: .rect(cornerRadius: 12))
         }
     }
 
     private var video: Bool { capture.mode == .video }
     static let zone: CGFloat = 200
+    // Dunkel genug für weiße Schrift, auch wenn die Kamera auf einen hellen Tisch zeigt.
+    static let glass = Color(white: 0.08).opacity(0.74)
 
     private var chips: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -849,7 +856,7 @@ struct CaptureLayer: View {
         }
         .foregroundStyle(.white)
         .padding(.leading, thumbs[h.name] == nil ? 10 : 5).padding(.trailing, 10).padding(.vertical, 5)
-        .background(.ultraThinMaterial, in: .rect(cornerRadius: 12))
+        .background(CaptureLayer.glass, in: .rect(cornerRadius: 12))
         .transition(.scale(scale: 0.9).combined(with: .opacity))
     }
 
@@ -873,7 +880,7 @@ struct CaptureLayer: View {
             .multilineTextAlignment(.center)
             .foregroundStyle(.white)
             .padding(.horizontal, text == nil ? 0 : 12).padding(.vertical, text == nil ? 0 : 7)
-            .background(.ultraThinMaterial.opacity(text == nil ? 0 : 1), in: .rect(cornerRadius: 12))
+            .background(CaptureLayer.glass.opacity(text == nil ? 0 : 1), in: .rect(cornerRadius: 12))
             .animation(Theme.spring, value: text?.0)
         }
     }
@@ -886,7 +893,7 @@ struct CaptureLayer: View {
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(.ultraThinMaterial, in: .rect(cornerRadius: 12))
+        .background(CaptureLayer.glass, in: .rect(cornerRadius: 12))
         .transition(.scale(scale: 0.9).combined(with: .opacity))
     }
 
@@ -900,7 +907,7 @@ struct CaptureLayer: View {
                 .lineLimit(3).minimumScaleFactor(0.62).truncationMode(.head).frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 16).padding(.vertical, 13)
-        .background(.ultraThinMaterial, in: .rect(cornerRadius: 24))
+        .background(CaptureLayer.glass, in: .rect(cornerRadius: 24))
     }
 
     // Nur Ton (Runde 4): aufgebaut wie die Videoaufnahme, statt Kamerabild ein Klangfeld im Nebel mit 56 Balken,
@@ -910,19 +917,21 @@ struct CaptureLayer: View {
             RadialGradient(colors: [Color(red: 0.122, green: 0.259, blue: 0.4), Color(red: 0.067, green: 0.086, blue: 0.11), Color(red: 0.043, green: 0.043, blue: 0.047)],
                            center: UnitPoint(x: 0.5, y: 1.05), startRadius: 0, endRadius: 700)
             Fog().padding(.top, 330)
-            SoundBand(count: 56, height: 120, minHeight: 14, listener: capture.listener).padding(.horizontal, 14).padding(.top, 330)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 5) { FolioIcon(icon: .mic, size: 12, color: Color(white: 0.63)); Text("DU SAGST · KAMERA AUS").font(Theme.mono(10.5)).tracking(0.8) }
                     .foregroundStyle(Color(white: 0.63))
                 SaidText(text: capture.listener.text, heard: model.meals.heard, size: 27)
                     .lineSpacing(4)
-                    .frame(maxWidth: .infinity, minHeight: 140, alignment: .topLeading)
+                    .lineLimit(7).minimumScaleFactor(0.5).truncationMode(.head)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
                     .padding(.top, 12)
-                Spacer(minLength: 0).frame(height: 200)
+                // Untereinander statt übereinander: Satz, Klangband, Marken; alles endet über der Knopfzone.
+                SoundBand(count: 56, height: 84, minHeight: 14, listener: capture.listener).padding(.horizontal, -8).padding(.top, 14)
+                Spacer(minLength: 10)
                 HeardChips(heard: model.meals.heard, empty: Assistant.onDevice ? "Lebensmittel erscheinen beim Sprechen" : "Lebensmittel erscheinen nach dem Loslassen",
                            searching: model.meals.listening)
             }
-            .padding(.horizontal, 22).padding(.top, 112)
+            .padding(.horizontal, 22).padding(.top, 134).padding(.bottom, CaptureLayer.zone)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

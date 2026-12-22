@@ -44,7 +44,13 @@ final class Durchlauf: XCTestCase {
     }
 
     private func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
-    private func closeSheet() { at(0.4, 0.05).tap(); wait(0.8) }
+    // Auf die Abdunklung über dem Blatt, unterhalb der Statusleiste (die schluckt Tipps). Volle Blätter schließt der Griff.
+    private func closeSheet() {
+        at(0.4, small ? 0.06 : 0.11).tap(); wait(0.8)
+        let grip = app.buttons["Schließen"].firstMatch
+        if grip.exists { grip.tap(); wait(0.8) }
+        XCTAssertFalse(grip.exists, "Blatt schließt nicht")
+    }
     private func button(_ start: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch }
     private func any(_ start: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch }
 
@@ -104,7 +110,7 @@ final class Durchlauf: XCTestCase {
         }
         XCTAssertGreaterThan(found, 0, "Kein Moment beim Halten gefunden")
         // Zeichen im Verlauf antippen: Raster, weil die Lage vom Tag abhängt (Trefferkreis 24 pt).
-        let opened = app.staticTexts["Mögliche Erklärung"].firstMatch
+        let opened = any("Mögliche Erklärung")
         search: for y in stride(from: 0.08, through: 0.72, by: 0.13) {
             for x in stride(from: 0.06, through: 0.88, by: 0.1) {
                 chart.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()

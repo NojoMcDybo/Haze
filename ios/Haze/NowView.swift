@@ -24,7 +24,7 @@ struct NowPage: View {
             readout
             GlucoseChart(hours: Double(hours), ahead: ahead.isEmpty ? 15 : 60, back: back, setBack: $back,
                          points: model.history, forecast: ahead, timeline: model.timeline,
-                         now: .now, pick: $pick, event: $event, moment: moment, moments: model.moments) { ui.open(.learn($0)) }
+                         now: .now, pick: $pick, event: $event, moment: moment, moments: model.moments, graph: small ? 160 : 206) { ui.open(.learn($0)) }
                 .padding(.horizontal, 8).padding(.top, 12).padding(.bottom, 4)
                 .sensoryFeedback(.selection, trigger: pick?.date)
                 .sensoryFeedback(.selection, trigger: event)
@@ -74,6 +74,9 @@ struct NowPage: View {
         }
     }
 
+    // iPhones mit Home-Taste: flacher, sonst liegt der Aufnahmeknopf auf der Zeitwahl.
+    private var small: Bool { inset.top < 30 }
+
     private var moment: Moment? { pick.flatMap { p in model.moments.first { $0.contains(p.date) } } }
 
     static func tight(_ s: String, _ k: CGFloat) -> AttributedString {
@@ -92,7 +95,7 @@ struct NowPage: View {
                     // Enger Abstand nur zwischen den Ziffern: Kerning nach der letzten Ziffer machte den Rahmen 5 pt zu schmal,
                     // und der Zahlenwechsel schnitt dreistellige Werte rechts an.
                     Text(Self.tight(c.value.whole, -5))
-                        .font(.system(size: 88, weight: .heavy)).monospacedDigit()
+                        .font(.system(size: small ? 72 : 88, weight: .heavy)).monospacedDigit()
                         .foregroundStyle(tone)
                         .contentTransition(.numericText(value: c.value))
                         .lineLimit(1).fixedSize()
@@ -106,7 +109,7 @@ struct NowPage: View {
                     .font(Theme.mono(10)).tracking(2).foregroundStyle(Theme.ink3)
                     .padding(.top, 13)
             }
-            .padding(.top, 22).padding(.bottom, 8)
+            .padding(.top, small ? 2 : 22).padding(.bottom, small ? 4 : 8)
             .animation(.smooth(duration: 1.2), value: c.value)
             .accessibilityElement(children: .combine)
             TimelineView(.periodic(from: .now, by: 30)) { tl in
@@ -512,7 +515,7 @@ struct BasalSteps: View {
                 }
             }
         }
-        .chartXAxis { AxisMarks(values: .stride(by: .hour, count: 2)) { _ in AxisValueLabel(format: .dateTime.hour()) } }
+        .chartXAxis { AxisMarks(values: .stride(by: .hour, count: 2)) { v in AxisValueLabel { if let t = v.as(Date.self) { Text(t, format: .dateTime.hour()).fixedSize() } } } }
         .chartYAxis { AxisMarks(position: .trailing) { v in AxisGridLine(); AxisValueLabel { if let d = v.as(Double.self) { Text(d.units) } } } }
         .frame(height: 130)
         .accessibilityLabel("Basal der letzten 6 Stunden")

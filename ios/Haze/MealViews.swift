@@ -384,11 +384,13 @@ struct MealResult: View {
     // Bestandteile: passen sie, stehen sie einfach da; sonst scrollt nur diese Liste. „Etwas ergänzen“ bleibt unten sichtbar.
     private func list(_ m: Meals) -> some View {
         let rows = VStack(spacing: 0) {
-            ForEach(m.draft) { i in
-                row(i)
-                Divider().opacity(0.5)
+            // Beim Suchen nur die Treffer: unter den Bestandteilen lägen sie hinter der Tastatur.
+            if searching { hitRows } else {
+                ForEach(m.draft) { i in
+                    row(i)
+                    Divider().opacity(0.5)
+                }
             }
-            if searching { hitRows }
         }
         return VStack(spacing: 0) {
             ViewThatFits(in: .vertical) {
@@ -475,7 +477,9 @@ struct MealResult: View {
                 HStack(spacing: 5) {
                     Text(i.srcLabel.uppercased()).font(Theme.mono(9.5)).foregroundStyle(Theme.ink2)
                         .padding(.horizontal, 6).padding(.vertical, 2).background(Theme.sink, in: .rect(cornerRadius: 6))
-                    if i.food == nil {
+                    if i.food == nil && model.meals.assigning {
+                        Text("sucht …").font(.caption2).foregroundStyle(Theme.ink3)
+                    } else if i.food == nil {
                         // Nur hier sichtbar: sonst steckt das Eintragen im Menü beim langen Drücken.
                         Button { editing = i } label: { Text("nicht gefunden · Werte eintragen").font(.caption2).underline() }
                             .buttonStyle(.plain).foregroundStyle(Theme.high)

@@ -213,13 +213,11 @@ final class Meals {
         factor = try? await engine.factor(Self.payload(logged))
         // Verlauf auf „Jetzt“ (48 h) mit denselben Einträgen, damit eine neue Mahlzeit gleich dort erscheint.
         await loadTimeline()
-        await loadTopics()
-        if let l = try? await engine.learn(Self.payload(logged)) { model?.moments = l }
     }
 
-    // Themen hängen nicht an den Daten: einmal, auf der eigenen Engine.
+    // Themen hängen nicht an den Daten: einmal genügt.
     func loadTopics() async {
-        guard model?.topics.isEmpty == true, let t = try? await kitchen.topics() else { return }
+        guard model?.topics.isEmpty == true, let t = try? await engine?.topics() else { return }
         model?.topics = t
     }
 
@@ -227,6 +225,9 @@ final class Meals {
     func loadTimeline() async {
         guard let engine else { return }
         if let t = try? await engine.timeline(Self.payload(logged)) { model?.timeline = t }
+        // Situationen gleich mit dem Verlauf (etwa 15 ms), nicht erst nach Mahlzeiten und Faktor.
+        await loadTopics()
+        if let l = try? await engine.learn(Self.payload(logged)) { model?.moments = l }
     }
 
     func detail(_ id: String, hours: Int) async -> MealDetail? {
