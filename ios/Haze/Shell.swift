@@ -82,6 +82,8 @@ struct RootView: View {
                 }
                 .clipShape(.rect(cornerRadius: open ? 30 : 0))
                 .scaleEffect(1 - 0.06 * lift, anchor: .center)
+                // Sonst liest VoiceOver die verdeckte Seite hinter dem Blatt mit.
+                .accessibilityHidden(open)
                 if open {
                     ZStack {
                         Rectangle().fill(.ultraThinMaterial)
@@ -359,6 +361,11 @@ struct Press: ButtonStyle {
             .animation(.spring(duration: 0.28, bounce: 0), value: configuration.isPressed)
             .sensoryFeedback(trigger: configuration.isPressed) { _, down in down ? feel.feedback : nil }
     }
+}
+
+extension View {
+    // Tippfläche rundum größer als das Zeichen, ohne den Aufbau zu verschieben.
+    func reach(_ by: CGFloat) -> some View { contentShape(Rectangle().inset(by: -by)) }
 }
 
 // Uhrzeit als Pille mit Rad im Fenster. Apples kompakter Zeitwähler wuchs beim Neuaufbau zum Kreis und lag auf dem Titel.

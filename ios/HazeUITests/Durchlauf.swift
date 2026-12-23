@@ -78,13 +78,21 @@ final class Durchlauf: XCTestCase {
         }
         at(0.9, 0.7).press(forDuration: 0.05, thenDragTo: at(0.9, 0.2)); wait(0.8); shot("gescrollt")
         app.swipeUp(); wait(0.8); shot("ganz-unten"); audit("ganz-unten")
-        for (i, f) in ["Pumpe", "Insulin aktiv", "Control-IQ", "Belastung", "Erholung", "Basalbedarf heute"].enumerated() {
-            let b = button(f)
-            scrollTo(b)
-            guard b.exists else { XCTFail("Zeile fehlt: \(f)"); continue }
-            b.tap(); wait(1.2); shot("blatt-\(i)-\(f)"); audit("blatt-\(f)")
-            closeSheet()
-        }
+        for (i, f) in ["Pumpe", "Insulin aktiv", "Control-IQ", "Belastung", "Erholung"].enumerated() { row(i, f) }
+    }
+
+    // Eigener Weg: hier verlor die Prüfung am Ende von testJetzt dreimal die Verbindung zu Apples Testdienst.
+    func testBasalbedarf() {
+        launch()
+        row(5, "Basalbedarf heute")
+    }
+
+    private func row(_ i: Int, _ f: String) {
+        let b = button(f)
+        scrollTo(b)
+        guard b.exists else { return XCTFail("Zeile fehlt: \(f)") }
+        b.tap(); wait(1.2); shot("blatt-\(i)-\(f)"); audit("blatt-\(f)")
+        closeSheet()
     }
 
     // Situationen im Verlauf: halten („Was war hier?“) und Zeichen antippen, Karte, Thema und zurück.

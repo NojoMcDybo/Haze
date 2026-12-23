@@ -298,7 +298,7 @@ struct NowDetail: View {
             HStack {
                 Text(name).font(.footnote).foregroundStyle(Theme.ink3)
                 Spacer()
-                Button("Trennen") { model.heart.stop() }.font(.footnote).tint(Theme.ink)
+                Button { model.heart.stop() } label: { Text("Trennen").reach(14) }.font(.footnote).tint(Theme.ink)
             }
         }
     }
@@ -518,6 +518,7 @@ struct BasalSteps: View {
         .chartXAxis { AxisMarks(values: .stride(by: .hour, count: 2)) { v in AxisValueLabel { if let t = v.as(Date.self) { Text(t, format: .dateTime.hour()).fixedSize() } } } }
         .chartYAxis { AxisMarks(position: .trailing) { v in AxisGridLine(); AxisValueLabel { if let d = v.as(Double.self) { Text(d.units) } } } }
         .frame(height: 130)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Basal der letzten 6 Stunden")
     }
 
@@ -631,7 +632,6 @@ struct BasalBars: View {
         }
         .chartXAxis(.hidden)
         .chartYAxis { AxisMarks { v in AxisGridLine(); AxisValueLabel { if let p = v.as(Double.self) { Text("\(p.signedWhole) %") } } } }
-        // Ein Element statt eines je Balken: die Prüfung der Bedienungshilfen hing an 42 unbeschrifteten Balken.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Basalbedarf der letzten \(days) Tage")
     }

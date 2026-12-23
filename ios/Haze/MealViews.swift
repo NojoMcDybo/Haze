@@ -246,7 +246,7 @@ struct MealResult: View {
                 FolioIcon(icon: .drop, size: 12, color: Theme.ink3)
                 Text("Bolus kommt aus der Pumpe dazu").font(.caption).foregroundStyle(Theme.ink3)
                 Spacer()
-                Button { info = true } label: { Image(systemName: "info.circle").font(.system(size: 16)).foregroundStyle(Theme.ink3).frame(width: 32, height: 28) }
+                Button { info = true } label: { Image(systemName: "info.circle").font(.system(size: 16)).foregroundStyle(Theme.ink3).frame(width: 32, height: 28).reach(8) }
                     .buttonStyle(Press())
                     .accessibilityLabel("Quellen und Hinweise")
                     .popover(isPresented: $info) {
@@ -785,7 +785,7 @@ struct MealPanel: View {
         HStack(spacing: 9) {
             key(Theme.range, "KH"); key(Tone.sick, "P"); key(Theme.high, "F")
             HStack(spacing: 4) { Circle().strokeBorder(Theme.ink3, lineWidth: 1.2).frame(width: 8, height: 8); Text("ähnlich").font(.caption2).foregroundStyle(Theme.ink2) }
-            Button { info = true } label: { Image(systemName: "info.circle").font(.system(size: 15)).foregroundStyle(Theme.ink3).frame(width: 26, height: 28) }
+            Button { info = true } label: { Image(systemName: "info.circle").font(.system(size: 15)).foregroundStyle(Theme.ink3).frame(width: 26, height: 28).reach(9) }
                 .buttonStyle(Press())
                 .accessibilityLabel("Was die Kurven zeigen")
                 .popover(isPresented: $info) {
