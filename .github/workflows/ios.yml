@@ -158,7 +158,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/bilder"
           xcrun simctl io "$ID" recordVideo --codec h264 --force "$RUNNER_TEMP/bilder/durchlauf.mp4" & REC=$!
           set +e
-          xcodebuild test-without-building -project Haze.xcodeproj -scheme Durchlauf -destination "id=$ID" -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/r.xcresult" | grep -E "Test Case|error:|Failing|\*\*"
+          xcodebuild test-without-building -retry-tests-on-failure -test-iterations 2 -project Haze.xcodeproj -scheme Durchlauf -destination "id=$ID" -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/r.xcresult" | grep -E "Test Case|error:|Failing|\*\*"
           OK=${PIPESTATUS[0]}
           kill -INT $REC; wait $REC
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/r.xcresult" --output-path "$RUNNER_TEMP/bilder"

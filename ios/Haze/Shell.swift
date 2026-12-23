@@ -671,6 +671,15 @@ struct Fitting<Content: View>: View {
         ViewThatFits(in: .vertical) {
             content
             ScrollView { content }.scrollIndicators(.hidden)
+                .contentMargins(.bottom, 18, for: .scrollContent)
+                // Weich auslaufen, statt den Text mitten in der Zeile abzuschneiden; oben erst, wenn gescrollt ist.
+                .mask {
+                    VStack(spacing: 0) {
+                        LinearGradient(colors: [.black.opacity(pull < -1 ? 0 : 1), .black], startPoint: .top, endPoint: .bottom).frame(height: 18)
+                        Color.black
+                        LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 26)
+                    }
+                }
                 .onScrollGeometryChange(for: CGFloat.self) { -($0.contentOffset.y + $0.contentInsets.top) } action: { _, p in
                     pull = p
                     ui.panelAtTop = p >= -1

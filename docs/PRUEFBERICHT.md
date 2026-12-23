@@ -427,7 +427,9 @@ Plan: `docs/PLAN-TANDEM-SICHER.md`.
 
 **Geprüft (Windows):** `npm test` und `npx tsc --noEmit`. Neu sind `tests/moments.test.mjs` (Erkennung: Aufstehen, Dawn, später Bolus, spätes Fett, Anstieg nach Tief, Druck auf den Sensor, Sport, zwei Korrekturen, Katheter, ohne Grund, Lücken) und `tests/learn.test.mjs` (alle 18 Themen vollständig, keine Insulinmengen in den Tipps, jeder Grund als Satz, Abruf über das App-Bündel). Vorschau `docs/design/momente-vorschau.html` im Browser: 200 Zustände (dunkel/hell, iPhone 13–16/SE) ohne Überlauf.
 
-**Läuft in der CI:** Kompilieren und `testMomente` im Simulator (halten, Zeichen antippen, Karte, Thema, Liste). Ergebnis steht im Pull Request.
+**Geprüft im Simulator (Lauf 51191492006, simulierte Daten, Bilder angesehen):** Build grün. iPhone 16e dunkel: Aufnahme, Diktat, Auswertung mit allen Karten, Einstellungen, Körper, Mahlzeit, Schnellwahl und Situationen (halten, Zeichen antippen, Karte, sechs Themen) bestanden; „Jetzt“ brach nach dem letzten Bild ohne Meldung der App ab. iPhone SE hell: Körper, Mahlzeit, Situationen und Schnellwahl bestanden, fünf Wege starteten im Simulator nicht. iPhone 16: im letzten Lauf kein Runner, davor nur der Stand vor den Korrekturen.
+
+**Dabei behoben:** Umbruch in „3 Std“, Aufnahmeknopf über der Zeitwahl (SE), Text unter der Uhrzeit, Schattenstreifen am Rand, Zahnrad über Blättern, unlesbare Marken vor heller Kamera, Überschneidungen in „nur Ton“ und Diktat, Treffer beim Ergänzen außer Sicht, „nicht gefunden“ während der Suche. Danach noch: Uhrzeit wuchs zum Kreis, Blätter schnitten Text hart ab (im nächsten Lauf zu prüfen).
 
 **Offen, nur auf dem iPhone prüfbar:** Zeichen mit dem Finger treffen, Halten gegen Wischen, Haptik. Ob die genannten Gründe im Alltag zutreffen, ist nicht geprüft; ohne Pumpendaten bleibt der Grund bei den meisten Situationen offen.
 

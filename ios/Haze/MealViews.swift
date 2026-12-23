@@ -209,6 +209,8 @@ struct MealResult: View {
     @State private var query = ""
     @State private var hits: [Food] = []
     @State private var searching = false
+    // Fest: eine bei jedem Aufbau neue Grenze ließ die Uhrzeit zum Kreis wachsen.
+    @State private var latest = Date.now.addingTimeInterval(3600)
     // Übergang aus der Aufnahme (Runde 6): Marken fliegen nacheinander an ihre Zeilen, dann zählen die Summen hoch.
     @State private var flying: Set<UUID> = []
     @State private var landed: Set<UUID> = []
@@ -229,7 +231,8 @@ struct MealResult: View {
             HStack {
                 Text(MealResult.part(m.time).uppercased()).font(Theme.mono(10)).tracking(1.6).foregroundStyle(Theme.ink3)
                 Spacer()
-                DatePicker("Zeit", selection: $m.time, in: ...Date.now.addingTimeInterval(3600), displayedComponents: [.hourAndMinute]).labelsHidden().fixedSize()
+                DatePicker("Zeit", selection: $m.time, in: ...latest, displayedComponents: [.hourAndMinute]).labelsHidden()
+                    .fixedSize(horizontal: true, vertical: false).frame(height: 36)
             }
             TextField("Name", text: $m.name, prompt: Text(m.assigning && m.draft.isEmpty && !m.said.isEmpty ? m.said : "Mahlzeit"))
                 .font(.system(size: 22, weight: .heavy)).kerning(-0.6).padding(.top, 4)
