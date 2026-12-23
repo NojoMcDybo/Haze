@@ -215,10 +215,19 @@ final class Meals {
         await loadTimeline()
     }
 
+    // Themen hängen nicht an den Daten: einmal genügt.
+    func loadTopics() async {
+        guard model?.topics.isEmpty == true, let t = try? await engine?.topics() else { return }
+        model?.topics = t
+    }
+
     // Runde 8: gleich nach dem Laden der Werte (vorher erst nach Prognose und Auswertungen, Schlaf erschien spät).
     func loadTimeline() async {
         guard let engine else { return }
         if let t = try? await engine.timeline(Self.payload(logged)) { model?.timeline = t }
+        // Situationen gleich mit dem Verlauf (etwa 15 ms), nicht erst nach Mahlzeiten und Faktor.
+        await loadTopics()
+        if let l = try? await engine.learn(Self.payload(logged)) { model?.moments = l }
     }
 
     func detail(_ id: String, hours: Int) async -> MealDetail? {

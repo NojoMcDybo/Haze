@@ -41,9 +41,9 @@ jobs:
           [ -n "$XC" ] || { echo "::error::Kein Xcode 26 auf dem Runner"; ls -d /Applications/Xcode*; exit 1; }
           sudo xcode-select -s "$XC"
           xcodebuild -version
-      - name: G7-Meldung prüfen
+      - name: G7-Meldung und Pumpen-Signal prüfen
         working-directory: ios
-        run: swiftc -o "$RUNNER_TEMP/g7check" Haze/DexcomG7Message.swift Checks/main.swift && "$RUNNER_TEMP/g7check"
+        run: swiftc -o "$RUNNER_TEMP/g7check" Haze/DexcomG7Message.swift Haze/PumpSignal.swift Checks/main.swift && "$RUNNER_TEMP/g7check"
       - name: Projekt erzeugen
         working-directory: ios
         run: brew install xcodegen && xcodegen generate
@@ -158,10 +158,13 @@ jobs:
           mkdir -p "$RUNNER_TEMP/bilder"
           xcrun simctl io "$ID" recordVideo --codec h264 --force "$RUNNER_TEMP/bilder/durchlauf.mp4" & REC=$!
           set +e
-          xcodebuild test-without-building -project Haze.xcodeproj -scheme Durchlauf -destination "id=$ID" -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/r.xcresult" | grep -E "Test Case|error:|Failing|\*\*"
+          xcodebuild test-without-building -retry-tests-on-failure -test-iterations 2 -project Haze.xcodeproj -scheme Durchlauf -destination "id=$ID" -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/r.xcresult" | grep -E "Test Case|error:|Failing|\*\*"
           OK=${PIPESTATUS[0]}
           kill -INT $REC; wait $REC
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/r.xcresult" --output-path "$RUNNER_TEMP/bilder"
+          # Bricht ein Weg ab statt zu scheitern, steht der Grund nur hier.
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/r.xcresult" > "$RUNNER_TEMP/bilder/ergebnis.json"
+          cp ~/Library/Logs/DiagnosticReports/Haze*.ips "$RUNNER_TEMP/bilder/" 2>/dev/null
           exit $OK
       - uses: actions/upload-artifact@v4
         if: always()

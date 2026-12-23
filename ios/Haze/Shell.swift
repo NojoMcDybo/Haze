@@ -7,13 +7,15 @@ final class UI {
     enum Kind: Equatable { case ok, view, sim, low, link }
     struct Toast: Equatable { let id = UUID(); let kind: Kind; let text: String }
     struct Remark: Equatable { let id = UUID(); let who: String; let text: String }
-    enum Panel: Hashable { case settings, consent, detail(String), ketone, quick, mealResult, meal(String) }
+    enum Panel: Hashable { case settings, consent, detail(String), ketone, quick, mealResult, meal(String), learn(Moment)
+        var isLearn: Bool { if case .learn = self { true } else { false } }
+    }
 
     var toast: Toast?
     var remark: Remark?
     var panel: Panel?
-    // Jetzt-Seite nach unten gescrollt: Hell/Dunkel weicht, das Zahnrad bleibt.
-    var scrolledDown = false
+    // Nach unten gescrollte Seiten: dort weichen Zahnrad und Hell/Dunkel, sonst lägen sie auf dem Inhalt.
+    var scrolledDown: Set<Int> = []
     // Mahlzeit wird gerade aufgenommen: Kamera deckt alles, Zahnrad und Leiste weichen.
     var capturing = false
     // Gerade eingetragene Mahlzeit: der Verlauf baut sich mit Einflug der Nährwerte und wachsenden Kurven auf (Runde 6).
@@ -60,6 +62,7 @@ struct RootView: View {
     @Environment(UI.self) private var ui
     @Environment(\.colorScheme) private var scheme
     @State private var page: Int? = 0
+    @State private var paging = false
     @State private var panelDrag: CGFloat = 0
     @State private var toastDrag: CGSize = .zero
     @State private var remarkDrag: CGFloat = 0
@@ -79,6 +82,8 @@ struct RootView: View {
                 }
                 .clipShape(.rect(cornerRadius: open ? 30 : 0))
                 .scaleEffect(1 - 0.06 * lift, anchor: .center)
+                // Sonst liest VoiceOver die verdeckte Seite hinter dem Blatt mit.
+                .accessibilityHidden(open)
                 if open {
                     ZStack {
                         Rectangle().fill(.ultraThinMaterial)
@@ -90,7 +95,8 @@ struct RootView: View {
                 }
                 // Höchstens 86 % des Bildschirms und nie unter die Tastatur.
                 if let p = ui.panel { panel(p, height: min(full * 0.86, g.size.height + inset.top - 10)) }
-                if !ui.capturing { topbar(inset) }
+                // Über anderen Blättern läge das Zahnrad auf Uhrzeit und Schrittleiste.
+                if !ui.capturing && (ui.panel == nil || ui.panel == .settings) { topbar(inset).transition(.opacity) }
                 remark(inset)
                 toast(inset)
             }
@@ -127,7 +133,7 @@ struct RootView: View {
                         .containerRelativeFrame(.horizontal)
                         .background(Theme.paper)
                         .clipShape(.rect(cornerRadius: i == 0 ? 0 : 26))
-                        .shadow(color: .black.opacity(i == 0 ? 0 : 0.28), radius: 20, x: -18)
+                        .shadow(color: .black.opacity(i == 0 || !paging ? 0 : 0.28), radius: 20, x: -18)
                         .visualEffect { content, proxy in
                             let x = proxy.frame(in: .scrollView).minX, w = max(proxy.size.width, 1)
                             let f = x < 0 ? min(1, -x / w) : 0
@@ -141,6 +147,8 @@ struct RootView: View {
         .scrollTargetBehavior(.paging)
         .scrollIndicators(.hidden)
         .scrollPosition(id: $page)
+        // Schatten nur beim Blättern, sonst liegt er als grauer Streifen am rechten Rand.
+        .onScrollPhaseChange { _, p in withAnimation(.easeOut(duration: 0.2)) { paging = p != .idle } }
     }
 
     @ViewBuilder private func pageContent(_ i: Int, _ inset: EdgeInsets) -> some View {
@@ -175,15 +183,18 @@ struct RootView: View {
     }
 
     private func topbar(_ inset: EdgeInsets) -> some View {
-        let first = (page ?? 0) == 0
+        let first = (page ?? 0) == 0, down = ui.scrolledDown.contains(page ?? 0)
         return HStack(spacing: 8) {
-            Button { ui.panel == .settings ? ui.close() : ui.open(.settings) } label: { CogIcon(on: ui.panel == .settings) }
-                .buttonStyle(Press())
-                .accessibilityLabel("Einstellungen")
-            if first && ui.panel == nil && !ui.scrolledDown { ThemeToggle().transition(.scale(scale: 0.6, anchor: .leading).combined(with: .opacity)) }
+            if !down || ui.panel == .settings {
+                Button { ui.panel == .settings ? ui.close() : ui.open(.settings) } label: { CogIcon(on: ui.panel == .settings) }
+                    .buttonStyle(Press())
+                    .accessibilityLabel("Einstellungen")
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
+            if first && ui.panel == nil && !down { ThemeToggle().transition(.scale(scale: 0.6, anchor: .leading).combined(with: .opacity)) }
         }
         .animation(Theme.spring, value: first)
-        .animation(Theme.spring, value: ui.scrolledDown)
+        .animation(Theme.spring, value: down)
         .animation(Theme.spring, value: ui.panel == nil)
         .padding(.top, inset.top + 6)
         .padding(.trailing, 20)
@@ -229,13 +240,14 @@ struct RootView: View {
                 case .quick: QuickMenu()
                 case .mealResult: MealResult()
                 case .meal(let id): MealPanel(id: id)
+                case .learn(let m): LearnPanel(moment: m)
                 }
             }
             .padding(.bottom, 40)
         }
         .frame(maxWidth: .infinity)
         .background(alignment: .top) {
-            UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26).fill(Theme.paper)
+            UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26).fill(p.isLearn ? Theme.learn : Theme.paper)
                 .padding(.bottom, -120)
                 .shadow(color: .black.opacity(0.18), radius: 24, y: -4)
         }
@@ -351,6 +363,35 @@ struct Press: ButtonStyle {
     }
 }
 
+extension View {
+    // Tippfläche rundum größer als das Zeichen, ohne den Aufbau zu verschieben.
+    func reach(_ by: CGFloat) -> some View { contentShape(Rectangle().inset(by: -by)) }
+}
+
+// Uhrzeit als Pille mit Rad im Fenster. Apples kompakter Zeitwähler wuchs beim Neuaufbau zum Kreis und lag auf dem Titel.
+struct TimePill: View {
+    @Binding var time: Date
+    let latest: Date
+    @State private var open = false
+
+    var body: some View {
+        let shown = time.formatted(date: .omitted, time: .shortened)
+        Button { open = true } label: {
+            Text(shown).font(.system(size: 17).monospacedDigit()).foregroundStyle(Theme.ink)
+                .padding(.horizontal, 12).frame(height: 36)
+                .background(Theme.sink, in: .capsule)
+        }
+        .buttonStyle(Press())
+        .accessibilityLabel("Uhrzeit").accessibilityValue(shown)
+        .popover(isPresented: $open) {
+            DatePicker("Uhrzeit", selection: $time, in: ...latest, displayedComponents: .hourAndMinute)
+                .datePickerStyle(.wheel).labelsHidden()
+                .padding(.horizontal, 12)
+                .presentationCompactAdaptation(.popover)
+        }
+    }
+}
+
 // Zeile hellt beim Drücken auf.
 struct RowPress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
@@ -428,9 +469,10 @@ struct Seg<V: Hashable>: View {
                 Button { withAnimation(Theme.bounce) { value = o.value } } label: {
                     HStack(spacing: 4) {
                         Text(o.label)
+                        // fixedSize: sonst bricht „3 Std“ beim Umschalten um.
                         if selected, let unit { Text(unit).transition(.opacity.combined(with: .scale(scale: 0.6, anchor: .leading))) }
                     }
-                    .font(Theme.mono(11.5))
+                    .font(Theme.mono(11.5)).lineLimit(1).fixedSize()
                         .foregroundStyle(selected ? Theme.paper : Theme.ink2)
                         .padding(.horizontal, 10)
                         .frame(minWidth: 36, minHeight: 30)
@@ -596,13 +638,13 @@ struct Facts: View {
 // Eine Seite des Pagers: senkrecht scrollend, Ränder aus dem sicheren Bereich, Platz für die Punkte unten.
 struct PageScroll<Content: View>: View {
     @Environment(UI.self) private var ui
-    var reportsScroll = false
+    let page: Int
     let inset: EdgeInsets
     let refresh: (@MainActor () async -> Void)?
     let content: Content
 
-    init(inset: EdgeInsets, reportsScroll: Bool = false, refresh: (@MainActor () async -> Void)? = nil, @ViewBuilder content: () -> Content) {
-        self.reportsScroll = reportsScroll
+    init(page: Int, inset: EdgeInsets, refresh: (@MainActor () async -> Void)? = nil, @ViewBuilder content: () -> Content) {
+        self.page = page
         self.inset = inset
         self.refresh = refresh
         self.content = content()
@@ -618,9 +660,14 @@ struct PageScroll<Content: View>: View {
         .scrollIndicators(.hidden)
         .ignoresSafeArea()
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 36 } action: { _, down in
-            if reportsScroll { ui.scrolledDown = down }
+            if down { ui.scrolledDown.insert(page) } else { ui.scrolledDown.remove(page) }
         }
-        if let refresh { scroll.refreshable { await refresh() } } else { scroll }
+        Group { if let refresh { scroll.refreshable { await refresh() } } else { scroll } }
+            // Gescrolltes blendet unter der Statusleiste aus, statt auf der Uhrzeit zu liegen.
+            .overlay(alignment: .top) {
+                LinearGradient(stops: [.init(color: Theme.paper, location: 0), .init(color: Theme.paper.opacity(0.94), location: 0.7), .init(color: Theme.paper.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: inset.top + 8).ignoresSafeArea().allowsHitTesting(false)
+            }
     }
 }
 
@@ -658,6 +705,15 @@ struct Fitting<Content: View>: View {
         ViewThatFits(in: .vertical) {
             content
             ScrollView { content }.scrollIndicators(.hidden)
+                .contentMargins(.bottom, 28, for: .scrollContent)
+                // Weich auslaufen, statt den Text mitten in der Zeile abzuschneiden; oben erst, wenn gescrollt ist.
+                .mask {
+                    VStack(spacing: 0) {
+                        LinearGradient(colors: [.black.opacity(pull < -1 ? 0 : 1), .black], startPoint: .top, endPoint: .bottom).frame(height: 18)
+                        Color.black
+                        LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 26)
+                    }
+                }
                 .onScrollGeometryChange(for: CGFloat.self) { -($0.contentOffset.y + $0.contentInsets.top) } action: { _, p in
                     pull = p
                     ui.panelAtTop = p >= -1
@@ -684,7 +740,7 @@ struct DetailPanel: View {
 
     static func title(_ key: String) -> String {
         [
-            "pump": "Pumpe", "ciq": "Control-IQ vermutlich", "effort": "Belastung", "recovery": "Erholung", "basal": "Basalbedarf",
+            "pump": "Pumpe", "link": "Verbindung zur Pumpe", "ciq": "Control-IQ vermutlich", "effort": "Belastung", "recovery": "Erholung", "basal": "Basalbedarf",
             "invite-garmin": "Erholung", "invite-tandem": "Pumpe",
             "a:tir": "Zeit im Bereich", "a:profile": "Tagesprofil", "a:nights": "Nächte", "a:training": "Training",
             "a:movement": "Bewegung im Alltag", "a:sites": "Katheter", "a:longterm": "Wochen und Monate",

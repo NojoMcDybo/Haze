@@ -25,7 +25,7 @@ Haze soll am iPhone ohne PC laufen. Die Daten sollen so aktuell sein, wie das Ti
 | Pumpeneinstellungen | Tandem Source | selten geändert, Verzug egal |
 | HRV, Body Battery, Stress, Schlafwert, Bereitschaft | Garmin Connect (Web-API im angemeldeten Web-Fenster, wie am Desktop) | wie die Synchronisierung der Uhr mit der Garmin-App |
 
-Live über Bluetooth direkt von der Pumpe: nein. Das Protokoll ist geschlossen, die Pumpe ist mit der Tandem-App gekoppelt, und es ist ein Gerät, das Insulin abgibt.
+Live über Bluetooth direkt von der Pumpe: nein. Das Protokoll ist geschlossen, die Pumpe ist mit der Tandem-App gekoppelt, und es ist ein Gerät, das Insulin abgibt. Beobachtet wird nur, ob und wie stark das iPhone sie erreicht (`PumpLink.swift`), ohne Daten zu lesen oder zu schreiben.
 
 ## Stufen (je ein PR)
 

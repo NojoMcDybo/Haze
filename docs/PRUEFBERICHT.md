@@ -422,3 +422,33 @@ Plan: `docs/PLAN-TANDEM-SICHER.md`.
 - Swift nur im CI gebaut; auf dem iPhone offen: Lesbarkeit der Reihe bei vielen Sätzen.
 - **Hängen nach „Gehört“ (gemeldet nach Build 71):** Alle Rechnungen liefen über eine einzige Engine-Warteschlange; lief gerade die Auswertung der Glukosewerte (ohne JIT langsam), warteten Suche und Nährwerte dahinter. Lebensmittel (Suche, Nährwerte, Open Food Facts) rechnen jetzt auf einer eigenen Engine; Nährwerte mit 10 s Zeitlimit.
 
+
+## iPhone: Situationen im Verlauf und mögliche Erklärung – 22. Dezember 2026
+
+**Geprüft (Windows):** `npm test` und `npx tsc --noEmit`. Neu sind `tests/moments.test.mjs` (Erkennung: Aufstehen, Dawn, später Bolus, spätes Fett, Anstieg nach Tief, Druck auf den Sensor, Sport, zwei Korrekturen, Katheter, ohne Grund, Lücken) und `tests/learn.test.mjs` (alle 18 Themen vollständig, keine Insulinmengen in den Tipps, jeder Grund als Satz, Abruf über das App-Bündel). Vorschau `docs/design/momente-vorschau.html` im Browser: 200 Zustände (dunkel/hell, iPhone 13–16/SE) ohne Überlauf.
+
+**Geprüft im Simulator (Lauf 51191492006, simulierte Daten, Bilder angesehen):** Build grün. iPhone 16e dunkel: Aufnahme, Diktat, Auswertung mit allen Karten, Einstellungen, Körper, Mahlzeit, Schnellwahl und Situationen (halten, Zeichen antippen, Karte, sechs Themen) bestanden; „Jetzt“ brach nach dem letzten Bild ohne Meldung der App ab. iPhone SE hell: Körper, Mahlzeit, Situationen und Schnellwahl bestanden, fünf Wege starteten im Simulator nicht. iPhone 16: im letzten Lauf kein Runner, davor nur der Stand vor den Korrekturen.
+
+**Dabei behoben:** Umbruch in „3 Std“, Aufnahmeknopf über der Zeitwahl (SE), Text unter der Uhrzeit, Schattenstreifen am Rand, Zahnrad über Blättern, unlesbare Marken vor heller Kamera, Überschneidungen in „nur Ton“ und Diktat, Treffer beim Ergänzen außer Sicht, „nicht gefunden“ während der Suche. Danach noch: Blätter schnitten Text hart ab, Zahnrad lag beim Scrollen auf dem Inhalt.
+
+**Lauf 51281630476 (iPhone 16 dunkel; SE und 16e ohne Runner):** 8 von 9 Wegen bestanden, „Auswertung“ erst in der Wiederholung (Zeile „Training“ galt als nicht antippbar, das Bild zeigt sie frei). Weicher Rand und Zahnrad bestätigt. Uhrzeit wuchs weiter zum Kreis: Apples Zeitwähler ersetzt durch eigene Pille mit Rad (im Lauf 51286502363 bestätigt). „Jetzt“ brach wieder bei der Bedienungshilfen-Prüfung von „Basalbedarf“ ab.
+
+**Lauf 51286502363 (iPhone 16 dunkel; SE und 16e ohne Runner):** wieder 8 von 9. Der Abbruch ist laut Ergebnis „Lost connection to testmanagerd“, also Apples Testdienst; kein Absturzbericht der App. „Basalbedarf“ läuft jetzt als eigener Weg. Die Prüfliste zeigte die Seite hinter offenen Blättern als weiter lesbar für VoiceOver: jetzt ausgeblendet; dazu vier zu kleine Tippflächen (15–18 pt) vergrößert. „Text clipped“ meldet die Prüfung für größere Systemschrift; in den Bildern bei Standardgröße ist nichts abgeschnitten, größere Schrift ist nicht durchgespielt.
+
+**Lauf 51294171850 (iPhone SE hell 10 von 10, 16e dunkel 9 von 10; iPhone 16 und Build-Job ohne Runner):** „Jetzt“ besteht. „Basalbedarf“ auf 16e wieder „Lost connection to testmanagerd“, auf dem SE bestanden; die Prüfung läuft dort jetzt nur noch auf dem SE. Seite hinter Blättern ist für VoiceOver weg (Meldungen je Blatt von bis zu 80 auf 0–12 auf dem SE, bis 45 auf 16e). Die größeren Tippflächen misst Apples Prüfung nicht. Neu auf dem SE gefunden: das Verlaufsblatt einer Mahlzeit war höher als der Bildschirm und schob die Schrittleiste unter die Uhr; die Mitte scrollt jetzt. Dazu ein Weg mit größter Systemschrift (XXXL).
+
+**Lauf 51301100580 (iPhone SE hell 11 von 11; 16, 16e und Build-Job ohne Runner):** Verlaufsblatt passt, Griff und Schrittleiste liegen frei (jetzt auch als Prüfung im Weg). Mit XXXL gehen fünf Blätter samt „Basalbedarf“, Einstellungen, Auswertung und Körper auf, in den Bildern überlappt nichts; Mahlzeit, Situationen und die Bedienungshilfen-Größen sind damit nicht durchgespielt. Im Lauf 51307980478 bestehen danach SE, 16e und 16 je 11 von 11, auch mit dem neuen Aufbau des Verlaufsblatts.
+
+**Offen, nur auf dem iPhone prüfbar:** Zeichen mit dem Finger treffen, Halten gegen Wischen, Haptik. Ob die genannten Gründe im Alltag zutreffen, ist nicht geprüft; ohne Pumpendaten bleibt der Grund bei den meisten Situationen offen.
+
+**Grenze:** nur Rückblick, kein Alarm, keine Insulinmengen. Weil eigene Werte gedeutet werden, nur privat.
+
+## iPhone: Education in Blau, Verbindung zur Pumpe – 23. Dezember 2026
+
+**Farben:** Karte und Zeichen hell in klarem Blau, dunkel in Nachtblau. Kontrast gerechnet: Text mindestens 6:1, kleine gelbe und rote Zahlen mindestens 4,5:1.
+
+**Verbindung zur Pumpe (`PumpLink.swift`):** zeigt, ob und wie stark das iPhone die Pumpe erreicht, Ausfälle der letzten 24 h, und warnt nach 10 min. Haze hängt sich an die Verbindung der Tandem-App, liest nur die Signalstärke, sucht keine Dienste und schreibt nichts. Bricht eine Verbindung zweimal binnen 60 s wieder ab, fragt Haze nicht weiter an, bis die Tandem-App selbst verbunden hat. Standard: aus.
+
+**Geprüft:** Stufen und Ausfall-Liste im CI (`ios/Checks`). Im Lauf 51326515765 bestehen SE (hell), 16e und 16 (dunkel) je 12 von 12 Wegen, darunter `testPumpenVerbindung` mit simulierter Verbindung; die Bilder der Karte und der Pumpen-Anzeige sind hell und dunkel angesehen.
+
+**Offen, nur am iPhone mit Pumpe prüfbar:** ob Haze die Verbindung findet, ob die Tandem-App ungestört bleibt, ob iOS Haze gesperrt weckt, ob die Warnung kommt und bei Rückkehr verschwindet, ob die Stufen passen.

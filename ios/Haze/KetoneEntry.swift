@@ -21,7 +21,7 @@ struct KetoneEntry: View {
                     Text("Keton").font(.system(size: 20, weight: .heavy)).kerning(-0.4)
                 }
                 Spacer()
-                DatePicker("Zeit", selection: $time, in: ...Date.now, displayedComponents: [.hourAndMinute]).labelsHidden()
+                TimePill(time: $time, latest: .now)
             }
             Seg(options: [("Blut", "blood"), ("Urin", "urine"), ("Atem", "breath")], value: $kind)
                 .padding(.top, 14)

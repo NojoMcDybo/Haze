@@ -19,6 +19,7 @@ import {basalNeed} from '../shared/analysis/basal.mjs';
 import {demoData} from '../shared/analysis/demo.mjs';
 import {mealList,mealView} from '../shared/analysis/meal.mjs';
 import {timeline as buildTimeline} from '../shared/analysis/timeline.mjs';
+import {learnNow,topics as buildTopics} from '../shared/learn/explain.mjs';
 import {carbFactor,mealFactor,loadAt} from '../shared/analysis/carbfactor.mjs';
 import {searchFoods} from '../shared/food/foods.mjs';
 import {foodFromOff,validGtin} from '../shared/food/barcode.mjs';
@@ -205,3 +206,9 @@ export function timeline(input){
  const {logged=[],now=Date.now(),hours=48}=JSON.parse(input||'{}');if(!data)return JSON.stringify(null);
  return JSON.stringify(buildTimeline(data,{nights,logged,now,hours}));
 }
+// Momente der letzten 48 h (nur Rückblick) für die Zeichen im Verlauf auf „Jetzt“; dazu die Themen selbst.
+export function learn(input){
+ const {logged=[],now=Date.now()}=JSON.parse(input||'{}');
+ return JSON.stringify(data?learnNow(data,{logged,now,tz}):[]);
+}
+export function topics(){return JSON.stringify(buildTopics());}

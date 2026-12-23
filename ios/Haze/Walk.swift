@@ -6,8 +6,10 @@ import Foundation
 enum Walk {
     #if targetEnvironment(simulator)
     static let on = UserDefaults.standard.bool(forKey: "walk")
+    static let pumpLost = UserDefaults.standard.bool(forKey: "pumpLost")
     #else
     static let on = false
+    static let pumpLost = false
     #endif
 
     // Zwei Sätze wie gesprochen, mit einem Lebensmittel, das im BLS fehlt, und einem langen Namen.

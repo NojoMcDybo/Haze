@@ -16,7 +16,7 @@ struct NowPage: View {
 
     var body: some View {
         let ahead = forecastOn ? (model.forecast?.points ?? []) : []
-        PageScroll(inset: inset, reportsScroll: true, refresh: {
+        PageScroll(page: 0, inset: inset, refresh: {
             await model.refresh(health: true)
             if let c = model.current { ui.say("Neu geladen · \(c.value.whole) mg/dL") }
         }) {
@@ -24,21 +24,42 @@ struct NowPage: View {
             readout
             GlucoseChart(hours: Double(hours), ahead: ahead.isEmpty ? 15 : 60, back: back, setBack: $back,
                          points: model.history, forecast: ahead, timeline: model.timeline,
-                         now: .now, pick: $pick, event: $event)
+                         now: .now, pick: $pick, event: $event, moment: moment, moments: model.moments, graph: small ? 160 : 206) { ui.open(.learn($0)) }
                 .padding(.horizontal, 8).padding(.top, 12).padding(.bottom, 4)
                 .sensoryFeedback(.selection, trigger: pick?.date)
                 .sensoryFeedback(.selection, trigger: event)
                 .task(id: pick?.date) {
                     guard pick != nil else { return }
-                    try? await Task.sleep(for: .seconds(6))
+                    // An einer erkannten Situation länger, damit man in Ruhe auf „Was war hier?“ tippen kann.
+                    try? await Task.sleep(for: .seconds(moment == nil ? 6 : 12))
                     if !Task.isCancelled { withAnimation(.easeOut(duration: 0.25)) { pick = nil } }
                 }
                 .onChange(of: hours) { pick = nil; event = nil; back = min(back, max(0, GlucoseChart.history - Double(hours) * 3600)) }
                 .background(Theme.card, in: .rect(cornerRadius: 22))
                 .animation(.spring(duration: 0.62, bounce: 0), value: hours)
                 .animation(.spring(duration: 0.62, bounce: 0), value: ahead.isEmpty)
-            Seg(options: [("3", 3), ("6", 6), ("12", 12), ("24", 24)], value: $hours, unit: "Std")
-                .frame(maxWidth: .infinity)
+                .sensoryFeedback(trigger: moment?.id) { _, new in new == nil ? nil : .impact(flexibility: .soft) }
+                .accessibilityActions { ForEach(model.moments) { m in Button("\(m.title), \(m.span): Was war hier?") { ui.open(.learn(m)) } } }
+            // Beim Halten an einer Situation steht hier kurz „Was war hier?“ statt der Zeitwahl; so überdeckt nichts den Verlauf.
+            ZStack {
+                if let m = moment {
+                    Button { ui.open(.learn(m)) } label: {
+                        HStack(spacing: 7) {
+                            Text(m.title).foregroundStyle(Theme.ink2)
+                            Text("Was war hier?").fontWeight(.semibold)
+                            FolioIcon(icon: .chev, size: 12, color: Theme.ink2)
+                        }
+                        .font(.system(size: 14)).foregroundStyle(Theme.ink)
+                        .padding(.horizontal, 15).frame(height: 36).background(Theme.sink, in: .capsule).contentShape(Rectangle().inset(by: -5))
+                    }
+                    .buttonStyle(Press())
+                    .transition(.scale(scale: 0.92).combined(with: .opacity))
+                } else {
+                    Seg(options: [("3", 3), ("6", 6), ("12", 12), ("24", 24)], value: $hours, unit: "Std").transition(.opacity)
+                }
+            }
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .animation(.easeOut(duration: 0.18), value: moment?.id)
                 .padding(.top, 11)
             // Gezeigter Zeitraum, solange man nicht bei „jetzt“ ist (zurück per schnellem Wischen nach links).
             Text(window).font(.system(size: 12.5)).foregroundStyle(Theme.ink3).monospacedDigit()
@@ -52,6 +73,11 @@ struct NowPage: View {
             Color.clear.frame(height: 110)
         }
     }
+
+    // iPhones mit Home-Taste: flacher, sonst liegt der Aufnahmeknopf auf der Zeitwahl.
+    private var small: Bool { inset.top < 30 }
+
+    private var moment: Moment? { pick.flatMap { p in model.moments.first { $0.contains(p.date) } } }
 
     static func tight(_ s: String, _ k: CGFloat) -> AttributedString {
         var a = AttributedString(s)
@@ -69,7 +95,7 @@ struct NowPage: View {
                     // Enger Abstand nur zwischen den Ziffern: Kerning nach der letzten Ziffer machte den Rahmen 5 pt zu schmal,
                     // und der Zahlenwechsel schnitt dreistellige Werte rechts an.
                     Text(Self.tight(c.value.whole, -5))
-                        .font(.system(size: 88, weight: .heavy)).monospacedDigit()
+                        .font(.system(size: small ? 72 : 88, weight: .heavy)).monospacedDigit()
                         .foregroundStyle(tone)
                         .contentTransition(.numericText(value: c.value))
                         .lineLimit(1).fixedSize()
@@ -83,12 +109,15 @@ struct NowPage: View {
                     .font(Theme.mono(10)).tracking(2).foregroundStyle(Theme.ink3)
                     .padding(.top, 13)
             }
-            .padding(.top, 22).padding(.bottom, 8)
+            .padding(.top, small ? 2 : 22).padding(.bottom, small ? 4 : 8)
             .animation(.smooth(duration: 1.2), value: c.value)
             .accessibilityElement(children: .combine)
             TimelineView(.periodic(from: .now, by: 30)) { tl in
-                Text(behind(c.date, tl.date)).font(.system(size: 12.5)).foregroundStyle(c.stale ? Theme.high : Theme.ink3)
-                    .frame(maxWidth: .infinity)
+                VStack(spacing: 2) {
+                    Text(behind(c.date, tl.date)).foregroundStyle(c.stale ? Theme.high : Theme.ink3)
+                    if let t = model.link.overdue(tl.date) { Text("Pumpe nicht verbunden seit \(t.formatted(date: .omitted, time: .shortened))").foregroundStyle(Theme.high) }
+                }
+                .font(.system(size: 12.5)).frame(maxWidth: .infinity)
             }
             .padding(.bottom, 10)
         } else if model.loading {
@@ -152,6 +181,7 @@ struct NowPage: View {
             out.append(Fact(id: "invite-tandem", detail: "invite-tandem", icon: "chart.bar", title: "Pumpe", sub: "Tandem verbinden für Basal und Control-IQ", value: "+",
                             tileSub: "Tandem verbinden", invite: true))
         }
+        out.append(linkFact)
         if let ciq = model.controlIQ, ciq.check.n > 0 {
             let share = Int(((ciq.check.agreement ?? 0) * 100).rounded())
             if ciq.check.shown, let e = ciq.estimate {
@@ -182,6 +212,24 @@ struct NowPage: View {
                             tileLabel: "Basal heute", tileSub: t.label))
         }
         return out
+    }
+
+    // Bluetooth zwischen iPhone und Pumpe (PumpLink.swift).
+    private var linkFact: Fact {
+        let l = model.link
+        let make = { (sub: String, value: String, tint: Color?, invite: Bool) in
+            Fact(id: "link", detail: "link", icon: "dot.radiowaves.left.and.right", title: "Verbindung zur Pumpe", sub: sub, value: value,
+                 tileLabel: "Verbindung", tileSub: sub, tint: tint, invite: invite)
+        }
+        switch l.state {
+        case .off: return make("Bluetooth prüfen, warnen bei Ausfall", "+", nil, true)
+        case .searching: return make("wartet auf die Tandem-App", "…", nil, false)
+        case .unavailable(let why): return make(why, "!", Theme.high, false)
+        case .lost(let t): return make("seit \(t.formatted(date: .omitted, time: .shortened))", "getrennt", Theme.high, false)
+        case .connected:
+            let n = l.log.recent(.now).count
+            return make(n == 0 ? "Bluetooth" : n == 1 ? "1 Ausfall in 24 h" : "\(n) Ausfälle in 24 h", l.signal?.label ?? "…", l.signal == .weak ? Theme.high : nil, false)
+        }
     }
 
     private var effortFact: Fact {
@@ -230,6 +278,7 @@ struct NowDetail: View {
         VStack(alignment: .leading, spacing: 10) {
             switch key {
             case "pump": pump
+            case "link": link
             case "ciq": controlIQ
             case "effort": effort
             case "recovery": recovery
@@ -272,7 +321,7 @@ struct NowDetail: View {
             HStack {
                 Text(name).font(.footnote).foregroundStyle(Theme.ink3)
                 Spacer()
-                Button("Trennen") { model.heart.stop() }.font(.footnote).tint(Theme.ink)
+                Button { model.heart.stop() } label: { Text("Trennen").reach(14) }.font(.footnote).tint(Theme.ink)
             }
         }
     }
@@ -389,6 +438,63 @@ struct NowDetail: View {
         }
     }
 
+    @ViewBuilder private var link: some View {
+        let l = model.link, clock = { (d: Date) in d.formatted(date: .omitted, time: .shortened) }
+        Group {
+            switch l.state {
+            case .off:
+                Text("Haze zeigt, wie gut das iPhone die Pumpe per Bluetooth erreicht, und warnt, wenn die Verbindung 10 Minuten fehlt. Dafür muss die Tandem-App auf diesem iPhone mit der Pumpe gekoppelt sein.")
+                    .font(.subheadline).foregroundStyle(Theme.ink2)
+                PrimaryButton(title: "Einschalten") {
+                    l.start()
+                    Task { _ = await Model.allowNotes(); await l.readNotes() }
+                }
+            case .searching:
+                HStack { ProgressView(); Text("Wartet auf die Verbindung der Tandem-App …").font(.subheadline).foregroundStyle(Theme.ink2) }
+            case .unavailable(let why): Text(why).font(.subheadline).foregroundStyle(Ink.high)
+            case .lost(let t):
+                Text("getrennt").font(.system(size: 32, weight: .heavy)).foregroundStyle(Ink.high)
+                Text("Seit \(clock(t)) erreicht das iPhone die Pumpe nicht. Ob sie abgibt, siehst du an der Pumpe selbst.").font(.subheadline).foregroundStyle(Theme.ink2)
+            case .connected:
+                HStack(spacing: 14) {
+                    Text(l.signal?.label ?? "misst …").font(.system(size: 32, weight: .heavy))
+                    Spacer()
+                    HStack(alignment: .bottom, spacing: 5) {
+                        ForEach(1..<4) { i in
+                            Capsule().fill(i <= (l.signal?.rawValue ?? 0) ? (l.signal == .weak ? Theme.high : Theme.ink) : Theme.ink.opacity(0.14))
+                                .frame(width: 9, height: CGFloat(8 + i * 8))
+                        }
+                    }
+                    .animation(Theme.spring, value: l.signal)
+                    .accessibilityHidden(true)
+                }
+            }
+        }
+        if l.state != .off {
+            VStack(spacing: 0) {
+                if case .connected(let t) = l.state {
+                    KV("Verbunden seit", clock(t))
+                    if let d = l.dBm { KV("Signalstärke", "\(d) dBm") }
+                }
+                let drops = l.log.recent(.now)
+                KV("Ausfälle in 24 h", drops.isEmpty ? "keine" : "\(drops.count)")
+                ForEach(drops.suffix(4).reversed(), id: \.start) { d in
+                    KV(clock(d.start), d.end.map { "\(max(1, Int($0.timeIntervalSince(d.start) / 60))) min" } ?? "läuft noch", tint: d.end == nil ? Theme.high : Theme.ink2)
+                }
+            }
+            if !l.notes && !model.simulate { Text("Mitteilungen für Haze sind aus: Die Warnung erscheint nur in der App.").font(.footnote).foregroundStyle(Ink.high) }
+            Text("Gemeint ist die Strecke iPhone zu Pumpe, nicht Sensor zu Pumpe. Haze liest nur die Signalstärke mit und sendet nichts an die Pumpe. Wird Haze aus der App-Übersicht gewischt, kommt keine Warnung.")
+                .font(.caption).foregroundStyle(Theme.ink3)
+            if !model.simulate {
+                Button { l.stop() } label: { Text("Ausschalten").reach(14) }.font(.footnote).tint(Theme.ink)
+            }
+        }
+        Color.clear.frame(height: 0).task {
+            await l.readNotes()
+            while !Task.isCancelled { l.measure(); try? await Task.sleep(for: .seconds(2)) }
+        }
+    }
+
     @ViewBuilder private var pump: some View {
         if let p = model.pump {
             if model.basalSteps.count >= 2 {
@@ -489,9 +595,10 @@ struct BasalSteps: View {
                 }
             }
         }
-        .chartXAxis { AxisMarks(values: .stride(by: .hour, count: 2)) { _ in AxisValueLabel(format: .dateTime.hour()) } }
+        .chartXAxis { AxisMarks(values: .stride(by: .hour, count: 2)) { v in AxisValueLabel { if let t = v.as(Date.self) { Text(t, format: .dateTime.hour()).fixedSize() } } } }
         .chartYAxis { AxisMarks(position: .trailing) { v in AxisGridLine(); AxisValueLabel { if let d = v.as(Double.self) { Text(d.units) } } } }
         .frame(height: 130)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Basal der letzten 6 Stunden")
     }
 
@@ -518,6 +625,8 @@ struct HRVNights: View {
         .chartYAxis { AxisMarks(position: .trailing) }
         .yBand(base.map { $0 * 0.85 }, base.map { $0 * 1.15 }, Theme.ink.opacity(0.08))
         .frame(height: 110)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("HRV der letzten \(nights.count) Nächte")
     }
 }
 
@@ -603,6 +712,8 @@ struct BasalBars: View {
         }
         .chartXAxis(.hidden)
         .chartYAxis { AxisMarks { v in AxisGridLine(); AxisValueLabel { if let p = v.as(Double.self) { Text("\(p.signedWhole) %") } } } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Basalbedarf der letzten \(days) Tage")
     }
 }
 

@@ -138,10 +138,17 @@ struct GlucoseChart: View, Animatable {
     // Angetippter Messwert: antippen wählt (nochmals antippen löst), halten und ziehen fährt durch die Werte.
     @Binding var pick: Model.Point?
     @Binding var event: ChartEvent?
+    // Gehaltene Stelle liegt in einer erkannten Situation: ihr Abschnitt wird hell.
+    var moment: Moment?
+    // Situationen stehen als kleines Zeichen am Hoch oder Tief; antippen öffnet die Karte mit der möglichen Erklärung.
+    var moments: [Moment] = []
+    // Höhe des Verlaufs ohne Mahlzeitenzeile; auf iPhones mit Home-Taste flacher.
+    var graph: CGFloat = 206
+    var open: (Moment) -> Void = { _ in }
     @State private var width: CGFloat = 0
     @State private var panFrom: Double?
     @State private var snapped = 0
-    static let padL: CGFloat = 8, padR: CGFloat = 30, graph: CGFloat = 206, lane: CGFloat = 38
+    static let padL: CGFloat = 8, padR: CGFloat = 30, lane: CGFloat = 38
     static let history: Double = 48 * 3600
     // Essen oder Bolus näher als das stehen als ein Zeichen mit Anzahl und Summe (Runde 8, vorher überlagerten sie sich).
     static let merge: CGFloat = 22
@@ -165,7 +172,7 @@ struct GlucoseChart: View, Animatable {
             FolioIcon(icon: .moon, size: 11, color: Self.sleepInk).tag("moon")
             FolioIcon(icon: .run, size: 11, color: MealInk.green).tag("run")
         }
-        .frame(height: Self.graph + (laneOn ? Self.lane : 0))
+        .frame(height: graph + (laneOn ? Self.lane : 0))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .overlay {
             ChartTouch(tap: tap, scrub: { p in
@@ -220,7 +227,13 @@ struct GlucoseChart: View, Animatable {
 
     // Runde 8: Ist eine Blase offen, schließt Tippen daneben sie nur (wählt nichts Neues); ein anderes Zeichen wechselt direkt.
     private func tap(_ loc: CGPoint) {
-        if laneOn, loc.y > Self.graph - 2, let e = nearestEvent(loc) {
+        if let m = signs().map({ ($0.0, hypot($0.1.x - loc.x, $0.1.y - loc.y)) }).filter({ $0.1 < 24 }).min(by: { $0.1 < $1.1 })?.0 {
+            pick = nil
+            event = nil
+            open(m)
+            return
+        }
+        if laneOn, loc.y > graph - 2, let e = nearestEvent(loc) {
             pick = nil
             event = event.map(cluster)?.contains(e) == true ? nil : e
             return
@@ -230,7 +243,7 @@ struct GlucoseChart: View, Animatable {
             pick = nil
             return
         }
-        guard !laneOn || loc.y <= Self.graph - 2 else { return }
+        guard !laneOn || loc.y <= graph - 2 else { return }
         pick = nearest(loc.x)
     }
 
@@ -262,7 +275,7 @@ struct GlucoseChart: View, Animatable {
         let w = width - Self.padL - Self.padR, a = t0 * 1000, b = t1 * 1000
         let meals = tl.meals.filter { $0.time > a && $0.time < b }.map { (ChartEvent.meal($0), $0.time) }
         let bol = tl.boluses.filter { $0.time > a && $0.time < b }.map { (ChartEvent.bolus($0), $0.time) }
-        let top = loc.y < Self.graph + 16
+        let top = loc.y < graph + 16
         var best: ChartEvent?, bd: CGFloat = 26
         for (e, t) in meals + bol {
             let pref: CGFloat = (top ? meals.contains { $0.0 == e } : bol.contains { $0.0 == e }) ? 4 : 0
@@ -274,10 +287,24 @@ struct GlucoseChart: View, Animatable {
         return best
     }
 
+    // Zeichen über dem Hoch oder unter dem Tief; liegen zwei zu dicht, rückt das spätere weiter weg.
+    private func signs() -> [(Moment, CGPoint)] {
+        let w = width - Self.padL - Self.padR, h = graph - 32
+        var out: [(Moment, CGPoint)] = []
+        for m in moments where m.at / 1000 > t0 && m.at / 1000 < t1 {
+            let side: CGFloat = m.kind == "low" ? 1 : -1
+            var p = CGPoint(x: x(m.at / 1000, w), y: 12 + h - CGFloat(log(min(max(m.value, 40), 400) / 40) / log(10)) * h + side * 18)
+            while out.contains(where: { hypot($0.1.x - p.x, $0.1.y - p.y) < 20 }) { p.y += side * 5 }
+            p.y = min(max(p.y, 9), graph - 26)
+            out.append((m, p))
+        }
+        return out
+    }
+
     // MARK: Zeichnen
 
     private func draw(_ ctx: GraphicsContext, _ size: CGSize) {
-        let padL = Self.padL, padR = Self.padR, padT: CGFloat = 12, padB: CGFloat = 20, gH = Self.graph
+        let padL = Self.padL, padR = Self.padR, padT: CGFloat = 12, padB: CGFloat = 20, gH = graph
         let t0 = self.t0, t1 = self.t1, nowS = now.timeIntervalSince1970
         let w = size.width - padL - padR, h = gH - padT - padB
         let x = { (t: Double) -> CGFloat in padL + CGFloat((t - t0) / (t1 - t0)) * w }
@@ -367,12 +394,29 @@ struct GlucoseChart: View, Animatable {
             }
         }
 
+        if let m = moment, pick != nil {
+            plot.fill(Path(roundedRect: CGRect(x: xm(m.start) - 5, y: padT - 4, width: xm(m.end) - xm(m.start) + 10, height: h + 4), cornerRadius: 8), with: .color(Theme.learnInk.opacity(0.2)))
+        }
+
         // Punkte mit Rand in der Kartenfarbe, damit sie über Schlaf und Training lesbar bleiben.
         let dim = pick != nil || event != nil
         for p in points where p.date.timeIntervalSince1970 >= t0 - 300 && p.date.timeIntervalSince1970 <= t1 + 300 {
             let c = CGPoint(x: x(p.date.timeIntervalSince1970), y: y(p.value))
             plot.fill(Path(ellipseIn: CGRect(x: c.x - 3.1, y: c.y - 3.1, width: 6.2, height: 6.2)), with: .color(Theme.card))
             plot.fill(Path(ellipseIn: CGRect(x: c.x - 2.5, y: c.y - 2.5, width: 5, height: 5)), with: .color(Ink.now(p.value).opacity(dim ? 0.45 : 1)))
+        }
+
+        // Situationen: Punkt = Haze kennt einen möglichen Grund, Fragezeichen = keiner gefunden.
+        for (m, c) in signs() {
+            let on = pick != nil && moment == m
+            let ring = Path(ellipseIn: CGRect(x: c.x - 8, y: c.y - 8, width: 16, height: 16))
+            plot.fill(ring, with: .color(on ? Theme.learnInk : Theme.learn))
+            plot.stroke(ring, with: .color(Theme.learnInk), lineWidth: 1.5)
+            if m.cause != nil {
+                plot.fill(Path(ellipseIn: CGRect(x: c.x - 2.8, y: c.y - 2.8, width: 5.6, height: 5.6)), with: .color(on ? Theme.learn : Theme.learnInk))
+            } else {
+                plot.draw(Text("?").font(.system(size: 10.5, weight: .bold)).foregroundStyle(on ? Theme.learn : Theme.learnInk), at: c)
+            }
         }
 
         // Spur darunter: oben Gabel mit KH, unten Tropfen mit Einheiten; klein und grau = automatische Korrektur.
@@ -503,7 +547,7 @@ struct GlucoseChart: View, Animatable {
 
     // Mit Lücke über der Zeile der Uhrzeiten (Runde 8: die Linien strichen sie durch).
     private func rule(_ ctx: inout GraphicsContext, _ px: CGFloat, from: CGFloat, to: CGFloat, _ c: Color, selected: Bool, dim: Double) {
-        let gapTop = Self.graph - 19, gapBottom = Self.graph - 2
+        let gapTop = graph - 19, gapBottom = graph - 2
         var p = Path()
         p.move(to: CGPoint(x: px, y: from)); p.addLine(to: CGPoint(x: px, y: min(to, gapTop)))
         if to > gapBottom { p.move(to: CGPoint(x: px, y: gapBottom)); p.addLine(to: CGPoint(x: px, y: to)) }

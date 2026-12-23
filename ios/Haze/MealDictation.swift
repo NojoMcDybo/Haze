@@ -188,7 +188,7 @@ struct MicControl: View {
                 .fill(state == .done ? Color(red: 0.188, green: 0.82, blue: 0.345) : active ? MealInk.kh : MealInk.kh.opacity(0.2))
                 .overlay { if !active { Circle().strokeBorder(MealInk.kh.opacity(0.55), lineWidth: 1.5) } }
                 .overlay {
-                    FolioIcon(icon: state == .done ? .check : .mic, size: active ? 30 : 23, color: active ? Color(red: 0.043, green: 0.102, blue: 0.165) : MealInk.micTint)
+                    FolioIcon(icon: state == .done ? .check : .mic, size: active ? 30 : 23, color: active ? Color(red: 0.043, green: 0.102, blue: 0.165) : Theme.range)
                 }
                 .frame(width: active ? 72 : 52, height: active ? 72 : 52)
                 .offset(y: dy)
@@ -209,6 +209,10 @@ struct MicControl: View {
                 down = nil
                 end(held)
             })
+        // Vor dem Überzug: „Fertig“ bleibt so ein eigener Knopf für VoiceOver.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(state == .locked ? "Diktat läuft, festgestellt" : "Diktieren, halten")
+        .accessibilityAction(named: "Fertig") { finish() }
         .overlay(alignment: .trailing) {
             if state == .locked {
                 Button(action: finish) {
@@ -223,8 +227,6 @@ struct MicControl: View {
         }
         .animation(Theme.spring, value: state)
         .sensoryFeedback(.impact(weight: .heavy), trigger: state) { _, new in new == .locked }
-        .accessibilityLabel(state == .locked ? "Diktat läuft, festgestellt" : "Diktieren, halten")
-        .accessibilityAction(named: "Fertig") { finish() }
     }
 }
 
@@ -238,7 +240,7 @@ struct DictationCard: View {
 
     var body: some View {
         GeometryReader { g in
-            let h = full ? g.size.height + inset.top + inset.bottom : min(520, g.size.height * 0.66)
+            let h = full ? g.size.height + inset.top + inset.bottom : min(560, g.size.height * 0.86)
             VStack(alignment: .leading, spacing: 0) {
                 if !full { Capsule().fill(Color(white: 0.28)).frame(width: 38, height: 5).frame(maxWidth: .infinity).padding(.bottom, 12) }
                 HStack {

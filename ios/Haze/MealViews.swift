@@ -229,23 +229,24 @@ struct MealResult: View {
             HStack {
                 Text(MealResult.part(m.time).uppercased()).font(Theme.mono(10)).tracking(1.6).foregroundStyle(Theme.ink3)
                 Spacer()
-                DatePicker("Zeit", selection: $m.time, in: ...Date.now.addingTimeInterval(3600), displayedComponents: [.hourAndMinute]).labelsHidden()
+                TimePill(time: $m.time, latest: Date.now.addingTimeInterval(3600))
             }
             TextField("Name", text: $m.name, prompt: Text(m.assigning && m.draft.isEmpty && !m.said.isEmpty ? m.said : "Mahlzeit"))
                 .font(.system(size: 22, weight: .heavy)).kerning(-0.6).padding(.top, 4)
-            if m.assigning || !m.steps.isEmpty { pipeline(m).padding(.top, 10).transition(.opacity) }
-            totals(m).padding(.top, 12).opacity(saved ? 0 : 1)
+            // Beim Suchen gehört der Platz über der Tastatur den Treffern.
+            if !searching, m.assigning || !m.steps.isEmpty { pipeline(m).padding(.top, 10).transition(.opacity) }
+            if !searching { totals(m).padding(.top, 12).opacity(saved ? 0 : 1) }
             if m.note != nil || !m.fallback.isEmpty { nothing(m).padding(.top, 10).transition(.opacity) }
             // Runde 11: Die Liste nimmt den ganzen restlichen Platz bis zur Fußzeile.
             list(m)
                 .padding(.top, 10)
                 .opacity(saved ? 0 : 1).scaleEffect(saved ? 0.97 : 1)
                 .padding(.bottom, 8)
-            HStack(spacing: 6) {
+            if !searching { HStack(spacing: 6) {
                 FolioIcon(icon: .drop, size: 12, color: Theme.ink3)
                 Text("Bolus kommt aus der Pumpe dazu").font(.caption).foregroundStyle(Theme.ink3)
                 Spacer()
-                Button { info = true } label: { Image(systemName: "info.circle").font(.system(size: 16)).foregroundStyle(Theme.ink3).frame(width: 32, height: 28) }
+                Button { info = true } label: { Image(systemName: "info.circle").font(.system(size: 16)).foregroundStyle(Theme.ink3).frame(width: 32, height: 28).reach(8) }
                     .buttonStyle(Press())
                     .accessibilityLabel("Quellen und Hinweise")
                     .popover(isPresented: $info) {
@@ -254,7 +255,7 @@ struct MealResult: View {
                             .presentationCompactAdaptation(.popover)
                     }
             }
-            .padding(.bottom, 8)
+            .padding(.bottom, 8) }
             Button {
                 // „Eintragen“ (Runde 6): kurz grün, die Listen blenden aus, dann Verlauf mit Einflug der Nährwerte.
                 withAnimation(.easeOut(duration: 0.2)) { saved = true }
@@ -383,11 +384,13 @@ struct MealResult: View {
     // Bestandteile: passen sie, stehen sie einfach da; sonst scrollt nur diese Liste. „Etwas ergänzen“ bleibt unten sichtbar.
     private func list(_ m: Meals) -> some View {
         let rows = VStack(spacing: 0) {
-            ForEach(m.draft) { i in
-                row(i)
-                Divider().opacity(0.5)
+            // Beim Suchen nur die Treffer: unter den Bestandteilen lägen sie hinter der Tastatur.
+            if searching { hitRows } else {
+                ForEach(m.draft) { i in
+                    row(i)
+                    Divider().opacity(0.5)
+                }
             }
-            if searching { hitRows }
         }
         return VStack(spacing: 0) {
             ViewThatFits(in: .vertical) {
@@ -474,7 +477,9 @@ struct MealResult: View {
                 HStack(spacing: 5) {
                     Text(i.srcLabel.uppercased()).font(Theme.mono(9.5)).foregroundStyle(Theme.ink2)
                         .padding(.horizontal, 6).padding(.vertical, 2).background(Theme.sink, in: .rect(cornerRadius: 6))
-                    if i.food == nil {
+                    if i.food == nil && model.meals.assigning {
+                        Text("sucht …").font(.caption2).foregroundStyle(Theme.ink3)
+                    } else if i.food == nil {
                         // Nur hier sichtbar: sonst steckt das Eintragen im Menü beim langen Drücken.
                         Button { editing = i } label: { Text("nicht gefunden · Werte eintragen").font(.caption2).underline() }
                             .buttonStyle(.plain).foregroundStyle(Theme.high)
@@ -674,19 +679,25 @@ struct MealPanel: View {
                 if !pending { Text(MealPanel.day(d.meal.date).uppercased()).font(Theme.mono(10)).tracking(1.6).foregroundStyle(Theme.ink3) }
                 Text(d.meal.name).font(.system(size: 22, weight: .heavy)).kerning(-0.6).lineLimit(1).padding(.top, 4)
                 chips(d, pending: pending).padding(.top, 8)
-                MealChart(detail: d, pending: pending, grow: grow).frame(height: 160).padding(.horizontal, 8).padding(.vertical, 6)
-                    .background(Theme.card, in: .rect(cornerRadius: 22)).padding(.top, 12)
-                HStack {
-                    Seg(options: [("2", 2), ("3", 3), ("4", 4)], value: $hours, unit: "Std")
-                    Spacer(minLength: 6)
-                    legend(d, pending: pending)
+                // Auf kleinen Displays scrollt die Mitte; sonst schob das Blatt die Schrittleiste unter die Uhr.
+                Fitting {
+                    VStack(alignment: .leading, spacing: 0) {
+                        MealChart(detail: d, pending: pending, grow: grow).frame(height: 160).padding(.horizontal, 8).padding(.vertical, 6)
+                            .background(Theme.card, in: .rect(cornerRadius: 22)).padding(.top, 12)
+                        HStack {
+                            Seg(options: [("2", 2), ("3", 3), ("4", 4)], value: $hours, unit: "Std")
+                            Spacer(minLength: 6)
+                            legend(d, pending: pending)
+                        }
+                        .padding(.top, 10)
+                        Group {
+                            tiles(d, pending: pending).padding(.top, 12)
+                            group(d, pending: pending).padding(.top, 8)
+                        }
+                        .opacity(listIn ? 1 : 0).offset(y: listIn ? 0 : 12)
+                    }
                 }
-                .padding(.top, 10)
-                Group {
-                    tiles(d, pending: pending).padding(.top, 12)
-                    group(d, pending: pending).padding(.top, 8)
-                }
-                .opacity(listIn ? 1 : 0).offset(y: listIn ? 0 : 12)
+                .layoutPriority(1)
                 Spacer(minLength: 10)
                 HStack(spacing: 10) {
                     PrimaryButton(title: "Fertig") { ui.close() }
@@ -780,7 +791,7 @@ struct MealPanel: View {
         HStack(spacing: 9) {
             key(Theme.range, "KH"); key(Tone.sick, "P"); key(Theme.high, "F")
             HStack(spacing: 4) { Circle().strokeBorder(Theme.ink3, lineWidth: 1.2).frame(width: 8, height: 8); Text("ähnlich").font(.caption2).foregroundStyle(Theme.ink2) }
-            Button { info = true } label: { Image(systemName: "info.circle").font(.system(size: 15)).foregroundStyle(Theme.ink3).frame(width: 26, height: 28) }
+            Button { info = true } label: { Image(systemName: "info.circle").font(.system(size: 15)).foregroundStyle(Theme.ink3).frame(width: 26, height: 28).reach(9) }
                 .buttonStyle(Press())
                 .accessibilityLabel("Was die Kurven zeigen")
                 .popover(isPresented: $info) {
