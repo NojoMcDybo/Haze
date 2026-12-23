@@ -83,6 +83,16 @@ final class Durchlauf: XCTestCase {
         for (i, f) in ["Pumpe", "Insulin aktiv", "Control-IQ", "Belastung", "Erholung"].enumerated() { row(i, f) }
     }
 
+    func testPumpenVerbindung() {
+        launch()
+        row(0, "Verbindung zur Pumpe, 1 Ausfall")
+        app.terminate()
+        launch(["-pumpLost", "YES"])
+        XCTAssertTrue(any("Pumpe nicht verbunden seit").exists, "Warnung auf „Jetzt“ fehlt")
+        shot("getrennt")
+        row(1, "Verbindung zur Pumpe, seit")
+    }
+
     // Ohne Prüfung außer auf dem SE: auf 16 und 16e verlor sie hier viermal die Verbindung zu Apples Testdienst („testmanagerd“).
     func testBasalbedarf() {
         launch()

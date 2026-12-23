@@ -67,10 +67,10 @@ enum Theme {
     static let deep = dyn(0x1baf7a, 0x199e70)
     static let battery = dyn(0x4a3aa7, 0x9085e9)
     static let stress = dyn(0xeb6834, 0xd95926)
-    // Karte mit möglicher Erklärung (Learn.swift): warmes Papier und Serifen statt Grau. Die Zeichen im Verlauf haben dieselbe Farbe.
-    static let learn = dyn(0xf5ecdc, 0x2a251e)
-    static let learnCard = dyn(0xfdf9f1, 0x39322a)
-    static let learnInk = dyn(0x6f5c3e, 0xc9b898)
+    // Karte mit möglicher Erklärung (Learn.swift): Blau und Serifen statt Grau, hell ein klares Blau, dunkel Nachtblau. Die Zeichen im Verlauf haben dieselbe Farbe.
+    static let learn = dyn(0xd8e7fd, 0x1a2234)
+    static let learnCard = dyn(0xf6faff, 0x253049)
+    static let learnInk = dyn(0x2b5490, 0xa9bde0)
     static let spring = Animation.spring(duration: 0.56, bounce: 0)
     static let bounce = Animation.spring(duration: 0.5, bounce: 0.35)
     static let sheet = Animation.spring(duration: 0.44, bounce: 0)

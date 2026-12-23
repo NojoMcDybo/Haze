@@ -113,8 +113,11 @@ struct NowPage: View {
             .animation(.smooth(duration: 1.2), value: c.value)
             .accessibilityElement(children: .combine)
             TimelineView(.periodic(from: .now, by: 30)) { tl in
-                Text(behind(c.date, tl.date)).font(.system(size: 12.5)).foregroundStyle(c.stale ? Theme.high : Theme.ink3)
-                    .frame(maxWidth: .infinity)
+                VStack(spacing: 2) {
+                    Text(behind(c.date, tl.date)).foregroundStyle(c.stale ? Theme.high : Theme.ink3)
+                    if let t = model.link.overdue(tl.date) { Text("Pumpe nicht verbunden seit \(t.formatted(date: .omitted, time: .shortened))").foregroundStyle(Theme.high) }
+                }
+                .font(.system(size: 12.5)).frame(maxWidth: .infinity)
             }
             .padding(.bottom, 10)
         } else if model.loading {
@@ -178,6 +181,7 @@ struct NowPage: View {
             out.append(Fact(id: "invite-tandem", detail: "invite-tandem", icon: "chart.bar", title: "Pumpe", sub: "Tandem verbinden für Basal und Control-IQ", value: "+",
                             tileSub: "Tandem verbinden", invite: true))
         }
+        out.append(linkFact)
         if let ciq = model.controlIQ, ciq.check.n > 0 {
             let share = Int(((ciq.check.agreement ?? 0) * 100).rounded())
             if ciq.check.shown, let e = ciq.estimate {
@@ -208,6 +212,24 @@ struct NowPage: View {
                             tileLabel: "Basal heute", tileSub: t.label))
         }
         return out
+    }
+
+    // Bluetooth zwischen iPhone und Pumpe (PumpLink.swift).
+    private var linkFact: Fact {
+        let l = model.link
+        let make = { (sub: String, value: String, tint: Color?, invite: Bool) in
+            Fact(id: "link", detail: "link", icon: "dot.radiowaves.left.and.right", title: "Verbindung zur Pumpe", sub: sub, value: value,
+                 tileLabel: "Verbindung", tileSub: sub, tint: tint, invite: invite)
+        }
+        switch l.state {
+        case .off: return make("Bluetooth prüfen, warnen bei Ausfall", "+", nil, true)
+        case .searching: return make("wartet auf die Tandem-App", "…", nil, false)
+        case .unavailable(let why): return make(why, "!", Theme.high, false)
+        case .lost(let t): return make("seit \(t.formatted(date: .omitted, time: .shortened))", "getrennt", Theme.high, false)
+        case .connected:
+            let n = l.log.recent(.now).count
+            return make(n == 0 ? "Bluetooth" : n == 1 ? "1 Ausfall in 24 h" : "\(n) Ausfälle in 24 h", l.signal?.label ?? "…", l.signal == .weak ? Theme.high : nil, false)
+        }
     }
 
     private var effortFact: Fact {
@@ -256,6 +278,7 @@ struct NowDetail: View {
         VStack(alignment: .leading, spacing: 10) {
             switch key {
             case "pump": pump
+            case "link": link
             case "ciq": controlIQ
             case "effort": effort
             case "recovery": recovery
@@ -412,6 +435,63 @@ struct NowDetail: View {
             }
             Text("Abgegebenes Basal gegen dein Profil je Tag, Klammer = Unterschied zu normalen Tagen. Ruhepuls erhöht = mindestens 4 über deinem Mittel der 28 Tage davor (Infekt, schlechte Erholung), HRV niedrig = Nacht davor höchstens 85 % deines Mittels (Garmin). Beschreibt nur, keine Empfehlung fürs Profil.")
                 .font(.caption).foregroundStyle(Theme.ink3)
+        }
+    }
+
+    @ViewBuilder private var link: some View {
+        let l = model.link, clock = { (d: Date) in d.formatted(date: .omitted, time: .shortened) }
+        Group {
+            switch l.state {
+            case .off:
+                Text("Haze zeigt, wie gut das iPhone die Pumpe per Bluetooth erreicht, und warnt, wenn die Verbindung 10 Minuten fehlt. Dafür muss die Tandem-App auf diesem iPhone mit der Pumpe gekoppelt sein.")
+                    .font(.subheadline).foregroundStyle(Theme.ink2)
+                PrimaryButton(title: "Einschalten") {
+                    l.start()
+                    Task { _ = await Model.allowNotes(); await l.readNotes() }
+                }
+            case .searching:
+                HStack { ProgressView(); Text("Wartet auf die Verbindung der Tandem-App …").font(.subheadline).foregroundStyle(Theme.ink2) }
+            case .unavailable(let why): Text(why).font(.subheadline).foregroundStyle(Ink.high)
+            case .lost(let t):
+                Text("getrennt").font(.system(size: 32, weight: .heavy)).foregroundStyle(Ink.high)
+                Text("Seit \(clock(t)) erreicht das iPhone die Pumpe nicht. Ob sie abgibt, siehst du an der Pumpe selbst.").font(.subheadline).foregroundStyle(Theme.ink2)
+            case .connected:
+                HStack(spacing: 14) {
+                    Text(l.signal?.label ?? "misst …").font(.system(size: 32, weight: .heavy))
+                    Spacer()
+                    HStack(alignment: .bottom, spacing: 5) {
+                        ForEach(1..<4) { i in
+                            Capsule().fill(i <= (l.signal?.rawValue ?? 0) ? (l.signal == .weak ? Theme.high : Theme.ink) : Theme.ink.opacity(0.14))
+                                .frame(width: 9, height: CGFloat(8 + i * 8))
+                        }
+                    }
+                    .animation(Theme.spring, value: l.signal)
+                    .accessibilityHidden(true)
+                }
+            }
+        }
+        if l.state != .off {
+            VStack(spacing: 0) {
+                if case .connected(let t) = l.state {
+                    KV("Verbunden seit", clock(t))
+                    if let d = l.dBm { KV("Signalstärke", "\(d) dBm") }
+                }
+                let drops = l.log.recent(.now)
+                KV("Ausfälle in 24 h", drops.isEmpty ? "keine" : "\(drops.count)")
+                ForEach(drops.suffix(4).reversed(), id: \.start) { d in
+                    KV(clock(d.start), d.end.map { "\(max(1, Int($0.timeIntervalSince(d.start) / 60))) min" } ?? "läuft noch", tint: d.end == nil ? Theme.high : Theme.ink2)
+                }
+            }
+            if !l.notes && !model.simulate { Text("Mitteilungen für Haze sind aus: Die Warnung erscheint nur in der App.").font(.footnote).foregroundStyle(Ink.high) }
+            Text("Gemeint ist die Strecke iPhone zu Pumpe, nicht Sensor zu Pumpe. Haze liest nur die Signalstärke mit und sendet nichts an die Pumpe. Wird Haze aus der App-Übersicht gewischt, kommt keine Warnung.")
+                .font(.caption).foregroundStyle(Theme.ink3)
+            if !model.simulate {
+                Button { l.stop() } label: { Text("Ausschalten").reach(14) }.font(.footnote).tint(Theme.ink)
+            }
+        }
+        Color.clear.frame(height: 0).task {
+            await l.readNotes()
+            while !Task.isCancelled { l.measure(); try? await Task.sleep(for: .seconds(2)) }
         }
     }
 

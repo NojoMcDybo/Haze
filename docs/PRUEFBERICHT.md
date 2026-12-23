@@ -437,8 +437,18 @@ Plan: `docs/PLAN-TANDEM-SICHER.md`.
 
 **Lauf 51294171850 (iPhone SE hell 10 von 10, 16e dunkel 9 von 10; iPhone 16 und Build-Job ohne Runner):** „Jetzt“ besteht. „Basalbedarf“ auf 16e wieder „Lost connection to testmanagerd“, auf dem SE bestanden; die Prüfung läuft dort jetzt nur noch auf dem SE. Seite hinter Blättern ist für VoiceOver weg (Meldungen je Blatt von bis zu 80 auf 0–12 auf dem SE, bis 45 auf 16e). Die größeren Tippflächen misst Apples Prüfung nicht. Neu auf dem SE gefunden: das Verlaufsblatt einer Mahlzeit war höher als der Bildschirm und schob die Schrittleiste unter die Uhr; die Mitte scrollt jetzt. Dazu ein Weg mit größter Systemschrift (XXXL).
 
-**Lauf 51301100580 (iPhone SE hell 11 von 11; 16, 16e und Build-Job ohne Runner):** Verlaufsblatt passt, Griff und Schrittleiste liegen frei (jetzt auch als Prüfung im Weg). Mit XXXL gehen fünf Blätter samt „Basalbedarf“, Einstellungen, Auswertung und Körper auf, in den Bildern überlappt nichts; Mahlzeit, Situationen und die Bedienungshilfen-Größen sind damit nicht durchgespielt. Der neue Aufbau des Verlaufsblatts ist auf 16 und 16e noch nicht gelaufen.
+**Lauf 51301100580 (iPhone SE hell 11 von 11; 16, 16e und Build-Job ohne Runner):** Verlaufsblatt passt, Griff und Schrittleiste liegen frei (jetzt auch als Prüfung im Weg). Mit XXXL gehen fünf Blätter samt „Basalbedarf“, Einstellungen, Auswertung und Körper auf, in den Bildern überlappt nichts; Mahlzeit, Situationen und die Bedienungshilfen-Größen sind damit nicht durchgespielt. Im Lauf 51307980478 bestehen danach SE, 16e und 16 je 11 von 11, auch mit dem neuen Aufbau des Verlaufsblatts.
 
 **Offen, nur auf dem iPhone prüfbar:** Zeichen mit dem Finger treffen, Halten gegen Wischen, Haptik. Ob die genannten Gründe im Alltag zutreffen, ist nicht geprüft; ohne Pumpendaten bleibt der Grund bei den meisten Situationen offen.
 
 **Grenze:** nur Rückblick, kein Alarm, keine Insulinmengen. Weil eigene Werte gedeutet werden, nur privat.
+
+## iPhone: Education in Blau, Verbindung zur Pumpe – 23. Dezember 2026
+
+**Farben:** Karte und Zeichen hell in klarem Blau, dunkel in Nachtblau. Kontrast gerechnet: Text mindestens 6:1, kleine gelbe und rote Zahlen mindestens 4,5:1.
+
+**Verbindung zur Pumpe (`PumpLink.swift`):** zeigt, ob und wie stark das iPhone die Pumpe erreicht, Ausfälle der letzten 24 h, und warnt nach 10 min. Haze hängt sich an die Verbindung der Tandem-App, liest nur die Signalstärke, sucht keine Dienste und schreibt nichts. Bricht eine Verbindung zweimal binnen 60 s wieder ab, fragt Haze nicht weiter an, bis die Tandem-App selbst verbunden hat. Standard: aus.
+
+**Geprüft:** Stufen und Ausfall-Liste im CI (`ios/Checks`), Anzeige verbunden und getrennt im Simulator (`testPumpenVerbindung`).
+
+**Offen, nur am iPhone mit Pumpe prüfbar:** ob Haze die Verbindung findet, ob die Tandem-App ungestört bleibt, ob iOS Haze gesperrt weckt, ob die Warnung kommt und bei Rückkehr verschwindet, ob die Stufen passen.

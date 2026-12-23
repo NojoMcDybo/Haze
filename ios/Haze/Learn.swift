@@ -2,7 +2,7 @@ import SwiftUI
 
 // Situationen und ihre mögliche Erklärung (docs/design/momente-vorschau.html). Haze zeichnet auffällige Stellen als kleines Zeichen in
 // den Verlauf auf „Jetzt“; von dort geht es immer los. Die Karte beginnt mit der eigenen Kurve und dem, was gerade war, und schließt
-// die Erklärung direkt an. Sie liegt auf warmem Papier: das sagt einmal „Erklärung, keine Messung“, die Texte bleiben kurz.
+// die Erklärung direkt an. Sie liegt auf Blau: das sagt einmal „Erklärung, keine Messung“, die Texte bleiben kurz.
 
 struct Moment: Decodable, Hashable, Identifiable {
     struct Other: Decodable, Hashable { let id: String, label: String }

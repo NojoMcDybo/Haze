@@ -740,7 +740,7 @@ struct DetailPanel: View {
 
     static func title(_ key: String) -> String {
         [
-            "pump": "Pumpe", "ciq": "Control-IQ vermutlich", "effort": "Belastung", "recovery": "Erholung", "basal": "Basalbedarf",
+            "pump": "Pumpe", "link": "Verbindung zur Pumpe", "ciq": "Control-IQ vermutlich", "effort": "Belastung", "recovery": "Erholung", "basal": "Basalbedarf",
             "invite-garmin": "Erholung", "invite-tandem": "Pumpe",
             "a:tir": "Zeit im Bereich", "a:profile": "Tagesprofil", "a:nights": "Nächte", "a:training": "Training",
             "a:movement": "Bewegung im Alltag", "a:sites": "Katheter", "a:longterm": "Wochen und Monate",

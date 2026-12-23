@@ -68,7 +68,8 @@ Entworfen in `docs/design/widget-vorschau.html`. Gezeigt werden nur Daten und Au
 - ob ♥︎ in der Mitteilung als Schriftzeichen erscheint;
 - Siri-Sätze auf Deutsch;
 - die Ansage bei gesperrtem iPhone;
-- G7 direkt: ob Haze sich an die Verbindung hängt, alle 5 min geweckt wird und ob die Alarme der Dexcom-App unverändert kommen; ob die Werte zu Share passen (Zeile unter dem Schalter).
+- G7 direkt: ob Haze sich an die Verbindung hängt, alle 5 min geweckt wird und ob die Alarme der Dexcom-App unverändert kommen; ob die Werte zu Share passen (Zeile unter dem Schalter);
+- Verbindung zur Pumpe: ob Haze die Verbindung der Tandem-App findet, die Tandem-App ungestört bleibt (auch nach einem Abbruch), Haze gesperrt geweckt wird und die Warnung nach 10 min kommt und bei Rückkehr verschwindet.
 
 **Platzhalter:** die Bedingungen „Nacht am Ladekabel“ und „Training läuft“ (= Uhr verbunden).
 
@@ -172,6 +173,7 @@ Vorlage: `docs/design/mahlzeit-vorschau.html` (Runde 6), Grundlage: Bericht „M
 | Widget (`HazeWidget/`) | Wert, Pfeil, 30-min-Tendenz, Belastung | holt Share selbst (Schlüsselbund in der App Group), Rest aus der Momentaufnahme der App (`Snapshot.swift`); Neuladen etwa alle 15–30 min |
 | Bluetooth (`HeartRate.swift`) | Live-Puls der Uhr (Herzfrequenz übertragen) | Sekunden; bleibt im Hintergrund verbunden (bluetooth-central) und weckt die App, die dann Share höchstens alle 5 min liest; speist die Belastungs-Vorschau (`shared/analysis/effort.mjs`) |
 | G7 direkt (`DexcomBLE.swift`, Schalter in den Einstellungen) | Wert und Trend direkt vom Sensor, etwa alle 5 min | liest nur mit, solange die Dexcom-App gekoppelt ist (wie G7SensorKit von LoopKit, MIT, und Gluroo); Haze schreibt nichts an den Sensor. Meldung wird in `DexcomG7Message.swift` gelesen (im CI mit Beispielen aus G7SensorKit geprüft, `ios/Checks`). Abgleich mit Share in `shared/sync/dexcom-g7.mjs`: weicht ein Wert um mehr als 10 mg/dl und 10 % ab, zeigt Haze 2 h nur Share. Share hat beim Zusammenführen Vorrang; der Sensorwert gilt, bis Share nachzieht. Werte nur im Speicher |
+| Verbindung zur Pumpe (`PumpLink.swift`, einschalten auf „Jetzt“) | ob das iPhone die Pumpe erreicht, Signalstärke, Ausfälle der letzten 24 h; Warnung nach 10 min | hängt sich an die Verbindung der Tandem-App, sucht keine Dienste, liest und schreibt nichts an der Pumpe. Stufen (ab −70 dBm gut, ab −85 mittel) sind Faustwerte. Sagt nichts über Sensor zu Pumpe oder die Abgabe |
 | Mahlzeiten (`Meals.swift`) | Bestandteile mit Gramm, KH, Fett, Eiweiß, kcal, FPE; Tellermaß | nur auf diesem iPhone; Nährwerte nach Health, FPE nicht |
 | Ketone (`KetoneEntry.swift`) | Blut (mmol/l), Urin (negativ bis +++), Atem (ppm), selbst eingetragen | nur auf diesem iPhone; nichts geht an Nightscout |
 | Tandem Source (direkt, `Tandem.swift`) | Bolus, Kohlenhydrate, Basal mit Quelle (Profil/Control-IQ), Modus, Pause, Katheter, Kartusche | etwa stündlicher Upload der Tandem-App; inoffizielle Schnittstelle wie tconnectsync 3.0.3, übersetzt in `shared/sync/tandem-source.mjs` |

@@ -28,6 +28,7 @@ final class Model {
     let live = Live()
     let speaker = Speaker()
     let g7 = DexcomBLE()
+    let link = PumpLink()
     let meals = Meals()
     private(set) var g7Check: LoadResult.G7Check?
     var outlook: Outlook?
@@ -88,6 +89,7 @@ final class Model {
         meals.model = self
         g7.onReading = { [weak self] value, time, trend in Task { await self?.g7Reading(value, time, trend) } }
         if DexcomBLE.wanted, !simulate { g7.start() }
+        if simulate { link.simulate(lost: Walk.pumpLost) } else if PumpLink.wanted { link.start() }
         heart.onSample = { [weak self] in Task { await self?.updateOutlook(); await self?.liveTick(); await self?.live.heartbeat() } }
         if Health.available, !simulate { try? await Health.authorize() }
         await refresh(health: true)
@@ -119,6 +121,7 @@ final class Model {
     func refresh(health readHealth: Bool) async {
         refreshedAt = .now
         loading = true
+        link.measure()
         defer { loading = false }
         do {
             if simulate {
@@ -287,8 +290,9 @@ extension Model {
     func setSimulation(_ on: Bool) async {
         UserDefaults.standard.set(on, forKey: "simulate")
         simulate = on
-        if on { heart.simulate() } else {
+        if on { heart.simulate(); link.simulate(lost: false) } else {
             heart.stop()
+            link.endSimulation()
             if Health.available { try? await Health.authorize() }
         }
         resetAnalyses()
