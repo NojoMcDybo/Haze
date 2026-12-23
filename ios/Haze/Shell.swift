@@ -14,8 +14,8 @@ final class UI {
     var toast: Toast?
     var remark: Remark?
     var panel: Panel?
-    // Jetzt-Seite nach unten gescrollt: Hell/Dunkel weicht, das Zahnrad bleibt.
-    var scrolledDown = false
+    // Nach unten gescrollte Seiten: dort weichen Zahnrad und Hell/Dunkel, sonst lägen sie auf dem Inhalt.
+    var scrolledDown: Set<Int> = []
     // Mahlzeit wird gerade aufgenommen: Kamera deckt alles, Zahnrad und Leiste weichen.
     var capturing = false
     // Gerade eingetragene Mahlzeit: der Verlauf baut sich mit Einflug der Nährwerte und wachsenden Kurven auf (Runde 6).
@@ -181,15 +181,18 @@ struct RootView: View {
     }
 
     private func topbar(_ inset: EdgeInsets) -> some View {
-        let first = (page ?? 0) == 0
+        let first = (page ?? 0) == 0, down = ui.scrolledDown.contains(page ?? 0)
         return HStack(spacing: 8) {
-            Button { ui.panel == .settings ? ui.close() : ui.open(.settings) } label: { CogIcon(on: ui.panel == .settings) }
-                .buttonStyle(Press())
-                .accessibilityLabel("Einstellungen")
-            if first && ui.panel == nil && !ui.scrolledDown { ThemeToggle().transition(.scale(scale: 0.6, anchor: .leading).combined(with: .opacity)) }
+            if !down || ui.panel == .settings {
+                Button { ui.panel == .settings ? ui.close() : ui.open(.settings) } label: { CogIcon(on: ui.panel == .settings) }
+                    .buttonStyle(Press())
+                    .accessibilityLabel("Einstellungen")
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
+            if first && ui.panel == nil && !down { ThemeToggle().transition(.scale(scale: 0.6, anchor: .leading).combined(with: .opacity)) }
         }
         .animation(Theme.spring, value: first)
-        .animation(Theme.spring, value: ui.scrolledDown)
+        .animation(Theme.spring, value: down)
         .animation(Theme.spring, value: ui.panel == nil)
         .padding(.top, inset.top + 6)
         .padding(.trailing, 20)
@@ -604,13 +607,13 @@ struct Facts: View {
 // Eine Seite des Pagers: senkrecht scrollend, Ränder aus dem sicheren Bereich, Platz für die Punkte unten.
 struct PageScroll<Content: View>: View {
     @Environment(UI.self) private var ui
-    var reportsScroll = false
+    let page: Int
     let inset: EdgeInsets
     let refresh: (@MainActor () async -> Void)?
     let content: Content
 
-    init(inset: EdgeInsets, reportsScroll: Bool = false, refresh: (@MainActor () async -> Void)? = nil, @ViewBuilder content: () -> Content) {
-        self.reportsScroll = reportsScroll
+    init(page: Int, inset: EdgeInsets, refresh: (@MainActor () async -> Void)? = nil, @ViewBuilder content: () -> Content) {
+        self.page = page
         self.inset = inset
         self.refresh = refresh
         self.content = content()
@@ -626,7 +629,7 @@ struct PageScroll<Content: View>: View {
         .scrollIndicators(.hidden)
         .ignoresSafeArea()
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 36 } action: { _, down in
-            if reportsScroll { ui.scrolledDown = down }
+            if down { ui.scrolledDown.insert(page) } else { ui.scrolledDown.remove(page) }
         }
         Group { if let refresh { scroll.refreshable { await refresh() } } else { scroll } }
             // Gescrolltes blendet unter der Statusleiste aus, statt auf der Uhrzeit zu liegen.

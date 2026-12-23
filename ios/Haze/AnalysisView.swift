@@ -10,7 +10,7 @@ struct AnalysisPage: View {
     let inset: EdgeInsets
 
     var body: some View {
-        PageScroll(inset: inset) {
+        PageScroll(page: 1, inset: inset) {
             PageTitle(text: "Auswertung")
             if let a = model.analyses[days], let tir = a.summary.tir {
                 Say(bold: "\(tir.whole) % im Bereich,", rest: [a.summary.mean.map { "Mittel \($0.whole) mg/dL" }, a.summary.tbr.map { "unter 70: \($0.oneDecimal) %." }]
@@ -142,7 +142,7 @@ struct BodyPage: View {
     let inset: EdgeInsets
 
     var body: some View {
-        PageScroll(inset: inset) {
+        PageScroll(page: 2, inset: inset) {
             PageTitle(text: "Körper")
             Say(bold: headline, rest: detail)
             if let h = model.body?.hrv {

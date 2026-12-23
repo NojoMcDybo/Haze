@@ -16,7 +16,7 @@ struct NowPage: View {
 
     var body: some View {
         let ahead = forecastOn ? (model.forecast?.points ?? []) : []
-        PageScroll(inset: inset, reportsScroll: true, refresh: {
+        PageScroll(page: 0, inset: inset, refresh: {
             await model.refresh(health: true)
             if let c = model.current { ui.say("Neu geladen · \(c.value.whole) mg/dL") }
         }) {
