@@ -544,6 +544,8 @@ struct HRVNights: View {
         .chartYAxis { AxisMarks(position: .trailing) }
         .yBand(base.map { $0 * 0.85 }, base.map { $0 * 1.15 }, Theme.ink.opacity(0.08))
         .frame(height: 110)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("HRV der letzten \(nights.count) Nächte")
     }
 }
 
@@ -629,6 +631,9 @@ struct BasalBars: View {
         }
         .chartXAxis(.hidden)
         .chartYAxis { AxisMarks { v in AxisGridLine(); AxisValueLabel { if let p = v.as(Double.self) { Text("\(p.signedWhole) %") } } } }
+        // Ein Element statt eines je Balken: die Prüfung der Bedienungshilfen hing an 42 unbeschrifteten Balken.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Basalbedarf der letzten \(days) Tage")
     }
 }
 

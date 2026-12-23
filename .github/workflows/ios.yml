@@ -162,6 +162,9 @@ jobs:
           OK=${PIPESTATUS[0]}
           kill -INT $REC; wait $REC
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/r.xcresult" --output-path "$RUNNER_TEMP/bilder"
+          # Bricht ein Weg ab statt zu scheitern, steht der Grund nur hier.
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/r.xcresult" > "$RUNNER_TEMP/bilder/ergebnis.json"
+          cp ~/Library/Logs/DiagnosticReports/Haze*.ips "$RUNNER_TEMP/bilder/" 2>/dev/null
           exit $OK
       - uses: actions/upload-artifact@v4
         if: always()

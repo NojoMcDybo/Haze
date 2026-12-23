@@ -203,6 +203,10 @@ final class Durchlauf: XCTestCase {
         for _ in 0..<60 where !(done.exists && done.isEnabled) { wait(0.5) }
         XCTAssertTrue(done.isEnabled, "Zuordnung wird nicht fertig")
         wait(3); shot("ergebnis"); audit("\(name)-ergebnis")
+        app.buttons["Uhrzeit"].tap(); wait(1); shot("uhrzeit")
+        XCTAssertTrue(app.pickerWheels.firstMatch.exists, "Zeitrad öffnet nicht")
+        at(0.5, 0.95).tap(); wait(0.8)
+        XCTAssertFalse(app.pickerWheels.firstMatch.exists, "Zeitrad schließt nicht")
         if app.buttons["+"].firstMatch.exists { app.buttons["+"].firstMatch.tap(); wait(0.8); shot("menge-plus") }
         let add = button("Etwas ergänzen")
         if add.exists {

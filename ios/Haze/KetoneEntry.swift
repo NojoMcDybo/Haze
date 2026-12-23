@@ -9,7 +9,6 @@ struct KetoneEntry: View {
     @State private var digits = ""
     @State private var urine = 0
     @State private var time = Date.now
-    @State private var latest = Date.now
     @State private var typed = 0
     private static let levels = ["negativ", "Spuren", "+", "++", "+++"]
 
@@ -22,8 +21,7 @@ struct KetoneEntry: View {
                     Text("Keton").font(.system(size: 20, weight: .heavy)).kerning(-0.4)
                 }
                 Spacer()
-                DatePicker("Zeit", selection: $time, in: ...latest, displayedComponents: [.hourAndMinute]).labelsHidden()
-                    .fixedSize(horizontal: true, vertical: false).frame(height: 36)
+                TimePill(time: $time, latest: .now)
             }
             Seg(options: [("Blut", "blood"), ("Urin", "urine"), ("Atem", "breath")], value: $kind)
                 .padding(.top, 14)

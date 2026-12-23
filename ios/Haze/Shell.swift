@@ -361,6 +361,30 @@ struct Press: ButtonStyle {
     }
 }
 
+// Uhrzeit als Pille mit Rad im Fenster. Apples kompakter Zeitwähler wuchs beim Neuaufbau zum Kreis und lag auf dem Titel.
+struct TimePill: View {
+    @Binding var time: Date
+    let latest: Date
+    @State private var open = false
+
+    var body: some View {
+        let shown = time.formatted(date: .omitted, time: .shortened)
+        Button { open = true } label: {
+            Text(shown).font(.system(size: 17).monospacedDigit()).foregroundStyle(Theme.ink)
+                .padding(.horizontal, 12).frame(height: 36)
+                .background(Theme.sink, in: .capsule)
+        }
+        .buttonStyle(Press())
+        .accessibilityLabel("Uhrzeit").accessibilityValue(shown)
+        .popover(isPresented: $open) {
+            DatePicker("Uhrzeit", selection: $time, in: ...latest, displayedComponents: .hourAndMinute)
+                .datePickerStyle(.wheel).labelsHidden()
+                .padding(.horizontal, 12)
+                .presentationCompactAdaptation(.popover)
+        }
+    }
+}
+
 // Zeile hellt beim Drücken auf.
 struct RowPress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
@@ -674,7 +698,7 @@ struct Fitting<Content: View>: View {
         ViewThatFits(in: .vertical) {
             content
             ScrollView { content }.scrollIndicators(.hidden)
-                .contentMargins(.bottom, 18, for: .scrollContent)
+                .contentMargins(.bottom, 28, for: .scrollContent)
                 // Weich auslaufen, statt den Text mitten in der Zeile abzuschneiden; oben erst, wenn gescrollt ist.
                 .mask {
                     VStack(spacing: 0) {
