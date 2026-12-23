@@ -449,6 +449,6 @@ Plan: `docs/PLAN-TANDEM-SICHER.md`.
 
 **Verbindung zur Pumpe (`PumpLink.swift`):** zeigt, ob und wie stark das iPhone die Pumpe erreicht, Ausfälle der letzten 24 h, und warnt nach 10 min. Haze hängt sich an die Verbindung der Tandem-App, liest nur die Signalstärke, sucht keine Dienste und schreibt nichts. Bricht eine Verbindung zweimal binnen 60 s wieder ab, fragt Haze nicht weiter an, bis die Tandem-App selbst verbunden hat. Standard: aus.
 
-**Geprüft:** Stufen und Ausfall-Liste im CI (`ios/Checks`), Anzeige verbunden und getrennt im Simulator (`testPumpenVerbindung`).
+**Geprüft:** Stufen und Ausfall-Liste im CI (`ios/Checks`). Im Lauf 51326515765 bestehen SE (hell), 16e und 16 (dunkel) je 12 von 12 Wegen, darunter `testPumpenVerbindung` mit simulierter Verbindung; die Bilder der Karte und der Pumpen-Anzeige sind hell und dunkel angesehen.
 
 **Offen, nur am iPhone mit Pumpe prüfbar:** ob Haze die Verbindung findet, ob die Tandem-App ungestört bleibt, ob iOS Haze gesperrt weckt, ob die Warnung kommt und bei Rückkehr verschwindet, ob die Stufen passen.
