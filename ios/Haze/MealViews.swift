@@ -242,7 +242,7 @@ struct MealResult: View {
                 .padding(.top, 10)
                 .opacity(saved ? 0 : 1).scaleEffect(saved ? 0.97 : 1)
                 .padding(.bottom, 8)
-            HStack(spacing: 6) {
+            if !searching { HStack(spacing: 6) {
                 FolioIcon(icon: .drop, size: 12, color: Theme.ink3)
                 Text("Bolus kommt aus der Pumpe dazu").font(.caption).foregroundStyle(Theme.ink3)
                 Spacer()
@@ -255,7 +255,7 @@ struct MealResult: View {
                             .presentationCompactAdaptation(.popover)
                     }
             }
-            .padding(.bottom, 8)
+            .padding(.bottom, 8) }
             Button {
                 // „Eintragen“ (Runde 6): kurz grün, die Listen blenden aus, dann Verlauf mit Einflug der Nährwerte.
                 withAnimation(.easeOut(duration: 0.2)) { saved = true }
@@ -679,19 +679,25 @@ struct MealPanel: View {
                 if !pending { Text(MealPanel.day(d.meal.date).uppercased()).font(Theme.mono(10)).tracking(1.6).foregroundStyle(Theme.ink3) }
                 Text(d.meal.name).font(.system(size: 22, weight: .heavy)).kerning(-0.6).lineLimit(1).padding(.top, 4)
                 chips(d, pending: pending).padding(.top, 8)
-                MealChart(detail: d, pending: pending, grow: grow).frame(height: 160).padding(.horizontal, 8).padding(.vertical, 6)
-                    .background(Theme.card, in: .rect(cornerRadius: 22)).padding(.top, 12)
-                HStack {
-                    Seg(options: [("2", 2), ("3", 3), ("4", 4)], value: $hours, unit: "Std")
-                    Spacer(minLength: 6)
-                    legend(d, pending: pending)
+                // Auf kleinen Displays scrollt die Mitte; sonst schob das Blatt die Schrittleiste unter die Uhr.
+                Fitting {
+                    VStack(alignment: .leading, spacing: 0) {
+                        MealChart(detail: d, pending: pending, grow: grow).frame(height: 160).padding(.horizontal, 8).padding(.vertical, 6)
+                            .background(Theme.card, in: .rect(cornerRadius: 22)).padding(.top, 12)
+                        HStack {
+                            Seg(options: [("2", 2), ("3", 3), ("4", 4)], value: $hours, unit: "Std")
+                            Spacer(minLength: 6)
+                            legend(d, pending: pending)
+                        }
+                        .padding(.top, 10)
+                        Group {
+                            tiles(d, pending: pending).padding(.top, 12)
+                            group(d, pending: pending).padding(.top, 8)
+                        }
+                        .opacity(listIn ? 1 : 0).offset(y: listIn ? 0 : 12)
+                    }
                 }
-                .padding(.top, 10)
-                Group {
-                    tiles(d, pending: pending).padding(.top, 12)
-                    group(d, pending: pending).padding(.top, 8)
-                }
-                .opacity(listIn ? 1 : 0).offset(y: listIn ? 0 : 12)
+                .layoutPriority(1)
                 Spacer(minLength: 10)
                 HStack(spacing: 10) {
                     PrimaryButton(title: "Fertig") { ui.close() }
